@@ -26,6 +26,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
@@ -407,7 +408,8 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
         when(selectedRoom.findLiveRoomsWithStartedAt())
                 .thenReturn(List.of(new AiAnalysisTargetRoomRepository.LiveRoom(room.id(), START)));
         new AudienceAnalysisScheduler(selectedRoom, analyses, service, new AiAnalysisWindowCalculator(), clock,
-                SCHEDULER, new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()))
+                SCHEDULER, new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()),
+                new ConcurrentTaskExecutor(Runnable::run))
                 .processCompletedRegularWindows();
     }
 
