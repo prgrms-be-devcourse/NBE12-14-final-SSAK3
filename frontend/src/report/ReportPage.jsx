@@ -16,13 +16,30 @@ const messages = {
   FAILED: ['보고서 생성에 실패했습니다.', '자동 재생성은 하지 않습니다. 기존 발언과 청중 기록은 유지됩니다.'],
   ACCESS_DENIED: ['보고서를 열 수 없습니다', '로그인 상태와 강연방 접근 권한을 확인해 주세요.'],
 }
+// 브라우저 인쇄로 PDF 를 만든다. 접힌 근거·시간대 기록도 PDF 에 담기도록 인쇄 동안만 모두 펼친다.
+export function printReport() {
+  const closed = [...document.querySelectorAll('.report-page details:not([open])')]
+  closed.forEach(node => { node.open = true })
+  const restore = () => {
+    closed.forEach(node => { node.open = false })
+    window.removeEventListener('afterprint', restore)
+  }
+  window.addEventListener('afterprint', restore)
+  window.print()
+}
+
 export function ReportLayout({ room, completed, backTo, children }) {
   const actualDate = room?.startedAt && Number.isFinite(Date.parse(room.startedAt))
     ? new Date(room.startedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short' }) : null
   return <main className="report-page" id="report-top">
     <nav className="report-brand" aria-label="서비스">
       <Link className="report-home" to="/" aria-label="RE:ACT 홈"><Brand /></Link>
-      {backTo && <Link className="report-back" to={backTo}><Icon name="arrow-right" size={16} />강연방으로 돌아가기</Link>}
+      <div className="report-brand-actions">
+        {backTo && <Link className="report-back" to={backTo}><Icon name="arrow-right" size={16} />강연방으로 돌아가기</Link>}
+        {completed && <button type="button" className="report-print" onClick={printReport}
+                              title="인쇄 창에서 대상을 ‘PDF로 저장’으로 고르세요.">
+          <Icon name="download" size={16} />PDF로 저장</button>}
+      </div>
     </nav>
     <header className="report-header">
       {room ? <>

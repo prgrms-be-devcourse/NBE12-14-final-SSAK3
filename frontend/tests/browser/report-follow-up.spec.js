@@ -45,7 +45,7 @@ for (const [device, options] of [['PC', { viewport: { width: 1280, height: 900 }
       const section = await openReport(page, { status: 'CANDIDATES', groups: [group, ...otherGroups] })
       await expect(section.getByRole('article')).toHaveCount(3)
       const sections = page.getByRole('heading', { level: 2 })
-      await expect(sections).toHaveText(['강연을 돌아보는 세 가지 관점', '이해도 변화', '후속 답변 후보', '시간대별 상세 기록'])
+      await expect(sections).toHaveText(['강연 수치', '강연을 돌아보는 세 가지 관점', '이해도 변화', '후속 답변 후보', '시간대별 상세 기록'])
       const card = section.getByRole('article').first()
       await expect(card).toContainText('답변 확인 필요')
       await expect(card).toContainText('보충 설명 초안')
