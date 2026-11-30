@@ -43,10 +43,7 @@ public class AiAnalysisSchedulingConfiguration {
         return taskScheduler("ai-stale-recovery-");
     }
 
-    /**
-     * LIVE 강연방 단위 병렬 처리용 실행기다. 현재 스케줄러는 아직 이 실행기를 사용하지 않으며,
-     * 후속 단계에서 방 단위 작업만 위임한다.
-     */
+    /** LIVE 강연방 단위 병렬 처리용 실행기다. */
     @Bean(name = "aiLiveRoomAnalysisExecutor")
     ThreadPoolTaskExecutor aiLiveRoomAnalysisExecutor(AiAnalysisSchedulerProperties properties) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
@@ -56,7 +53,8 @@ public class AiAnalysisSchedulingConfiguration {
         executor.setThreadNamePrefix("ai-live-room-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
-        executor.setAwaitTerminationSeconds(15);
+        // Gemini 단일 호출의 재시도 포함 드레인 예산은 Compose 종료 유예보다 짧게 유지한다.
+        executor.setAwaitTerminationSeconds(45);
         return executor;
     }
 

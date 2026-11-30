@@ -50,6 +50,8 @@ services:
     image: ghcr.io/prgrms-be-devcourse/nbe12-14-final-ssak3-backend:${IMAGE_TAG:?IMAGE_TAG is required}
 
     restart: unless-stopped
+    # lifecycle phase 15초 + AI executor drain 45초 + JVM 종료 여유
+    stop_grace_period: 70s
 
     depends_on:
       mysql:

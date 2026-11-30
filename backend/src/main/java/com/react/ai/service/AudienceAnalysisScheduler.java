@@ -6,6 +6,7 @@ import com.react.ai.config.AiAnalysisSchedulerProperties;
 import com.react.ai.dto.AiAnalysisProcessResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -35,11 +36,24 @@ public class AudienceAnalysisScheduler {
     private final AiAnalysisSchedulerProperties properties;
     private final AiAnalysisSchedulerMetrics metrics;
     private final AsyncTaskExecutor liveRoomExecutor;
+    private final AiAnalysisShutdownGate shutdownGate;
+
     public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
                                      AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
                                      Clock clock, AiAnalysisSchedulerProperties properties,
                                      AiAnalysisSchedulerMetrics metrics,
                                      @Qualifier("aiLiveRoomAnalysisExecutor") AsyncTaskExecutor liveRoomExecutor) {
+        this(rooms, analyses, service, calculator, clock, properties, metrics, liveRoomExecutor,
+                new AiAnalysisShutdownGate());
+    }
+
+    @Autowired
+    public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
+                                     AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
+                                     Clock clock, AiAnalysisSchedulerProperties properties,
+                                     AiAnalysisSchedulerMetrics metrics,
+                                     @Qualifier("aiLiveRoomAnalysisExecutor") AsyncTaskExecutor liveRoomExecutor,
+                                     AiAnalysisShutdownGate shutdownGate) {
         this.rooms = rooms;
         this.analyses = analyses;
         this.service = service;
@@ -48,6 +62,7 @@ public class AudienceAnalysisScheduler {
         this.properties = properties;
         this.metrics = metrics;
         this.liveRoomExecutor = liveRoomExecutor;
+        this.shutdownGate = shutdownGate;
     }
 
     @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.fixed-delay:5000}",
@@ -58,9 +73,17 @@ public class AudienceAnalysisScheduler {
         LocalDateTime now = LocalDateTime.now(clock);
         List<Future<RoomRun>> submitted = new ArrayList<>();
         try {
+            if (shutdownGate.isStopping()) {
+                log.info("AI 정규 분석 종료 드레인 중이므로 새 LIVE 강연방 작업을 제출하지 않습니다.");
+                return;
+            }
             var liveRooms = rooms.findLiveRoomsWithStartedAt();
             run.targetRooms = liveRooms.size();
             for (AiAnalysisTargetRoomRepository.LiveRoom room : liveRooms) {
+                if (shutdownGate.isStopping()) {
+                    log.info("AI 정규 분석 종료 드레인 중이므로 남은 LIVE 강연방 작업 제출을 중단합니다.");
+                    break;
+                }
                 try {
                     submitted.add(liveRoomExecutor.submit(() -> processRoom(room, now)));
                 } catch (TaskRejectedException e) {
@@ -120,6 +143,9 @@ public class AudienceAnalysisScheduler {
     private RoomRun processRoom(AiAnalysisTargetRoomRepository.LiveRoom room, LocalDateTime now) {
         RoomRun run = new RoomRun();
         try {
+            if (shutdownGate.isStopping()) {
+                return run;
+            }
             var windows = calculator.completedWindows(room.startedAt(), now);
             if (windows.isEmpty()) {
                 run.remainingWindows = 0;
@@ -129,6 +155,9 @@ public class AudienceAnalysisScheduler {
             Set<LocalDateTime> resumable = analyses.findResumableBatchWindowStarts(room.roomId(), room.startedAt(), now);
             int processedCount = 0;
             for (AiAnalysisWindowCalculator.AnalysisWindow window : windows) {
+                if (shutdownGate.isStopping()) {
+                    break;
+                }
                 boolean resuming = resumable.contains(window.startAt());
                 if (recorded.contains(window.startAt()) && !resuming) {
                     continue;
@@ -166,7 +195,7 @@ public class AudienceAnalysisScheduler {
 
     private AiAnalysisProcessResult processWindow(long roomId, AiAnalysisWindowCalculator.AnalysisWindow window) {
         try {
-            return service.process(roomId, window.startAt(), window.endAt());
+            return service.process(roomId, window.startAt(), window.endAt(), shutdownGate::mayStartNewWork);
         } catch (RuntimeException e) {
             log.warn("AI 정규 분석 구간 처리에 실패했습니다. roomId={}, windowStartAt={}", roomId, window.startAt(), e);
             return null;

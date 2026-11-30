@@ -7,6 +7,8 @@ import com.react.ai.repository.AiAnalysisRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.support.StaticApplicationContext;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -109,6 +111,37 @@ class AiAnalysisFinalizationServiceTest {
     }
 
     @Test
+    void 종료_gate가_활성화되면_새_finalization_room_claim을_시작하지_않는다() {
+        AiAnalysisShutdownGate gate = stoppedGate();
+        service = new AiAnalysisFinalizationService(finalizations, analyses, audience, calculator, events, gate);
+
+        var run = service.processPendingRooms(5, 3, Duration.ofSeconds(90));
+
+        assertThat(run.targetRooms()).isZero();
+        verify(finalizations, never()).findCandidates(anyInt());
+        verify(finalizations, never()).claim(any(), any(), any());
+        verifyNoInteractions(audience);
+    }
+
+    @Test
+    void 종료_gate가_현재_window_완료_후_활성화되면_lease를_해제하고_deferred로_남긴다() {
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        service = new AiAnalysisFinalizationService(finalizations, analyses, audience, calculator, events, gate);
+        when(analyses.findWithin(10L, startedAt, endedAt)).thenReturn(List.of());
+        doAnswer(invocation -> {
+            gate.onContextClosed(new ContextClosedEvent(new StaticApplicationContext()));
+            return null;
+        }).when(audience).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+
+        service.processRoom(room, 3, Duration.ofSeconds(90));
+
+        verify(audience).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        verify(audience, never()).process(eq(10L), eq(startedAt.plusSeconds(30)), any(), any());
+        verify(finalizations).release(eq(10L), any());
+        verify(finalizations, never()).complete(anyLong(), any(), anyInt());
+    }
+
+    @Test
     void 미완료_분석이_남은_finalization은_지연으로_반환한다() {
         when(finalizations.findCandidates(5)).thenReturn(List.of(room));
         when(analyses.findWithin(10L, startedAt, endedAt)).thenReturn(List.of(
@@ -175,5 +208,11 @@ class AiAnalysisFinalizationServiceTest {
 
     private AiAnalysisRepository.Analysis analysis(LocalDateTime start, LocalDateTime end, AiAnalysisStatus status) {
         return new AiAnalysisRepository.Analysis(1L, 10L, start, end, status);
+    }
+
+    private AiAnalysisShutdownGate stoppedGate() {
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        gate.onContextClosed(new ContextClosedEvent(new StaticApplicationContext()));
+        return gate;
     }
 }
