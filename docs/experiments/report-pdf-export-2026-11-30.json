@@ -1,0 +1,200 @@
+{
+  "date": "2026-11-30",
+  "run": "20261130-104506-e0e2e",
+  "command": "python infra/k6/report_export_load.py",
+  "environment": "Local Windows, Docker Desktop MySQL 8.4 and Redis 7.4. Dedicated data per round. Backend JVM ActiveProcessorCount=2 and maximum heap 512 MiB. Hardware shared with other local work.",
+  "conditions": {
+    "A": "Six live rooms with 50 connected audience members each; no PDF export.",
+    "B": "Same traffic plus one request for 20 completed synthetic 30-minute lecture reports. One PDF consumer; status checked every 200 ms."
+  },
+  "interpretation": "All 40 requested PDFs were delivered. All four rounds had MySQL vote deadlocks and failed the zero-error k6 thresholds. Variation between the two baseline rounds prevents attributing changes in live latency to PDF export.",
+  "recovery": {
+    "initialPdfs": 19,
+    "afterRetryPdfs": 20,
+    "unchangedSha256Pdfs": 19,
+    "existingItemsWithSameAttemptAndFile": 19,
+    "rerenderedSuccessfulItems": 0,
+    "failedRoomTitle": "회고 실험 강연 20",
+    "attemptsBeforeManualRetry": 2,
+    "attemptsAfterManualRetry": 3,
+    "mockProviderCalls": 0,
+    "outsider": {
+      "detail": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      },
+      "ZIP": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      },
+      "retry": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      },
+      "create": {
+        "status": 403,
+        "code": "FORBIDDEN"
+      }
+    },
+    "duplicatesInArchives": 0,
+    "expiredDownloadAndRetry": 410,
+    "method": "One completed synthetic report lacked overview. After its two worker failures, restored its valid test content before manual retry."
+  },
+  "rounds": [
+    {
+      "variant": "A",
+      "export": null,
+      "rooms": 6,
+      "k6Exit": 99,
+      "sttP95Ms": 1250.5003550000001,
+      "voteP95Ms": 2392.133489999999,
+      "chatP95Ms": 2957,
+      "sttAttempts": 72,
+      "sttSuccess": 72,
+      "votes": 235,
+      "voteAttempts": 240,
+      "chatReceived": 18000,
+      "dbDiscrepancies": [
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ]
+      ],
+      "missingAcknowledged": 0,
+      "httpFailureRate": 0.0040453074433656954,
+      "providerCalls": 0,
+      "goodScrapes": 39,
+      "failedScrapes": 0,
+      "peakResources": {
+        "pdfDiskBytes": 0,
+        "heapBytes": 167771024,
+        "process_cpu_usage": 0.16767365706611342,
+        "hikaricp_connections_pending": 86
+      }
+    },
+    {
+      "variant": "B",
+      "export": {
+        "requestedMs": 1796003421998,
+        "acceptedMs": 84,
+        "readyMs": 9394,
+        "readyAtMs": 1796003431392,
+        "zipBytes": 851640,
+        "uniquePdfs": 20
+      },
+      "rooms": 6,
+      "k6Exit": 99,
+      "sttP95Ms": 73.047915,
+      "voteP95Ms": 73.05963999999993,
+      "chatP95Ms": 282,
+      "sttAttempts": 72,
+      "sttSuccess": 72,
+      "votes": 237,
+      "voteAttempts": 240,
+      "chatReceived": 18000,
+      "dbDiscrepancies": [
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ]
+      ],
+      "missingAcknowledged": 0,
+      "httpFailureRate": 0.0024271844660194173,
+      "providerCalls": 0,
+      "goodScrapes": 49,
+      "failedScrapes": 0,
+      "peakResources": {
+        "pdfDiskBytes": 887774,
+        "heapBytes": 260071600,
+        "process_cpu_usage": 0.22063728015966547,
+        "hikaricp_connections_pending": 0
+      }
+    },
+    {
+      "variant": "B",
+      "export": {
+        "requestedMs": 1796003585449,
+        "acceptedMs": 78,
+        "readyMs": 10041,
+        "readyAtMs": 1796003595490,
+        "zipBytes": 851560,
+        "uniquePdfs": 20
+      },
+      "rooms": 6,
+      "k6Exit": 99,
+      "sttP95Ms": 129.23290000000003,
+      "voteP95Ms": 750.9656149999998,
+      "chatP95Ms": 278,
+      "sttAttempts": 72,
+      "sttSuccess": 72,
+      "votes": 232,
+      "voteAttempts": 240,
+      "chatReceived": 18000,
+      "dbDiscrepancies": [
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ],
+        [
+          "poll"
+        ]
+      ],
+      "missingAcknowledged": 0,
+      "httpFailureRate": 0.006472491909385114,
+      "providerCalls": 0,
+      "goodScrapes": 52,
+      "failedScrapes": 0,
+      "peakResources": {
+        "pdfDiskBytes": 887753,
+        "heapBytes": 212763776,
+        "process_cpu_usage": 0.15479212466325387,
+        "hikaricp_connections_pending": 26
+      }
+    },
+    {
+      "variant": "A",
+      "export": null,
+      "rooms": 6,
+      "k6Exit": 99,
+      "sttP95Ms": 81.66557500000002,
+      "voteP95Ms": 67.44746999999998,
+      "chatP95Ms": 136,
+      "sttAttempts": 72,
+      "sttSuccess": 72,
+      "votes": 239,
+      "voteAttempts": 240,
+      "chatReceived": 18000,
+      "dbDiscrepancies": [
+        [
+          "poll"
+        ]
+      ],
+      "missingAcknowledged": 0,
+      "httpFailureRate": 0.0008090614886731392,
+      "providerCalls": 0,
+      "goodScrapes": 53,
+      "failedScrapes": 0,
+      "peakResources": {
+        "pdfDiskBytes": 0,
+        "heapBytes": 210239488,
+        "process_cpu_usage": 0.15104122990577687,
+        "hikaricp_connections_pending": 0
+      }
+    }
+  ]
+}

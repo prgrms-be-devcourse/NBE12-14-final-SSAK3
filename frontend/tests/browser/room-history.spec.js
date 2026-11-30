@@ -279,3 +279,94 @@ test('탭 복귀 시 새 기록은 안내만 하고 눌렀을 때 최신 10개�
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeLessThan(8)
   expect(state.pageCalls.at(-1)).toBeNull()
 })
+
+test('페이지를 넘겨 고른 PDF 신청, 응답 유실 재전송, 부분 다운로드와 실패 건 재시도가 연결된다', async ({ page, context }) => {
+  const history = Array.from({ length: 12 }, (_, i) => historyRoom(12 - i))
+  history[1].reportStatus = 'FAILED'
+  await setup(context, history)
+  let job
+  let created = 0
+  const keys = []
+  const base = '/api/v1/report-exports'
+  await context.route(url => url.pathname === base || url.pathname.startsWith(base + '/'), async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const ok = (data, status = 200) => route.fulfill({ status, json: { data } })
+    if (request.method() === 'POST') {
+      expect(request.headers()['x-csrf-token']).toBe('test-csrf-token')
+      const body = request.postDataJSON()
+      if (path === base) {
+        expect(body.roomIds).toEqual([1, 12])
+        keys.push(body.requestKey)
+        if (created++ === 0) {
+          job = { id: 18, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 86400000).toISOString(),
+            totalCount: 2, readyCount: 0, failedCount: 0, processing: true, expired: false, downloadable: false, retryable: false,
+            items: body.roomIds.map(roomId => ({ roomId, title: title(roomId), status: 'PENDING' })) }
+          return route.abort()
+        }
+        return ok(job, 202)
+      }
+      expect(path).toBe(base + '/18/retry')
+      expect(body.requestKey).not.toBe(keys[0])
+      job.items[1].status = 'PENDING'
+      Object.assign(job, { failedCount: 0, processing: true, retryable: false })
+      return ok(job, 202)
+    }
+    if (path === base + '/18/download') return route.fulfill({ body: 'PK', contentType: 'application/zip',
+      headers: { 'Content-Disposition': 'attachment; filename="reports-18.zip"' } })
+    expect(path).toBe(base)
+    return ok({ exports: job ? [job] : [], hasNext: false })
+  })
+  await page.goto(historyUrl)
+  await expect(page.getByRole('checkbox', { name: title(11) + ' PDF 선택' })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: title(12) + ' PDF 선택' }).check()
+  await more(page).click()
+  await page.getByRole('checkbox', { name: title(1) + ' PDF 선택' }).check()
+  const submit = page.getByRole('button', { name: '선택한 2개 PDF 준비' })
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('같은 선택으로 다시 신청')
+  await submit.click()
+  await expect(page.getByText('2개 중 0개 준비됨')).toBeVisible()
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBe(keys[1])
+  await expect(page.getByRole('checkbox', { name: title(12) + ' PDF 선택' })).not.toBeChecked()
+
+  Object.assign(job, { readyCount: 1, failedCount: 1, processing: false, downloadable: true, retryable: true })
+  job.items[0].status = 'READY'
+  job.items[1].status = 'FAILED'
+  await visibility(page, false)
+  await visibility(page, true)
+  await page.getByText('실패한 강연 1개').click()
+  await expect(page.getByLabel('다운로드 신청 내역', { exact: true }).getByRole('listitem').filter({ hasText: title(12) }).last()).toBeVisible()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: '1개 다운로드' }).click()
+  expect((await download).suggestedFilename()).toBe('reports-18.zip')
+  await page.getByRole('button', { name: '실패한 1개 다시 시도' }).click()
+  await expect(page.getByRole('link', { name: '1개 다운로드' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '실패한 1개 다시 시도' })).toHaveCount(0)
+  Object.assign(job, { readyCount: 2, processing: false })
+  job.items[1].status = 'READY'
+  await page.reload()
+  await page.getByRole('button', { name: '다운로드 신청 내역' }).click()
+  await expect(page.getByRole('link', { name: '2개 다운로드' })).toBeVisible()
+
+  job.expired = true
+  job.downloadable = false
+  await visibility(page, false)
+  await visibility(page, true)
+  await expect(page.getByText('보관 기간 만료')).toBeVisible()
+  await expect(page.getByRole('link', { name: '2개 다운로드' })).toHaveCount(0)
+})
+
+test('완료된 강연을 20개 선택한 뒤 해제하면 다른 강연을 선택할 수 있다', async ({ page, context }) => {
+  await setup(context, Array.from({ length: 21 }, (_, i) => historyRoom(21 - i)))
+  await page.goto(historyUrl)
+  await more(page).click()
+  await more(page).click()
+  for (let id = 21; id > 1; id--) await page.getByRole('checkbox', { name: title(id) + ' PDF 선택', exact: true }).check()
+  const last = page.getByRole('checkbox', { name: title(1) + ' PDF 선택', exact: true })
+  await expect(last).toBeDisabled()
+  await page.getByRole('checkbox', { name: title(21) + ' PDF 선택', exact: true }).uncheck()
+  await last.check()
+  await expect(page.getByRole('button', { name: '선택한 20개 PDF 준비' })).toBeEnabled()
+})

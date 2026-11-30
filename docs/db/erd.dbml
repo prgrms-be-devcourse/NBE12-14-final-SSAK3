@@ -312,3 +312,42 @@ Table report_webhook_inbox {
 
 Ref: report_generation_attempts.report_id > lecture_reports.id [delete: cascade]
 Ref: report_generation_attempts.attempt_key - report_generation_slots.attempt_key [delete: set null]
+
+Table report_exports {
+  id bigint [pk, increment]
+  host_user_id bigint [not null, ref: > users.id]
+  request_key char(36) [not null]
+  created_at datetime(6) [not null]
+  expires_at datetime(6) [not null]
+  indexes {
+    (host_user_id, request_key) [unique, name: 'uk_report_exports_request']
+    (host_user_id, id) [name: 'idx_report_exports_history']
+  }
+}
+
+Table report_export_items {
+  id bigint [pk, increment]
+  export_id bigint [not null]
+  report_id bigint [not null, ref: > lecture_reports.id]
+  status varchar(16) [not null, default: 'PENDING']
+  attempt bigint [not null, default: 0]
+  failure_count int [not null, default: 0]
+  dispatch_after datetime(6) [not null]
+  lease_until datetime(6)
+  file_name varchar(128)
+  indexes {
+    (export_id, report_id) [unique, name: 'uk_report_export_items_report']
+    (status, dispatch_after) [name: 'idx_report_export_items_due']
+  }
+}
+
+Table report_export_retries {
+  export_id bigint [not null]
+  request_key char(36) [not null]
+  indexes {
+    (export_id, request_key) [pk]
+  }
+}
+
+Ref: report_export_items.export_id > report_exports.id [delete: cascade]
+Ref: report_export_retries.export_id > report_exports.id [delete: cascade]

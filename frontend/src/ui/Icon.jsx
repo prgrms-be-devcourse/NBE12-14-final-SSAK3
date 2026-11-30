@@ -20,6 +20,7 @@ const paths = {
   qr: 'M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h3v3h4m-7 3v1h3m4-1v1',
   'log-out': 'M9 4H4v16h5m-1-8h13m-5-5 5 5-5 5',
   file: 'M5 3h9l5 5v13H5ZM14 3v6h5M8 13h8m-8 4h6',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   check: 'm4 12 5 5L20 6',
   mail: 'M3 5h18v14H3ZM3 6l9 7 9-7',
   lock: 'M5 10h14v11H5ZM8 10V7a4 4 0 1 1 8 0v3M12 14v3',

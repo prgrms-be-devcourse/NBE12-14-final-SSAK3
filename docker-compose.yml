@@ -52,6 +52,7 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       REDIS_HOST: redis
+      APP_REPORT_EXPORT_DIRECTORY: /var/lib/react/report-exports
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_REPORT_MODEL: ${OPENAI_REPORT_MODEL:-gpt-6-luna}
       OPENAI_REPORT_BACKGROUND_ENABLED: ${OPENAI_REPORT_BACKGROUND_ENABLED:-false}
@@ -67,6 +68,8 @@ services:
       TZ: Asia/Seoul
     expose:
       - "8080"
+    volumes:
+      - report-exports:/var/lib/react/report-exports
 
   web:
     build: ./frontend
@@ -79,3 +82,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  report-exports:

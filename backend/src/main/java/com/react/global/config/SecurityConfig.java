@@ -151,6 +151,7 @@ public class SecurityConfig {
                         ).hasRole("HOST")
 
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/rooms/*").hasRole("HOST")
+                        .requestMatchers("/api/v1/report-exports", "/api/v1/report-exports/**").hasRole("HOST")
 
                         // 강연자용 강연방 조회
                         .requestMatchers(

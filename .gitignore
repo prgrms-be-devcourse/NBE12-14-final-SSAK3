@@ -7,6 +7,7 @@
 backend/.gradle/
 backend/build/
 backend/out/
+**/data/report-exports/
 *.class
 *.log
 
