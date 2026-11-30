@@ -1,0 +1,308 @@
+.host-mypage {
+    max-width: 1120px;
+    margin: 0 auto;
+    color: var(--react-text);
+}
+
+.host-mypage .mp-heading,
+.host-mypage .mp-section-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.host-mypage .mp-heading h1 {
+    margin: 0;
+    font-size: clamp(26px, 3vw, 36px);
+    letter-spacing: -.045em;
+}
+
+.host-mypage .mp-heading p,
+.host-mypage .mp-section-heading p {
+    margin: 6px 0 0;
+    color: var(--react-muted);
+    font-size: 14px;
+}
+
+.host-mypage .mp-profile-card {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 22px;
+    padding: 30px;
+    margin-bottom: 32px;
+    border-radius: 16px;
+    background: var(--react-primary);
+    color: #fff;
+}
+
+.host-mypage .mp-avatar {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 88px;
+    height: 88px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--react-brand-lime);
+    color: var(--react-primary);
+    font-size: 34px;
+    font-weight: 700;
+}
+
+.host-mypage .mp-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.host-mypage .mp-profile-info {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.host-mypage .mp-profile-info span {
+    color: var(--react-brand-lime);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.host-mypage .mp-profile-info h2 {
+    margin: 5px 0;
+    color: #fff;
+    font-size: 26px;
+}
+
+.host-mypage .mp-profile-info p {
+    margin: 0;
+    color: #d6e5dc;
+    font-size: 14px;
+}
+
+.room-app .host-mypage button.mp-profile-edit {
+    padding: 10px 16px;
+    border: 1px solid rgb(255 255 255 / 35%);
+    border-radius: 8px;
+    background: transparent;
+    color: #fff;
+}
+
+.room-app .host-mypage button.mp-profile-edit:hover {
+    background: rgb(255 255 255 / 10%);
+}
+
+.host-mypage .mp-dashboard,
+.host-mypage .mp-management {
+    display: grid;
+    gap: 24px;
+}
+
+.host-mypage .mp-section-heading {
+    margin-bottom: 16px;
+}
+
+.host-mypage .mp-section-heading h2 {
+    margin: 0;
+    font-size: 21px;
+    letter-spacing: -.025em;
+}
+
+.host-mypage .mp-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.host-mypage .mp-stat {
+    padding: 22px;
+    border: 1px solid var(--react-line);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.host-mypage .mp-stat-icon {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: var(--react-primary-soft);
+    color: var(--react-primary);
+}
+
+.host-mypage .mp-stat h3 {
+    margin: 16px 0 6px;
+    color: var(--react-muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.host-mypage .mp-stat strong {
+    color: var(--react-primary);
+    font-size: clamp(24px, 2.5vw, 34px);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -.04em;
+}
+
+.host-mypage .mp-stat p {
+    margin: 8px 0 0;
+    color: var(--react-muted);
+    font-size: 12px;
+}
+
+.host-mypage .mp-recent-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.host-mypage .mp-recent-list li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 0;
+    border-top: 1px solid var(--react-line);
+}
+
+.host-mypage .mp-recent-info {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.host-mypage .mp-recent-info span {
+    color: var(--react-muted);
+    font-size: 13px;
+}
+
+.host-mypage .mp-recent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+}
+
+.host-mypage .mp-report-status {
+    padding: 5px 10px;
+    border-radius: 20px;
+    background: #f0f2f4;
+    color: var(--react-muted);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.host-mypage .mp-report-status.is-completed {
+    background: var(--react-primary-soft);
+    color: var(--react-primary);
+}
+
+.mp-link,
+.mp-primary-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--react-primary);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.mp-link:hover {
+    text-decoration: underline;
+}
+
+.room-app .host-mypage a.mp-primary-link {
+    padding: 10px 16px;
+    border-radius: 8px;
+    background: var(--react-primary);
+    color: #fff;
+}
+
+.room-app .host-mypage a.mp-primary-link:hover {
+    background: var(--react-primary-hover);
+    color: #fff;
+}
+
+.host-mypage .mp-empty {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 30px 16px;
+    color: var(--react-muted);
+    text-align: center;
+}
+
+.host-mypage .mp-empty p {
+    margin: 0;
+    font-size: 14px;
+}
+
+.host-mypage .mp-history-link {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    color: var(--react-text);
+    text-decoration: none;
+}
+
+.host-mypage .mp-history-link > div {
+    flex: 1;
+}
+
+.host-mypage .mp-history-link p {
+    margin: 4px 0 0;
+    color: var(--react-muted);
+    font-size: 13px;
+}
+
+.host-mypage .host-profile {
+    max-width: none;
+}
+
+@media (max-width: 1000px) {
+    .host-mypage .mp-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 600px) {
+    .host-mypage .mp-profile-card {
+        padding: 22px;
+        gap: 14px;
+    }
+
+    .host-mypage .mp-avatar {
+        width: 64px;
+        height: 64px;
+        font-size: 24px;
+    }
+
+    .host-mypage .mp-profile-info h2 {
+        font-size: 22px;
+    }
+
+    .host-mypage .mp-stats {
+        gap: 10px;
+    }
+
+    .host-mypage .mp-stat {
+        padding: 16px;
+    }
+
+    .host-mypage .mp-recent-list li {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .host-mypage .mp-recent-actions {
+        justify-content: flex-start;
+    }
+}

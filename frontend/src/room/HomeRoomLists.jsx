@@ -9,6 +9,7 @@ import { request } from '../stt/api.js'
 import { loginFor } from './state.js'
 import { RoomDeleteDialog } from './RoomDeleteDialog.jsx'
 import { Icon } from '../ui/Icon.jsx'
+import { Link } from 'react-router-dom'
 
 const pageSize = 3
 
@@ -177,7 +178,7 @@ function RoomRows({ rooms, onDelete }) {
   )
 }
 
-export function HomeRoomLists({ betweenSections = null }) {
+export function HomeRoomLists({betweenSections = null, readyOnly = false,}) {
   const [lists, setLists] = useState(null)
   const [error, setError] = useState(null)
   const [moreFailed, setMoreFailed] = useState(false)
@@ -214,9 +215,11 @@ export function HomeRoomLists({ betweenSections = null }) {
     })
 
     if (error.status === 401) {
-      loginFor('/host/rooms')
+      loginFor(
+          readyOnly ? '/host/profile' : '/host/rooms',
+      )
     }
-  }, [])
+  }, [readyOnly])
 
   const load = useCallback(async (cursor = null) => {
     const more = cursor !== null
@@ -397,7 +400,12 @@ export function HomeRoomLists({ betweenSections = null }) {
             id="host-live-rooms"
             tabIndex={-1}
             className="room-live-list hh-live-list"
-            aria-label="진행 중인 내 강연"
+            aria-label={
+              readyOnly
+                  ? '강연방 목록 상태'
+                  : '진행 중인 내 강연'
+            }
+            hidden={readyOnly && lists !== null && !error}
         >
           {error && (
               <div className="room-warning" role="alert">
@@ -430,7 +438,7 @@ export function HomeRoomLists({ betweenSections = null }) {
               </p>
           )}
 
-          {lists && (
+          {lists && !readyOnly && (
               <div className="room-card hh-live-card">
                 <h2>
                             <span className="room-heading-icon">
@@ -472,12 +480,21 @@ export function HomeRoomLists({ betweenSections = null }) {
             >
               <div className="room-card">
                 <h2 id="host-ready-heading">
-                            <span className="room-heading-icon">
-                                <Icon name="calendar" />
-                            </span>
-
+    <span className="room-heading-icon">
+        <Icon name="calendar" />
+    </span>
                   준비 중인 강연
                 </h2>
+                {!readyOnly && (
+                    <Link
+                        to="/host/profile?tab=rooms"
+                        state={{ fromWorkspace: true }}
+                        className="mp-link"
+                    >
+                      전체 강연 관리
+                      <Icon name="arrow-right" size={16} />
+                    </Link>
+                )}
 
                 {lists.readyRooms.rooms.length > 0 ? (
                     <RoomRows

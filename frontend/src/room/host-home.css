@@ -40,11 +40,11 @@
     margin-bottom: 24px;
 }
 
-.host-shell .hh-home .room-live-list {
+.host-shell :is(.hh-home, .mp-management) .room-live-list {
     margin: 0;
 }
 
-.host-shell .hh-home .room-live-list .room-card {
+.host-shell :is(.hh-home, .mp-management) .room-live-list .room-card {
     margin: 0;
     padding: 22px 26px 10px;
     border: 1px solid var(--hh-card-border, var(--react-line));
@@ -53,7 +53,7 @@
     box-shadow: none;
 }
 
-.host-shell .hh-home .room-live-list h2 {
+.host-shell :is(.hh-home, .mp-management) .room-live-list h2 {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -66,7 +66,7 @@
     letter-spacing: -.025em;
 }
 
-.host-shell .hh-home .room-heading-icon {
+.host-shell :is(.hh-home, .mp-management) .room-heading-icon {
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
@@ -77,13 +77,13 @@
     color: var(--react-primary);
 }
 
-.host-shell .hh-home .room-live-list ul {
+.host-shell :is(.hh-home, .mp-management) .room-live-list ul {
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-.host-shell .hh-home .room-live-list li {
+.host-shell :is(.hh-home, .mp-management) .room-live-list li {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -92,11 +92,11 @@
     padding: 18px 0;
 }
 
-.host-shell .hh-home .room-live-list li + li {
+.host-shell :is(.hh-home, .mp-management) .room-live-list li + li {
     border-top: 1px solid var(--react-line);
 }
 
-.host-shell .hh-home .room-live-list > p {
+.host-shell :is(.hh-home, .mp-management) .room-live-list > p {
     padding: 15px 20px;
     border: 1px solid var(--react-line);
     border-radius: 12px;
@@ -117,14 +117,14 @@
     gap: 8px 12px;
 }
 
-.host-shell .hh-home .room-live-list strong {
+.host-shell :is(.hh-home, .mp-management) .room-live-list strong {
     color: var(--react-ink);
     font-size: 16px;
     font-weight: 600;
     overflow-wrap: anywhere;
 }
 
-.host-shell .hh-home .room-live-list :is(time, small) {
+.host-shell :is(.hh-home, .mp-management) .room-live-list :is(time, small) {
     display: block;
     margin-top: 6px;
     color: var(--react-muted);
@@ -165,15 +165,15 @@
 
 /* 진행 중인 강연 */
 
-.host-shell .hh-home .hh-live-card {
+.host-shell :is(.hh-home, .mp-management) .hh-live-card {
     --hh-card-border: var(--react-primary-line);
     --hh-card-background: var(--react-primary-surface);
 }
 
 /* 강연 목록 이동 버튼 */
 
-.host-shell .hh-home .hh-live-list li a,
-.host-shell .hh-home .hh-ready-list li a {
+.host-shell :is(.hh-home, .mp-management) .hh-live-list li a,
+.host-shell :is(.hh-home, .mp-management) .hh-ready-list li a {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -185,7 +185,7 @@
     text-decoration: none;
 }
 
-.host-shell .hh-home .hh-live-list li a {
+.host-shell :is(.hh-home, .mp-management) .hh-live-list li a {
     min-height: 42px;
     padding: 10px 16px;
     border-color: var(--react-primary);
@@ -193,23 +193,23 @@
     color: #ffffff;
 }
 
-.host-shell .hh-home .hh-live-list li a:hover {
+.host-shell :is(.hh-home, .mp-management) .hh-live-list li a:hover {
     border-color: var(--react-primary-hover);
     background: var(--react-primary-hover);
 }
 
-.host-shell .hh-home .hh-live-list li a svg {
+.host-shell :is(.hh-home, .mp-management) .hh-live-list li a svg {
     color: inherit;
 }
 
 /* 준비 중인 강연 */
 
-.host-shell .hh-home .hh-ready-list .room-heading-icon {
+.host-shell :is(.hh-home, .mp-management) .hh-ready-list .room-heading-icon {
     background: #eef2f5;
     color: var(--react-muted);
 }
 
-.host-shell .hh-home .hh-ready-list li a {
+.host-shell :is(.hh-home, .mp-management) .hh-ready-list li a {
     min-height: 40px;
     padding: 9px 14px;
     border-color: var(--react-line);
@@ -217,7 +217,7 @@
     color: var(--react-primary-hover);
 }
 
-.host-shell .hh-home .hh-ready-list li a:hover {
+.host-shell :is(.hh-home, .mp-management) .hh-ready-list li a:hover {
     background: var(--react-primary-soft);
     border-color: var(--react-primary-soft);
 }
@@ -318,7 +318,7 @@
     color: var(--react-primary);
 }
 
-.host-shell .hh-home .hh-empty strong {
+.host-shell :is(.hh-home, .mp-management) .hh-empty strong {
     display: block;
     color: var(--react-text);
     font-size: 14px;
@@ -601,15 +601,15 @@
         margin-bottom: 18px;
     }
 
-    .host-shell .hh-home .room-live-list .room-card {
+    .host-shell :is(.hh-home, .mp-management) .room-live-list .room-card {
         padding: 18px 18px 6px;
     }
 
-    .host-shell .hh-home .room-live-list h2 {
+    .host-shell :is(.hh-home, .mp-management) .room-live-list h2 {
         font-size: 16px;
     }
 
-    .host-shell .hh-home .room-live-list li {
+    .host-shell :is(.hh-home, .mp-management) .room-live-list li {
         padding: 16px 0;
     }
 
@@ -621,7 +621,7 @@
         gap: 8px;
     }
 
-    .host-shell .hh-home .room-row-actions {
+    .host-shell :is(.hh-home, .mp-management) .room-row-actions {
         width: 100%;
         justify-content: flex-end;
     }

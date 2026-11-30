@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon.jsx'
 import { openRoomSocket } from '../../ws/roomSocket.js'
+import { useQuestionGroups } from './questionGroups.js'
 
 const categories = {
     QUESTION: '질문',
@@ -240,6 +241,8 @@ function TopicCard({
                        done,
                        isNew,
                        onToggle,
+                       disabled = false,
+                       saving = false,
                    }) {
     const id = topic.topicGroupId
     const open = state.openIds.includes(id)
@@ -272,15 +275,18 @@ function TopicCard({
             <button
                 type="button"
                 className="room-secondary rl-button rl-complete-button"
-                onClick={() => onToggle(id)}
+                disabled={disabled}
+                onClick={() => onToggle(topic)}
             >
                 <Icon name={done ? 'history' : 'check'} size={17} />
 
-                {done
-                    ? '확인 취소'
-                    : topic.category === 'QUESTION'
-                        ? '답변 완료'
-                        : '확인 완료'}
+                {saving
+                    ? '저장 중…'
+                    : done
+                        ? '확인 취소'
+                        : topic.category === 'QUESTION'
+                            ? '답변 완료'
+                            : '확인 완료'}
             </button>
 
         </div>
@@ -359,8 +365,15 @@ export function LiveAnalysisPanel({
                                   }) {
     const [tab, setTab] = useState('waiting')
     const [completed, setCompleted] = useState(() => new Set())
+    const [prioritized, setPrioritized] = useState(() => new Set())
 
     const notifications = useQuestionNotifications(state)
+
+    const questions = useQuestionGroups(
+        roomId,
+        state.loaded && !state.fatal,
+        state.analyses,
+    )
 
     useAnalysisSocket(roomId, actions.refresh)
 
@@ -369,25 +382,39 @@ export function LiveAnalysisPanel({
     const pending = state.candidate &&
         state.candidate.analysisId !== state.current?.analysisId
 
-    // feed.js가 원문 열람 중 유지하고 있는
-    // 분석 결과의 범위를 그대로 사용한다.
+    // 질문은 서버의 미답변·답변 완료 목록을 사용한다.
+    // 질문 이외 유형은 기존 분석 결과와 화면 확인 상태를 유지한다.
     const topics = [
         ...new Map(
             [state.current, ...state.visibleAnalyses]
                 .filter(analysis => analysis?.status === 'COMPLETED')
                 .flatMap(analysis =>
-                    analysis.topicGroups.map(topic => [topic.topicGroupId, topic]),
+                    analysis.topicGroups
+                        .filter(topic => topic.category !== 'QUESTION')
+                        .map(topic => [topic.topicGroupId, topic]),
                 ),
         ).values(),
     ]
 
-    const waiting = topics.filter(
-        topic => !completed.has(topic.topicGroupId),
+    const waitingQuestions = [...questions.unanswered].sort(
+        (a, b) =>
+            Number(prioritized.has(b.topicGroupId)) -
+            Number(prioritized.has(a.topicGroupId)),
     )
 
-    const finished = topics.filter(
-        topic => completed.has(topic.topicGroupId),
-    )
+    const waiting = [
+        ...waitingQuestions,
+        ...topics.filter(
+            topic => !completed.has(topic.topicGroupId),
+        ),
+    ]
+
+    const finished = [
+        ...questions.answered,
+        ...topics.filter(
+            topic => completed.has(topic.topicGroupId),
+        ),
+    ]
 
     const selected = tab === 'waiting' ? waiting : finished
 
@@ -396,27 +423,48 @@ export function LiveAnalysisPanel({
     )].slice(0, 3)
 
     function showNewQuestions() {
+        setPrioritized(new Set(notifications.unread))
+
         actions.showLatest()
+
         notifications.clearUnread()
+
         setTab('waiting')
+
+        if (!questions.loaded || questions.error) {
+            void questions.refresh()
+        }
     }
 
     function changeTab(next) {
         if (tab === next) return
 
         actions.closeSources(state.openIds)
+
+        setPrioritized(new Set())
+
         setTab(next)
     }
 
-    function toggleCompleted(id) {
-        setCompleted(previous => {
-            const next = new Set(previous)
+    async function toggleCompleted(topic) {
+        const id = topic.topicGroupId
 
-            if (next.has(id)) next.delete(id)
-            else next.add(id)
+        if (topic.category === 'QUESTION') {
+            const answered = topic.answerStatus !== 'ANSWERED'
 
-            return next
-        })
+            const saved = await questions.change(id, answered)
+
+            if (!saved) return
+        } else {
+            setCompleted(previous => {
+                const next = new Set(previous)
+
+                if (next.has(id)) next.delete(id)
+                else next.add(id)
+
+                return next
+            })
+        }
 
         notifications.markRead(id)
 
@@ -521,6 +569,36 @@ export function LiveAnalysisPanel({
 
         </div>}
 
+        {questions.error && <div
+            className="room-warning"
+            role="alert"
+        >
+
+            <strong>질문 답변 상태를 불러오지 못했습니다.</strong>
+
+            <p>
+                서버의 질문 목록을 확인한 후 다시 시도해 주세요.
+            </p>
+
+            <button
+                type="button"
+                className="room-secondary rl-button"
+                onClick={questions.refresh}
+            >
+                다시 불러오기
+            </button>
+
+        </div>}
+
+        {questions.saveError && <div
+            className="room-warning"
+            role="alert"
+        >
+
+            <p>{questions.saveError}</p>
+
+        </div>}
+
         {analysisStatus && <div
             className={`rl-notice${latest.status === 'FAILED' ? ' rl-warning' : ''}`}
             role="status"
@@ -597,42 +675,74 @@ export function LiveAnalysisPanel({
 
         </div>}
 
-        {state.loaded && selected.length === 0 && <div className="rl-empty">
+        {state.loaded && !questions.loaded && !questions.error &&
+            <div className="rl-empty">
 
-            <Icon name={tab === 'waiting' ? 'message' : 'check'} size={32} />
+                <Icon name="message" size={29} />
 
-            <strong>
-                {tab === 'waiting'
-                    ? '현재 확인할 질문이나 의견이 없습니다.'
-                    : '확인 완료한 항목이 없습니다.'}
-            </strong>
+                <strong>질문 답변 상태를 불러오고 있습니다.</strong>
 
-            <p>
-                {tab === 'waiting'
-                    ? '새로운 분석 결과가 도착하면 알려드립니다.'
-                    : '확인한 질문과 의견은 이곳에 표시됩니다.'}
-            </p>
+            </div>}
 
-        </div>}
+        {state.loaded &&
+            questions.loaded &&
+            !questions.error &&
+            selected.length === 0 && <div className="rl-empty">
+
+                <Icon name={tab === 'waiting' ? 'message' : 'check'} size={32} />
+
+                <strong>
+                    {tab === 'waiting'
+                        ? '현재 확인할 질문이나 의견이 없습니다.'
+                        : '확인 완료한 항목이 없습니다.'}
+                </strong>
+
+                <p>
+                    {tab === 'waiting'
+                        ? '새로운 분석 결과가 도착하면 알려드립니다.'
+                        : '확인한 질문과 의견은 이곳에 표시됩니다.'}
+                </p>
+
+            </div>}
 
         <div className="rl-question-list">
 
-            {selected.map(topic => <TopicCard
-                key={topic.topicGroupId}
-                topic={topic}
-                state={state}
-                actions={actions}
-                done={completed.has(topic.topicGroupId)}
-                isNew={notifications.unread.has(topic.topicGroupId)}
-                onToggle={toggleCompleted}
-            />)}
+            {selected.map(topic => {
+                const question = topic.category === 'QUESTION'
+
+                const done = question
+                    ? topic.answerStatus === 'ANSWERED'
+                    : completed.has(topic.topicGroupId)
+
+                return <TopicCard
+                    key={topic.topicGroupId}
+                    topic={topic}
+                    state={state}
+                    actions={actions}
+                    done={done}
+                    isNew={notifications.unread.has(topic.topicGroupId)}
+                    onToggle={toggleCompleted}
+                    disabled={
+                        question && (
+                            !questions.loaded ||
+                            questions.error ||
+                            questions.busyId !== null
+                        )
+                    }
+                    saving={
+                        question &&
+                        questions.busyId === topic.topicGroupId
+                    }
+                />
+            })}
 
         </div>
 
         {state.loaded && <div className="rl-analysis-footer">
 
       <span>
-        최근 {state.limit}개 분석 구간 · 확인 상태는 현재 화면에서만 유지
+        전체 질문 · 최근 {state.limit}개 분석 구간의 의견
+        · 질문 답변 상태는 서버에 저장됩니다.
       </span>
 
             {state.limit < 50 && <button

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { ProfileAvatar } from '../profile/ProfileAvatar.jsx'
@@ -45,24 +46,186 @@ function HostMenu({
   </nav>
 }
 
-function HostAccount({ user, logout, logoutDisabled, navigationDisabled, choose, section }) {
+function HostAccount({
+                       user,
+                       logout,
+                       logoutDisabled,
+                       navigationDisabled,
+                       choose,
+                       section,
+                       mobile = false,
+                     }) {
+  const [open, setOpen] = useState(false)
+  const [position, setPosition] = useState(null)
+
+  const wrapper = useRef(null)
+  const trigger = useRef(null)
+  const route = useLocation()
+
+  const requested = new URLSearchParams(route.search).get('tab')
+
+  const activeTab = requested === 'rooms' || requested === 'account'
+      ? requested
+      : 'dashboard'
+
+  const menuId = mobile
+      ? 'host-mypage-mobile'
+      : 'host-mypage-desktop'
+
+  const items = [
+    { target: 'profile', tab: 'dashboard', label: '대시보드', icon: 'chart' },
+    { target: 'profile-rooms', tab: 'rooms', label: '강연 관리', icon: 'calendar' },
+    { target: 'profile-account', tab: 'account', label: '계정 설정', icon: 'users' },
+  ]
+
+  function showMenu() {
+    if (navigationDisabled) return
+
+    if (!mobile && trigger.current) {
+      const rect = trigger.current.getBoundingClientRect()
+
+      setPosition({
+        left: rect.right,
+        top: Math.max(
+            8,
+            Math.min(rect.top, window.innerHeight - 210),
+        ),
+      })
+    }
+
+    setOpen(true)
+  }
+
+  useEffect(() => {
+    if (!open) return
+
+    function outside(event) {
+      if (!wrapper.current?.contains(event.target)) {
+        setOpen(false)
+      }
+    }
+
+    function resize() {
+      setOpen(false)
+    }
+
+    const rail = wrapper.current?.closest('.host-rail')
+
+    document.addEventListener('pointerdown', outside)
+    window.addEventListener('resize', resize)
+    rail?.addEventListener('scroll', resize)
+
+    return () => {
+      document.removeEventListener('pointerdown', outside)
+      window.removeEventListener('resize', resize)
+      rail?.removeEventListener('scroll', resize)
+    }
+  }, [open])
+
+  useEffect(() => {
+    setOpen(false)
+  }, [route.key, navigationDisabled])
+
   if (!user) return null
 
   return <div className="host-rail-account">
-    <button
-        type="button"
-        className="host-profile-link"
-        aria-label={user.name ? `내 프로필 · ${user.name}` : '내 프로필'}
-        aria-current={section === 'profile' ? 'page' : undefined}
-        disabled={navigationDisabled}
-        onClick={() => choose('profile')}
-    >
-      <ProfileAvatar user={user} className="host-avatar" />
+    <div
+        ref={wrapper}
+        className="host-profile-menu-wrap"
+        onPointerEnter={event => {
+          if (!mobile && event.pointerType === 'mouse') {
+            showMenu()
+          }
+        }}
+        onPointerLeave={event => {
+          if (!mobile && event.pointerType === 'mouse') {
+            if (
+                wrapper.current?.contains(document.activeElement) &&
+                document.activeElement !== trigger.current
+            ) return
 
-      <span className="host-account-name" title={user.name}>
-        {user.name}
-      </span>
-    </button>
+            setOpen(false)
+          }
+        }}
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setOpen(false)
+          }
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && open) {
+            event.preventDefault()
+            event.stopPropagation()
+
+            setOpen(false)
+            trigger.current?.focus()
+          }
+        }}
+    >
+      <button
+          ref={trigger}
+          type="button"
+          className="host-profile-link"
+          aria-label={`마이페이지 · ${user.name || '강연자'}`}
+          aria-current={section === 'profile' ? 'page' : undefined}
+          aria-expanded={open && !navigationDisabled}
+          aria-controls={open && !navigationDisabled ? menuId : undefined}
+          disabled={navigationDisabled}
+          onClick={event => {
+            if (open && (mobile || event.detail === 0)) {
+              setOpen(false)
+            } else {
+              showMenu()
+            }
+          }}
+      >
+        <ProfileAvatar user={user} className="host-avatar" />
+
+        <span className="host-mypage-label">
+          마이페이지
+        </span>
+
+        <span className="host-account-name" title={user.name}>
+          {user.name}
+        </span>
+      </button>
+
+      {open && !navigationDisabled && (
+          <nav
+              id={menuId}
+              className="host-profile-dropdown"
+              aria-label="마이페이지 메뉴"
+              style={mobile ? undefined : position}
+          >
+            <p className="host-profile-dropdown-title">
+              마이페이지
+            </p>
+
+            {items.map(item => (
+                <button
+                    key={item.target}
+                    type="button"
+                    className="host-profile-option"
+                    aria-current={
+                      section === 'profile' && activeTab === item.tab
+                          ? 'page'
+                          : undefined
+                    }
+                    onClick={() => {
+                      setOpen(false)
+                      choose(item.target)
+                    }}
+                >
+                  <Icon name={item.icon} size={19} />
+
+                  <span>{item.label}</span>
+
+                  <Icon name="chevron-right" size={15} />
+                </button>
+            ))}
+          </nav>
+      )}
+    </div>
 
     <button
         className="host-logout"
@@ -202,7 +365,11 @@ export function RoomShell({
         <HostMenu {...menuProps} mobile />
 
         <div className="host-drawer-bottom">
-          <HostAccount {...accountProps} />
+          <HostAccount
+              {...accountProps}
+              key={menuOpen ? 'open' : 'closed'}
+              mobile
+          />
         </div>
       </div>
     </dialog>

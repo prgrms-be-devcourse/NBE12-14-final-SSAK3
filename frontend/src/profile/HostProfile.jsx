@@ -4,7 +4,7 @@ import { PhotoEditor } from './PhotoEditor.jsx'
 import { WithdrawalDialog } from './WithdrawalDialog.jsx'
 import './profile.css'
 
-export function HostProfile({ user, setUser, onBack }) {
+export function HostProfile({user, setUser, onBack, embedded = false,}) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(user.name)
   const [busy, setBusy] = useState(false)
@@ -52,9 +52,16 @@ export function HostProfile({ user, setUser, onBack }) {
     } finally { setBusy(false) }
   }
   return <section className="host-profile" aria-labelledby="profile-title">
-    <header className="profile-heading"><h1 id="profile-title">내 프로필</h1>
-      <button type="button" className="room-secondary" onClick={onBack}>돌아가기</button>
-    </header>
+    {embedded ? (
+        <h2 id="profile-title" className="profile-section-title">기본 정보
+        </h2>
+    ) : (
+        <header className="profile-heading">
+          <h1 id="profile-title">내 프로필</h1>
+          <button type="button" className="room-secondary" onClick={onBack}>돌아가기
+          </button>
+        </header>
+    )}
     <div className="room-card profile-details">
       <PhotoEditor user={user} setUser={setUser} nameBusy={busy} />
       <div className="profile-row">

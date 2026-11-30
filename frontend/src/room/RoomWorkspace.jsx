@@ -8,6 +8,7 @@ import { UnderstandingRounds } from '../poll/UnderstandingRounds.jsx'
 import { UnderstandingSummary } from '../poll/UnderstandingSummary.jsx'
 import { PollResults } from '../poll/PollResults.jsx'
 import { LiveRoomWorkspace } from './live/LiveRoomWorkspace.jsx'
+import { EndedQuestionManagement } from './EndedQuestionManagement.jsx'
 
 const compactLayout = '(max-width: 960px)'
 const tabs = [{ id: 'ai', label: 'AI 요약' }, { id: 'chat', label: '채팅' }]
@@ -35,6 +36,7 @@ function LegacyRoomWorkspace({ room, userId, onRecorder, ending, onAccessError }
   const [activeTab, setActiveTab] = useState('ai')
   const rememberChatPosition = useRef(null)
   const live = room.status === 'LIVE'
+  const ended = room.status === 'ENDED'
 
   function selectTab(target) {
     if (activeTab === 'chat' && target !== 'chat') rememberChatPosition.current?.()
@@ -78,7 +80,19 @@ function LegacyRoomWorkspace({ room, userId, onRecorder, ending, onAccessError }
     </div>}
 
     <div className="room-insights" {...panelProps('ai')}>
-      <AudienceRoomPanel roomId={room.roomId} onAccessError={onAccessError} />
+      <AudienceRoomPanel
+          roomId={room.roomId}
+          onAccessError={onAccessError}
+          renderPanel={ended
+              ? ({ state, actions }) => (
+                  <EndedQuestionManagement
+                      roomId={room.roomId}
+                      state={state}
+                      actions={actions}
+                  />
+              )
+              : undefined}
+      />
     </div>
 
     <div className="room-chat" {...panelProps('chat')}>
