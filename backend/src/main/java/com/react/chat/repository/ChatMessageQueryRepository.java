@@ -31,17 +31,21 @@ public class ChatMessageQueryRepository {
                 .param(roomId).query(String.class).optional();
     }
 
-    /** 그 강연방의 참여자면 닉네임을, 아니면 빈 값을 돌려준다. */
+    /**
+     * 그 강연방의 참여자면 닉네임을, 아니면 빈 값을 돌려준다. 참여자 행을 쓰기 잠금으로 읽어 같은 사람의 전송을 한 줄로 세운다.
+     * 같은 전송 식별자가 동시에 오면 뒤의 요청이 앞 요청의 커밋을 기다린 뒤 중복 검사를 하므로, 유니크 제약에 걸리지 않고 기존 메시지를 돌려받는다.
+     */
     public Optional<String> findParticipantNickname(long roomId, long participantId) {
-        return jdbc.sql("SELECT nickname FROM lecture_participants WHERE id = ? AND lecture_room_id = ?")
+        return jdbc.sql("SELECT nickname FROM lecture_participants WHERE id = ? AND lecture_room_id = ? FOR UPDATE")
                 .params(participantId, roomId).query(String.class).optional();
     }
 
-    /** 그 강연방의 강연자면 이름을, 아니면 빈 값을 돌려준다. */
+    /** 그 강연방의 강연자면 이름을, 아니면 빈 값을 돌려준다. 강연자 행을 쓰기 잠금으로 읽는 이유는 참여자와 같다. */
     public Optional<String> findHostName(long roomId, long hostUserId) {
         return jdbc.sql("""
                         SELECT u.name FROM lecture_rooms r JOIN users u ON u.id = r.host_user_id
                         WHERE r.id = ? AND r.host_user_id = ?
+                        FOR UPDATE OF u
                         """)
                 .params(roomId, hostUserId).query(String.class).optional();
     }
