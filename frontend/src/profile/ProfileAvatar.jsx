@@ -15,6 +15,6 @@ export function ProfileAvatar({ user, className, preview }) {
   return <span className={className} aria-hidden="true">
     {source && source !== failed
       ? <img src={source} alt="" onError={unavailable} />
-      : Array.from(user.name.trim())[0]}
+      : Array.from(user.name?.trim() || '?')[0]}
   </span>
 }

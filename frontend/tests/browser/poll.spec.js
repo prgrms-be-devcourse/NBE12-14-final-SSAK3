@@ -1,4 +1,3 @@
-
 import { expect, test } from '@playwright/test'
 import { setup as setupRecording } from './stt-fixture.js'
 
@@ -106,6 +105,10 @@ test('강연자는 투표를 생성하고 새로고침 후 복원하고 마감�
             })
         }
 
+        if (path === `${base}/polls/understanding-rounds` && method === 'GET') {
+            return ok({ roomId: 10, ratio: 40, minCount: 3, rounds: [] })
+        }
+
         // 투표 생성
         if (path === `${base}/polls` && method === 'POST') {
             expect(req.headers()['x-csrf-token']).toBe(
@@ -182,11 +185,17 @@ test('강연자는 투표를 생성하고 새로고침 후 복원하고 마감�
         }),
     ).toBeVisible()
 
+    await page.getByRole('button', {
+        name: '투표 만들기',
+        exact: true,
+    }).click()
+
     const panel = page.locator('.room-poll')
 
     await expect(
         panel.getByRole('heading', {
             name: '투표',
+            exact: true,
         }),
     ).toBeVisible()
 
@@ -225,7 +234,7 @@ test('강연자는 투표를 생성하고 새로고침 후 복원하고 마감�
     }).click()
 
     await expect(
-        panel.getByText('진행 중인 투표가 있습니다.'),
+        panel.getByText('투표 진행 중', { exact: true }),
     ).toBeVisible()
 
     expect(state.creates).toHaveLength(1)
@@ -240,8 +249,13 @@ test('강연자는 투표를 생성하고 새로고침 후 복원하고 마감�
     // 새로고침 후 기존 투표 복원
     await page.reload()
 
+    await page.getByRole('button', {
+        name: '투표 만들기',
+        exact: true,
+    }).click()
+
     await expect(
-        panel.getByText('진행 중인 투표가 있습니다.'),
+        panel.getByText('투표 진행 중', { exact: true }),
     ).toBeVisible()
 
     await expect(
@@ -405,12 +419,13 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
     await first.check()
 
     await panel.getByRole('button', {
-        name: '응답 제출',
+        name: '투표 완료',
+        exact: true,
     }).click()
 
     await expect(
-        panel.getByText('선택이 저장되었습니다.', {
-            exact: false,
+        panel.getByText('응답이 정상적으로 저장되었습니다.', {
+            exact: true,
         }),
     ).toBeVisible()
 
@@ -420,7 +435,8 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
     await second.check()
 
     await panel.getByRole('button', {
-        name: '선택 변경 저장',
+        name: '투표 완료',
+        exact: true,
     }).click()
 
     await expect.poll(
@@ -440,7 +456,8 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
 
     await expect(
         panel.getByRole('button', {
-            name: '선택 변경 저장',
+            name: '투표 완료됨',
+            exact: true,
         }),
     ).toBeDisabled()
 
@@ -452,8 +469,12 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
     }).click()
 
     await expect(
-        panel.getByText('현재 진행 중인 투표가 없습니다.'),
+        panel.getByText('투표가 마감되었습니다.', { exact: false }),
     ).toBeVisible()
+
+    await expect(
+        panel.getByText('가장 중요한 백엔드 기술은?'),
+    ).toHaveCount(0)
 
     expect(state.responses).toEqual([1, 2])
     expect(state.savedOption).toBe(2)

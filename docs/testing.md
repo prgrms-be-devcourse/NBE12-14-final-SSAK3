@@ -209,3 +209,9 @@ PC·모바일 모두 **내 강연 기록**에서 방금 종료한 강연의 보�
 보고서 2개가 외부 응답을 기다리는 동안 진행 중인 네 방의 STT 저장이 지연되는지는 [k6·Prometheus·Grafana A/B 실험](../infra/k6/stt-mixed.md)으로 확인한다.
 
 공유 DB 커넥션을 10개로 고정하고 LIVE 방 수와 백그라운드 보고서 생성 유무에 따른 STT 지연을 비교하려면 [강연방 규모별 STT·DB 커넥션 실험](../infra/k6/stt-pool-scale.md)을 따른다.
+
+### 회고 보고서 PDF 일괄 다운로드
+
+완료 보고서 PDF 변환과 실시간 트래픽을 함께 검증하려면 저장소 루트에서 `python infra/k6/report_export_load.py`를 실행한다. Docker, k6, JDK 25가 필요하다. 각 회차는 임시 MySQL·Redis에 소유자 한 명의 30분 예시 보고서 20건을 준비한 뒤 6개 강연방에 청중 50명씩 연결한다. 기본 순서는 A·B·B·A이며 A는 실시간 부하만, B는 측정 중 같은 소유자가 20개 PDF를 신청하는 조건이다. 응답과 저장 기록을 대조하고 다운로드한 ZIP에서 서로 다른 20개 PDF와 CRC를 확인한다.
+
+결과는 `backend/build/reports/pdf-export-load/<실행 ID>/comparison.json`에 기록한다. 방별 정합성은 `db-checks.json`, 초당 JVM 힙·프로세스 CPU·풀 대기·PDF 디스크 사용량은 `resource-samples.json`에서 확인한다. PDF의 `readyMs`에는 0.2초 간격 상태 조회의 관측 지연이 포함된다. `k6Exit=99` 또는 비어 있지 않은 `dbDiscrepancies`는 해당 회차가 실시간 시나리오의 모든 기준을 충족하지 못했음을 뜻한다.

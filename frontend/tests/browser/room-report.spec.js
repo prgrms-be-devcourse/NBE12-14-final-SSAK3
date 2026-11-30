@@ -4,6 +4,7 @@ import { setupHostRoom } from './host-room-fixture.js'
 const roomUrl = '/host/rooms/10'
 const reportUrl = roomUrl + '/report'
 const reportApi = '/api/v1/rooms/10/reports'
+const understandingApi = '/api/v1/rooms/10/polls/understanding-rounds'
 const openReport = page => page.getByRole('link', { name: '회고 보고서 보기', exact: true })
 const createReport = page => page.getByRole('button', { name: '보고서 만들기', exact: true })
 const returnLink = page => page.getByRole('link', { name: '강연방으로 돌아가기', exact: true })
@@ -26,6 +27,14 @@ async function setup(context, status, roomStatus = 'ENDED') {
     status, serverNow: Date.parse(room.endedAt) + 60000, calls: [],
     bodyOffline: false, losePostResponse: false, retryAvailable: false, delayed: false, failureCategory: null,
   }
+
+  await context.route(url => url.pathname === understandingApi, route =>
+      route.fulfill({
+        json: {
+          data: { roomId: 10, ratio: 40, minCount: 3, rounds: [] },
+        },
+      }))
+
   await context.route(url => [reportApi, reportApi + '/status', reportApi + '/retry'].includes(url.pathname), async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -51,13 +60,13 @@ async function setup(context, status, roomStatus = 'ENDED') {
     if (report.status === 'REPORT_NOT_FOUND' || report.status === 'ROOM_NOT_FOUND') return error(404, report.status)
     if (report.status === 'FORBIDDEN') return error(403, 'FORBIDDEN')
     if (isStatus) return route.fulfill({ json: { data: {
-      status: report.status, retryAvailable: report.retryAvailable, delayed: report.delayed, failureCategory: report.failureCategory,
-    } } })
+          status: report.status, retryAvailable: report.retryAvailable, delayed: report.delayed, failureCategory: report.failureCategory,
+        } } })
     return route.fulfill({ json: { data: {
-      roomId: 10, reportId: 601, status: report.status, createdAt: room.endedAt,
-      generatedAt: report.status === 'COMPLETED' ? new Date(report.serverNow).toISOString() : null,
-      content: report.status === 'COMPLETED' ? content : null,
-    } } })
+          roomId: 10, reportId: 601, status: report.status, createdAt: room.endedAt,
+          generatedAt: report.status === 'COMPLETED' ? new Date(report.serverNow).toISOString() : null,
+          content: report.status === 'COMPLETED' ? content : null,
+        } } })
   })
   return { room, report }
 }
@@ -79,7 +88,7 @@ for (const [device, viewport] of [
 
     const banner = page.getByText('종료된 강연입니다. 새로운 참여는 불가능합니다.')
     const below = device === '모바일' ? page.getByRole('tab', { name: 'AI 요약' })
-      : page.getByRole('heading', { name: 'AI 질문·의견 분석' })
+        : page.getByRole('heading', { name: 'AI 질문·의견 분석' })
     const bounds = await Promise.all([banner, status, below].map(locator => locator.boundingBox()))
     expect(bounds[0].y + bounds[0].height).toBeLessThanOrEqual(bounds[1].y)
     expect(bounds[1].y + bounds[1].height).toBeLessThanOrEqual(bounds[2].y)
@@ -117,7 +126,7 @@ for (const [device, viewport] of [
   })
 }
 
-test('직접 접속한 보고서에서 연결을 복구하면 본문만 다시 조회한다', async ({ page, context }) => {
+test('직접 접속한 보고서에서 연결을 복구하면 본문과 이해도 결과만 조회한다', async ({ page, context }) => {
   const { report } = await setup(context, 'COMPLETED')
   report.bodyOffline = true
   await page.goto(reportUrl)
@@ -132,7 +141,16 @@ test('직접 접속한 보고서에서 연결을 복구하면 본문만 다시 �
   report.bodyOffline = false
   await page.getByRole('button', { name: '다시 불러오기' }).click()
   await expect(page.getByText(summary, { exact: true })).toBeVisible()
-  expect(retryRequests).toEqual(['GET ' + reportApi])
+
+  // 본문 복구 이후 추가된 이해도 결과도 정상적으로 조회한다.
+  await expect(page.getByRole('region', { name: '이해도 변화', exact: true })
+      .getByText('마감된 이해도 체크가 없습니다.', { exact: true })).toBeVisible()
+
+  // 강연방 정보나 보고서 상태를 불필요하게 다시 조회하지 않는다.
+  expect(retryRequests).toEqual([
+    'GET ' + reportApi,
+    'GET ' + understandingApi,
+  ])
 })
 
 for (const [status, notice] of [
@@ -291,45 +309,45 @@ test('결과 확인 중인 요청은 실패로 표시하지 않고 한 번 즉�
 
 for (const retryAvailable of [true, false]) {
   test('결과 확인 중에는 상태만 다시 조회해 뒤늦게 완료된 보고서를 표시한다 - 재시도 가능 ' + retryAvailable,
-    async ({ page, context }) => {
-      const { report } = await setup(context, 'FAILED')
-      Object.assign(report, { failureCategory: 'UNCONFIRMED', retryAvailable })
-      await page.clock.install()
-      await page.goto(roomUrl)
-      const panel = page.getByRole('region', { name: '회고 보고서' })
-      await expect(panel.getByRole('status')).toHaveText('보고서 생성 요청의 처리 결과를 확인하고 있어요.')
-      await expect(panel.getByRole('button', { name: '보고서 생성 다시 시도' })).toHaveCount(retryAvailable ? 1 : 0)
-      report.status = 'COMPLETED'
-      await page.clock.fastForward(reportPoll + 100)
-      await expect(openReport(page)).toBeVisible()
-      await page.clock.fastForward(reportPoll * 2)
-      expect(report.calls).toEqual(['GET status', 'GET status'])
-    })
+      async ({ page, context }) => {
+        const { report } = await setup(context, 'FAILED')
+        Object.assign(report, { failureCategory: 'UNCONFIRMED', retryAvailable })
+        await page.clock.install()
+        await page.goto(roomUrl)
+        const panel = page.getByRole('region', { name: '회고 보고서' })
+        await expect(panel.getByRole('status')).toHaveText('보고서 생성 요청의 처리 결과를 확인하고 있어요.')
+        await expect(panel.getByRole('button', { name: '보고서 생성 다시 시도' })).toHaveCount(retryAvailable ? 1 : 0)
+        report.status = 'COMPLETED'
+        await page.clock.fastForward(reportPoll + 100)
+        await expect(openReport(page)).toBeVisible()
+        await page.clock.fastForward(reportPoll * 2)
+        expect(report.calls).toEqual(['GET status', 'GET status'])
+      })
 }
 
 for (const retryAvailable of [true, false]) {
   test('30일 동안 접수를 확인하지 못하면 조회를 멈추고 남은 재시도만 제공한다 - 재시도 가능 ' + retryAvailable,
-    async ({ page, context }) => {
-      const { report } = await setup(context, 'FAILED')
-      Object.assign(report, { failureCategory: 'UNCONFIRMED', retryAvailable })
-      await page.clock.install()
-      await page.goto(roomUrl)
-      const panel = page.getByRole('region', { name: '회고 보고서' })
-      await expect(panel.getByRole('status')).toContainText('처리 결과를 확인하고 있어요')
-      report.failureCategory = 'RECOVERY_EXPIRED'
-      await page.clock.fastForward(reportPoll + 100)
-      await expect(panel.getByRole('status')).toHaveText('보고서 결과를 확인할 수 있는 기간이 지났어요.')
-      await expect(panel.getByText(/30일 동안 이전 요청의 결과/)).toBeVisible()
-      const retry = panel.getByRole('button', { name: '보고서 생성 다시 시도' })
-      await expect(retry).toHaveCount(retryAvailable ? 1 : 0)
-      await page.clock.fastForward(reportPoll * 2)
-      expect(report.calls).toEqual(['GET status', 'GET status'])
-      if (retryAvailable) {
-        await expect(panel.getByText(/같은 강연을 두 번/)).toBeVisible()
-        await retry.click()
-        await expect(panel.getByRole('status')).toHaveText('강연 기록을 정리하고 있어요.')
-      }
-    })
+      async ({ page, context }) => {
+        const { report } = await setup(context, 'FAILED')
+        Object.assign(report, { failureCategory: 'UNCONFIRMED', retryAvailable })
+        await page.clock.install()
+        await page.goto(roomUrl)
+        const panel = page.getByRole('region', { name: '회고 보고서' })
+        await expect(panel.getByRole('status')).toContainText('처리 결과를 확인하고 있어요')
+        report.failureCategory = 'RECOVERY_EXPIRED'
+        await page.clock.fastForward(reportPoll + 100)
+        await expect(panel.getByRole('status')).toHaveText('보고서 결과를 확인할 수 있는 기간이 지났어요.')
+        await expect(panel.getByText(/30일 동안 이전 요청의 결과/)).toBeVisible()
+        const retry = panel.getByRole('button', { name: '보고서 생성 다시 시도' })
+        await expect(retry).toHaveCount(retryAvailable ? 1 : 0)
+        await page.clock.fastForward(reportPoll * 2)
+        expect(report.calls).toEqual(['GET status', 'GET status'])
+        if (retryAvailable) {
+          await expect(panel.getByText(/같은 강연을 두 번/)).toBeVisible()
+          await retry.click()
+          await expect(panel.getByRole('status')).toHaveText('강연 기록을 정리하고 있어요.')
+        }
+      })
 }
 
 test('상태 조회에 실패하면 생성 실패로 표시하거나 재요청하지 않는다', async ({ page, context }) => {
@@ -380,7 +398,7 @@ test('보고서 주소에서 세션이 만료되면 로그인 후 같은 방의 
   const { report } = await setup(context, 'COMPLETED')
   let authenticated = false
   await context.route(url => ['/api/v1/auth/me', '/api/v1/rooms/10'].includes(url.pathname), route =>
-    authenticated ? route.fallback() : route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } }))
+      authenticated ? route.fallback() : route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } }))
   await context.route('**/api/v1/auth/login', route => {
     authenticated = true
     return route.fallback()

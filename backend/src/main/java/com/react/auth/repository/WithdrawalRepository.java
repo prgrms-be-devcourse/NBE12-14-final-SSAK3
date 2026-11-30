@@ -27,15 +27,8 @@ public class WithdrawalRepository {
     }
 
     public void deleteReportExports(long hostId) {
-        // PDF 내보내기(V19)가 설치된 환경에서는 보고서와 계정에 걸린 FK를 먼저 해제한다.
         // 항목·재시도 행은 헤더에 종속되며 DB에 남지 않은 파일은 PDF 정리 작업자가 회수한다.
-        boolean installed = jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM information_schema.tables
-                              WHERE table_schema = DATABASE() AND table_name = 'report_exports')
-                """).query(Boolean.class).single();
-        if (installed) {
-            jdbc.sql("DELETE FROM report_exports WHERE host_user_id = ?").param(hostId).update();
-        }
+        jdbc.sql("DELETE FROM report_exports WHERE host_user_id = ?").param(hostId).update();
     }
 
     public void deleteOwnedRooms(long hostId) {

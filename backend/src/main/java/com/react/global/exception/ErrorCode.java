@@ -39,6 +39,10 @@ public enum ErrorCode {
     ALREADY_VOTED(HttpStatus.CONFLICT, "이미 응답한 투표입니다."),
     ROOM_NOT_ENDED(HttpStatus.CONFLICT, "강연이 끝나면 회고 보고서가 자동으로 생성됩니다."),
     REPORT_INPUT_NOT_READY(HttpStatus.CONFLICT, "회고 보고서 생성에 필요한 데이터가 준비되지 않았습니다."),
+    REPORT_EXPORT_BUSY(HttpStatus.CONFLICT, "진행 중인 PDF 신청을 마친 뒤 다시 신청해 주세요."),
+    REPORT_EXPORT_NOT_READY(HttpStatus.CONFLICT, "내려받을 PDF가 아직 준비되지 않았습니다."),
+    REPORT_EXPORT_EXPIRED(HttpStatus.GONE, "PDF 보관 기간이 끝났습니다. 새로 신청해 주세요."),
+    REPORT_EXPORT_STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "PDF 저장 공간을 사용할 수 없습니다."),
 
     // 서비스 운영 제한: 409
     LIVE_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "동시에 진행할 수 있는 강연방 수를 초과했습니다."),

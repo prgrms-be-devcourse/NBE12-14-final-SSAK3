@@ -11,6 +11,8 @@ export async function createRoom(host, title, { email = `room-${randomUUID()}@ex
   await expect(host).toHaveURL(/\/login$/)
   await host.getByLabel('비밀번호', { exact: true }).fill(password)
   await host.getByRole('button', { name: '로그인', exact: true }).click()
+  await expect(host).toHaveURL('/host/rooms')
+  await host.getByRole('link', { name: '새 강연방 만들기', exact: true }).click()
   await host.getByLabel('강연 제목').fill(title)
   await host.getByRole('button', { name: '강연방 만들기' }).click()
   await expect(host).toHaveURL(/\/host\/rooms\/\d+$/)

@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigationType } from 'react-router-dom'
 import { useRoomHistory } from './useRoomHistory.js'
+import { ReportExportControls } from './ReportExportControls.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import './history.css'
 
@@ -15,14 +16,20 @@ const statusText = {
   PENDING: '보고서 생성 대기 중', PROCESSING: '보고서 생성 중', FAILED: '보고서 생성 실패',
 }
 
-function HistoryRow({ row, remember }) {
+function HistoryRow({ row, remember, selected, selectionDisabled, toggle }) {
   const roomPath = `/host/rooms/${row.roomId}`
   const titleId = `history-room-title-${row.roomId}`
   return <li>
-    <div className="history-room-info">
-      <h2 id={titleId}>{row.title}</h2>
-      {row.endedAt ? <time dateTime={row.endedAt}><Icon name="clock" size={14} />{endedTime.format(new Date(row.endedAt))} 종료</time>
-        : <small>종료 시각 미기록</small>}
+    <div className="history-room-entry">
+      {row.reportStatus === 'COMPLETED' && <label className="history-select">
+        <input type="checkbox" checked={selected} disabled={selectionDisabled}
+          onChange={() => toggle(row.roomId)} aria-label={row.title + ' PDF 선택'} />
+      </label>}
+      <div className="history-room-info">
+        <h2 id={titleId}>{row.title}</h2>
+        {row.endedAt ? <time dateTime={row.endedAt}><Icon name="clock" size={14} />{endedTime.format(new Date(row.endedAt))} 종료</time>
+          : <small>종료 시각 미기록</small>}
+      </div>
     </div>
     <div className="history-row-actions">
       <Link to={roomPath} aria-describedby={titleId}
@@ -42,6 +49,16 @@ export function RoomHistory({ userId }) {
   const key = `${userId}:${location.key}`
   const [restored] = useState(() => navigation === 'POP' ? entries.get(key) : undefined)
   const { view, loadPage } = useRoomHistory(restored)
+  const [selected, setSelected] = useState(restored?.selected ?? [])
+  const [submitting, setSubmitting] = useState(false)
+  const selectionRef = useRef(selected)
+  selectionRef.current = selected
+  function toggle(roomId) {
+    setSelected(previous => {
+      if (previous.includes(roomId)) return previous.filter(id => id !== roomId)
+      return previous.length < 20 ? [...previous, roomId] : previous
+    })
+  }
   const current = useRef(view)
   current.current = view
   const openedId = useRef(null)
@@ -58,6 +75,7 @@ export function RoomHistory({ userId }) {
       window.history.scrollRestoration = previousRestoration
       if (current.current.rows) entries.set(key, {
         view: { ...current.current, loading: null }, openedId: openedId.current, scrollTop: scrollTop.current,
+        selected: selectionRef.current,
       })
       else entries.delete(key)
     }
@@ -76,9 +94,12 @@ export function RoomHistory({ userId }) {
       <div><h1 id="history-title">내 강연 기록</h1>
         <p>종료된 강연의 기록과 회고 보고서를 확인하세요.</p></div>
       {view.hasNew && <button type="button" className="room-secondary"
-        disabled={!!view.loading} onClick={() => loadPage('latest')}>새 강연 기록 보기</button>}
+        disabled={!!view.loading || submitting} onClick={() => { setSelected([]); loadPage('latest') }}>새 강연 기록 보기</button>}
     </div>
     <p className="history-notice" role="status">{notice}</p>
+    {!view.forbidden && view.rows && <ReportExportControls userId={userId} selected={selected}
+      canSelect={view.rows.some(row => row.reportStatus === 'COMPLETED')}
+      onAccepted={() => setSelected([])} onSubmitting={setSubmitting} />}
     {view.forbidden ? <p role="alert">강연 기록을 조회할 권한이 없습니다.</p>
       : view.rows === null ? view.pageError === 'first'
         ? <div className="history-empty"><p role="alert">강연 기록을 불러오지 못했어요.</p>
@@ -89,7 +110,8 @@ export function RoomHistory({ userId }) {
           <h2>아직 종료한 강연이 없어요.</h2><p>강연을 종료하면 이곳에서 다시 볼 수 있어요.</p></div>
       : <>
         <ul className="history-rows">{view.rows.map(row =>
-          <HistoryRow key={row.roomId} row={row} remember={remember} />)}</ul>
+          <HistoryRow key={row.roomId} row={row} remember={remember} toggle={toggle} selected={selected.includes(row.roomId)}
+            selectionDisabled={submitting || (selected.length >= 20 && !selected.includes(row.roomId))} />)}</ul>
         {view.nextCursor && <div className="history-more">
           {view.pageError === 'more' && <p role="alert">다음 강연 기록을 불러오지 못했어요.</p>}
           <button type="button" className="room-secondary" onClick={() => loadPage('more')} disabled={!!view.loading}>

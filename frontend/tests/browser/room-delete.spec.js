@@ -7,7 +7,7 @@ const rooms = Array.from({ length: 6 }, (_, index) => ({
 const target = rooms[0]
 const readyList = page => page.getByRole('region', { name: '준비 중인 강연', exact: true })
 
-async function setup(page) {
+async function setup(page, draft = null) {
   const state = { deletes: 0, reads: 0, homeLimits: [], homeStatus: 200, detail: 'READY', result: 204, live: [] }
   await page.route('**/api/v1/**', async route => {
     const req = route.request(), url = new URL(req.url())
@@ -38,7 +38,19 @@ async function setup(page) {
       default: return fail(404, 'UNKNOWN_ROUTE')
     }
   })
-  await page.goto('/host/rooms/new')
+
+  if (draft) {
+    await page.goto('/host/rooms/new')
+    await page.getByLabel('강연 제목').fill(draft.title)
+    if (draft.description) {
+      await page.getByLabel('강연 설명').fill(draft.description)
+    }
+    await page.getByRole('button', { name: '홈', exact: true }).click()
+  } else {
+    await page.goto('/host/rooms')
+  }
+
+  await expect(page).toHaveURL('/host/rooms')
   return state
 }
 
@@ -65,11 +77,13 @@ for (const width of [1280, 390]) {
 }
 
 test('deleted room stays removed when refresh fails and a later response is stale', async ({ page }) => {
-  const state = await setup(page)
+  const state = await setup(page, {
+    title: '작성 중인 방',
+    description: '작성 중인 설명',
+  })
   await page.getByRole('button', { name: '더 보기' }).click()
   await expect(readyList(page).getByRole('listitem')).toHaveCount(6)
-  await page.getByLabel('강연 제목').fill('작성 중인 방')
-  await page.getByLabel('강연 설명').fill('작성 중인 설명')
+
   const dialog = await openDialog(page)
   state.homeStatus = 503
   await dialog.getByRole('button', { name: '영구 삭제' }).click()
@@ -83,11 +97,16 @@ test('deleted room stays removed when refresh fails and a later response is stal
   await expect(retry).toHaveCount(0)
   await expect(readyList(page).getByRole('listitem')).toHaveCount(5)
   await expect(readyList(page).getByText(target.title, { exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('강연 제목')).toHaveValue('작성 중인 방')
-  await expect(page.getByLabel('강연 설명')).toHaveValue('작성 중인 설명')
+
   expect(state.homeLimits).toEqual([3, 6, 6])
   expect(state.deletes).toBe(1)
   expect(state.reads).toBe(0)
+
+  // 홈에서 삭제 작업을 마친 후 작성 중이던 초안을 다시 확인한다.
+  await page.getByRole('button', { name: '새 강연방', exact: true }).click()
+  await expect(page).toHaveURL('/host/rooms/new')
+  await expect(page.getByLabel('강연 제목')).toHaveValue('작성 중인 방')
+  await expect(page.getByLabel('강연 설명')).toHaveValue('작성 중인 설명')
 })
 
 test('a room that started while confirming appears in the refreshed live list', async ({ page }) => {
@@ -137,14 +156,17 @@ test('lost delete response followed by ROOM_NOT_FOUND reports absence without re
 })
 
 test('losing permission closes the dialog and clears cached room information', async ({ page }) => {
-  const state = await setup(page)
+  const state = await setup(page, { title: '새 발표' })
   state.result = 403
-  await page.getByLabel('강연 제목').fill('새 발표')
+
   const dialog = await openDialog(page)
   await dialog.getByRole('button', { name: '영구 삭제' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('alert')).toContainText('이 강연방을 삭제할 권한이 없습니다.')
   await expect(readyList(page)).toHaveCount(0)
-  await expect(page.getByLabel('강연 제목')).toHaveValue('새 발표')
   expect(state.deletes).toBe(1)
+
+  await page.getByRole('button', { name: '새 강연방', exact: true }).click()
+  await expect(page).toHaveURL('/host/rooms/new')
+  await expect(page.getByLabel('강연 제목')).toHaveValue('새 발표')
 })

@@ -4,6 +4,7 @@ import { loginFor } from '../room/state.js'
 import { request } from '../stt/api.js'
 import { ReportLayout } from './ReportPage.jsx'
 import { ReportView } from './ReportView.jsx'
+import { UnderstandingReportChart } from './UnderstandingReportChart.jsx'
 
 export function HostReportPage() {
   const { roomId } = useParams()
@@ -59,7 +60,11 @@ function HostReport({ roomId }) {
   const message = validId ? view.message : '강연방을 찾을 수 없습니다.'
   return <div className="report-app">
     <ReportLayout room={view.room} completed={!!view.content} backTo={validId ? roomPath : null}>
-      {view.content ? <ReportView room={view.room} content={view.content} /> : <section className="report-state">
+      {view.content ? <ReportView
+          room={view.room}
+          content={view.content}
+          understandingChart={<UnderstandingReportChart roomId={roomId} />}
+      /> : <section className="report-state">
         <p role={message ? 'alert' : 'status'}>{message || '회고 보고서를 불러오고 있어요.'}</p>
         {view.retry && <button onClick={() => { setView({}); setAttempt(value => value + 1) }}>다시 불러오기</button>}
       </section>}

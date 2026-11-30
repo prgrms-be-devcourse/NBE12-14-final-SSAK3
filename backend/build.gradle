@@ -28,6 +28,9 @@ dependencies {
     runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:2.8.9'
     implementation 'com.drewnoakes:metadata-extractor:2.22.0'
+    implementation('io.github.openhtmltopdf:openhtmltopdf-pdfbox:1.2.0') {
+        exclude group: 'commons-logging', module: 'commons-logging'
+    }
 
 
 

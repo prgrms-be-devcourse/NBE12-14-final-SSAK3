@@ -25,13 +25,16 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
     await button(host, '강연 시작').click()
     const chat = host.getByRole('region', { name: '강연 채팅' })
     await chat.getByRole('textbox', { name: '메시지' }).fill('이름 변경 전 메시지')
-    await button(chat, '보내기').click()
+    await button(chat, '메시지 보내기').click()
     await expect(chat.getByText('이름 변경 전 메시지')).toBeVisible()
 
     await button(mobile, '이름 수정').click()
     await mobile.getByRole('textbox', { name: '이름' }).fill('김강연')
     await button(mobile, '저장').click()
+    await expect(mobile.getByText('이름을 저장했습니다.')).toBeVisible()
+    await button(mobile, '메뉴 열기').click()
     await expect(button(mobile, '내 프로필 · 김강연')).toBeVisible()
+    await button(mobile, '메뉴 닫기').click()
     const png = await mobile.evaluate(() => {
       const canvas = document.createElement('canvas')
       canvas.width = 32; canvas.height = 16
@@ -53,7 +56,7 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
     await host.reload()
     await expect(chat.getByText('김강연', { exact: true })).toBeVisible()
     await chat.getByRole('textbox', { name: '메시지' }).fill('이름 변경 후 메시지')
-    await button(chat, '보내기').click()
+    await button(chat, '메시지 보내기').click()
     await expect(chat.getByText('김강연', { exact: true })).toHaveCount(2)
     await button(host, '내 프로필 · 김강연').click()
     await expect(host.getByText(email)).toBeVisible()

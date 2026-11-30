@@ -132,44 +132,19 @@ class AccountWithdrawalIntegrationTest {
     }
 
     @Test
-    void PDF_신청_테이블이_설치된_경우_본인_신청부터_삭제한다() throws Exception {
-        // V19가 없는 브랜치에서도 PDF 신청과 보고서 사이의 삭제 순서를 검증한다.
-        boolean installed = jdbc.sql("""
-                SELECT EXISTS(SELECT 1 FROM information_schema.tables
-                              WHERE table_schema=DATABASE() AND table_name='report_exports')
-                """).query(Boolean.class).single();
-        if (!installed) {
-            jdbc.sql("""
-                    CREATE TABLE report_exports(
-                        id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, host_user_id BIGINT NOT NULL,
-                        request_key CHAR(36) NOT NULL, created_at DATETIME NOT NULL, expires_at DATETIME NOT NULL,
-                        FOREIGN KEY(host_user_id) REFERENCES users(id))
-                    """).update();
-        }
-        try {
-            if (!installed) {
-                jdbc.sql("""
-                        CREATE TABLE report_export_items(
-                            id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, export_id BIGINT NOT NULL,
-                            report_id BIGINT NOT NULL, dispatch_after DATETIME NOT NULL,
-                            FOREIGN KEY(export_id) REFERENCES report_exports(id) ON DELETE CASCADE,
-                            FOREIGN KEY(report_id) REFERENCES lecture_reports(id))
-                        """).update();
-            }
-            User other = newHost();
-            long ownExport = export(host);
-            long otherExport = export(other);
-            confirm(preview().required("confirmationToken").asText(), PASSWORD).andExpect(status().isAccepted());
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_items WHERE export_id=?").param(ownExport)
-                    .query(Integer.class).single()).isZero();
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_items WHERE export_id=?").param(otherExport)
-                    .query(Integer.class).single()).isOne();
-        } finally {
-            if (!installed) {
-                jdbc.sql("DROP TABLE IF EXISTS report_export_items").update();
-                jdbc.sql("DROP TABLE report_exports").update();
-            }
-        }
+    void 탈퇴하면_본인의_PDF_신청과_재시도_기록만_삭제한다() throws Exception {
+        User other = newHost();
+        long ownExport = export(host);
+        long otherExport = export(other);
+        confirm(preview().required("confirmationToken").asText(), PASSWORD).andExpect(status().isAccepted());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_items WHERE export_id=?").param(ownExport)
+                .query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_retries WHERE export_id=?").param(ownExport)
+                .query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_items WHERE export_id=?").param(otherExport)
+                .query(Integer.class).single()).isOne();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM report_export_retries WHERE export_id=?").param(otherExport)
+                .query(Integer.class).single()).isOne();
     }
 
     private long export(User user) {
@@ -178,6 +153,7 @@ class AccountWithdrawalIntegrationTest {
                 INSERT INTO report_exports(host_user_id,request_key,created_at,expires_at) VALUES(?,UUID(),NOW(),NOW())
                 """, user.getId());
         insert("INSERT INTO report_export_items(export_id,report_id,dispatch_after) VALUES(?,?,NOW())", header, report);
+        jdbc.sql("INSERT INTO report_export_retries(export_id,request_key) VALUES(?,UUID())").param(header).update();
         return header;
     }
 
