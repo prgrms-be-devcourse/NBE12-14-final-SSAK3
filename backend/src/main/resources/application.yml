@@ -4,6 +4,10 @@ spring:
     name: re-act
   profiles:
     default: local
+  datasource:
+    hikari:
+      # 채팅 저장·투표 응답이 방 여러 개에서 몰려도 커넥션 대기로 지연되지 않게 한다. 수신 스레드 수(app.websocket.inbound-threads)보다 크게 둔다.
+      maximum-pool-size: ${DB_POOL_SIZE:30}
   jpa:
     hibernate:
       # 테이블은 Flyway 마이그레이션(db/migration)으로 만들고, 엔티티와 일치하는지만 검사한다.
@@ -48,6 +52,10 @@ management:
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
+
+  # STOMP 수신(채팅 저장 등) 스레드 수. DB 커넥션 풀 크기(DB_POOL_SIZE)보다 크게 두지 않는다.
+  websocket:
+    inbound-threads: ${WS_INBOUND_THREADS:16}
 
   # 서비스 운영 제한
   limits:

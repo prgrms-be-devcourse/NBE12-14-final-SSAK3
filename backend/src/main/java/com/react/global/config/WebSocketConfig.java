@@ -35,10 +35,12 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final String[] allowedOrigins;
     private final StompSessionAuthInterceptor authInterceptor;
+    private final int inboundThreads;
 
     public WebSocketConfig(
             @Value("${app.cors.allowed-origins}") String origins,
-            StompSessionAuthInterceptor authInterceptor
+            StompSessionAuthInterceptor authInterceptor,
+            @Value("${app.websocket.inbound-threads:16}") int inboundThreads
     ) {
         this.allowedOrigins = Arrays.stream(origins.split(","))
                 .map(String::trim)
@@ -46,6 +48,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .toArray(String[]::new);
 
         this.authInterceptor = authInterceptor;
+        this.inboundThreads = inboundThreads;
     }
 
     // 클라이언트가 최초 연결할 주소
@@ -94,8 +97,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     // 클라이언트가 브로커 주소로 직접 메시지를 보내는 행위 차단
+    // 수신 스레드는 채팅 저장처럼 DB 응답을 기다리는 시간이 대부분이라 코어 수에 묶지 않고 직접 정한다.
+    // 기본값(코어 수 × 2)이면 2 vCPU 서버에서 4개뿐이라, 방 여러 개에서 채팅이 몰릴 때 수신 큐가 쌓여 지연이 길어진다.
+    // DB 커넥션 풀(spring.datasource.hikari.maximum-pool-size)보다 많이 잡지 않는다.
     @Override
     public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.taskExecutor()
+                .corePoolSize(inboundThreads)
+                .maxPoolSize(inboundThreads);
+
         // STOMP CONNECT 인증과 SUBSCRIBE·SEND의 세션 유효성 검사
         registration.interceptors(authInterceptor);
 

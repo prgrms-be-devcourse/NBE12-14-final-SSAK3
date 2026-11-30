@@ -24,15 +24,20 @@ import org.springframework.test.web.servlet.MvcResult;
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
-/** 청중 투표 응답 API 가 방별 참여자 쿠키로만 참여자를 확인하는지 확인한다. */
+/** 방별 청중 쿠키를 사용하는 투표 응답 API의 인증, 중복 요청과 선택 변경을 검증한다. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -46,13 +51,14 @@ class PollRespondApiTest {
     @Autowired PollService service;
     private long room;
     private String joinCode;
+    private String hostEmail;
     private PollView poll;
 
     @BeforeEach
     void prepare() {
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).endsWith("_test");
         Flyway.configure().dataSource(dataSource).load().migrate();
-        String hostEmail = UUID.randomUUID() + "@example.com";
+        hostEmail = UUID.randomUUID() + "@example.com";
         long host = insert("INSERT INTO users(email,password_hash,name,created_at) VALUES (?, 'hash', '강연자', ?)",
                 hostEmail, LocalDateTime.now(SEOUL));
         room = newRoom(host);
@@ -70,11 +76,71 @@ class PollRespondApiTest {
         assertThat(data(first).path("optionId").asLong()).isEqualTo(optionId(0));
 
         MvcResult changed = respond(room, poll.pollId(), optionId(1), cookie);
+        assertThat(changed.getResponse().getStatus()).isEqualTo(200);
         assertThat(data(changed).path("changed").asBoolean()).isTrue();
+        assertThat(data(changed).path("optionId").asLong()).isEqualTo(optionId(1));
         assertThat(data(first).path("participantId").asLong()).isEqualTo(data(changed).path("participantId").asLong());
 
+        // 저장 시각이 초 단위이므로 같은 초의 잘못된 재저장도 구별할 수 있게 기존 시각을 앞당긴다.
+        jdbc.sql("UPDATE poll_responses SET responded_at = responded_at - INTERVAL 5 SECOND WHERE poll_id = ?")
+                .param(poll.pollId()).update();
+        String mine = "/api/v1/rooms/{r}/polls/" + poll.pollId() + "/responses/me";
+        JsonNode savedAt = data(get(room, mine, cookie)).required("respondedAt");
+        assertThat(savedAt.isTextual()).isTrue();
         MvcResult same = respond(room, poll.pollId(), optionId(1), cookie);
+        assertThat(same.getResponse().getStatus()).isEqualTo(200);
         assertThat(data(same).path("changed").asBoolean()).isFalse();
+        assertThat(data(same).required("respondedAt")).isEqualTo(savedAt);
+        assertThat(data(get(room, mine, cookie)).required("respondedAt")).isEqualTo(savedAt);
+        assertThat(responses()).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentIdenticalFirstResponsesStoreOneAnswer() throws Exception {
+        Cookie cookie = join(joinCode, room);
+        long choice = optionId(0);
+        var together = new CyclicBarrier(2);
+        Callable<MvcResult> click = () -> {
+            together.await(5, TimeUnit.SECONDS);
+            return respond(room, poll.pollId(), choice, cookie);
+        };
+        var workers = Executors.newFixedThreadPool(2);
+        try {
+            var firstClick = workers.submit(click);
+            var secondClick = workers.submit(click);
+            MvcResult first = firstClick.get(10, TimeUnit.SECONDS);
+            MvcResult second = secondClick.get(10, TimeUnit.SECONDS);
+            assertThat(first.getResponse().getStatus()).isEqualTo(200);
+            assertThat(second.getResponse().getStatus()).isEqualTo(200);
+            JsonNode firstBody = data(first);
+            JsonNode secondBody = data(second);
+            assertThat(List.of(firstBody.required("changed").booleanValue(), secondBody.required("changed").booleanValue()))
+                    .containsExactlyInAnyOrder(true, false);
+            assertThat(firstBody.required("optionId").longValue()).isEqualTo(choice);
+            assertThat(secondBody.required("optionId").longValue()).isEqualTo(choice);
+            assertThat(firstBody.required("respondedAt").isTextual()).isTrue();
+            assertThat(secondBody.required("respondedAt")).isEqualTo(firstBody.required("respondedAt"));
+            assertThat(responses()).isEqualTo(1);
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    @Test
+    void changingChoiceAfterClosureReturnsConflictAndPreservesAnswer() throws Exception {
+        Cookie cookie = join(joinCode, room);
+        MvcResult first = respond(room, poll.pollId(), optionId(0), cookie);
+        assertThat(first.getResponse().getStatus()).isEqualTo(200);
+        service.close(room, poll.pollId(), hostEmail);
+
+        MvcResult rejected = respond(room, poll.pollId(), optionId(1), cookie);
+        assertThat(rejected.getResponse().getStatus()).isEqualTo(409);
+        assertThat(json.readTree(rejected.getResponse().getContentAsString()).required("code").asText())
+                .isEqualTo("POLL_CLOSED");
+        String mine = "/api/v1/rooms/{r}/polls/" + poll.pollId() + "/responses/me";
+        JsonNode saved = data(get(room, mine, cookie));
+        assertThat(saved.required("optionId").longValue()).isEqualTo(optionId(0));
+        assertThat(saved.required("respondedAt")).isEqualTo(data(first).required("respondedAt"));
         assertThat(responses()).isEqualTo(1);
     }
 
