@@ -45,7 +45,7 @@ def wait_for_mysql(container):
     raise RuntimeError("테스트용 MySQL이 120초 안에 준비되지 않았습니다.")
 
 
-def stop_backend(process):
+def stop_process(process):
     if process.poll() is None:
         process.terminate()
         try:
@@ -57,19 +57,29 @@ def stop_backend(process):
 
 def start_backend(stack, env, runtime, log_path):
     ready = runtime / "backend.port"
+    monitor_ready = runtime / "management.port"
+    launch_env = {**env, "REPORT_LOAD_READY_FILE": str(ready)}
+    separate_monitor = env.get("REPORT_LOAD_STT_POOL_TIMING", "").lower() == "true"
+    if separate_monitor:
+        launch_env["REPORT_LOAD_MONITOR_READY_FILE"] = str(monitor_ready)
+    else:
+        launch_env.pop("REPORT_LOAD_MONITOR_READY_FILE", None)
     java = (runtime / "java-executable.txt").read_text(encoding="utf-8")
     log = stack.enter_context(log_path.open("ab"))
     process = subprocess.Popen(
         [java, "-jar", "report-load.jar"], cwd=runtime, stdout=log, stderr=subprocess.STDOUT,
-        env={**env, "REPORT_LOAD_READY_FILE": str(ready)},
+        env=launch_env,
     )
-    stack.callback(stop_backend, process)
+    stack.callback(stop_process, process)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         if process.poll() is not None:
             raise RuntimeError(f"테스트 서버가 시작 중 종료됐습니다. {log_path}")
         if ready.is_file():
-            return str(int(ready.read_text(encoding="ascii").strip()))
+            ports = {"REPORT_LOAD_BACKEND_PORT": str(int(ready.read_text(encoding="ascii").strip()))}
+            if separate_monitor:
+                ports["REPORT_LOAD_MONITOR_PORT"] = str(int(monitor_ready.read_text(encoding="ascii").strip()))
+            return ports
         time.sleep(0.5)
     raise RuntimeError(f"테스트 서버가 120초 안에 준비되지 않았습니다. {log_path}")
 
@@ -100,8 +110,11 @@ def configure_remote_write(command, k6_env, *, trend_stats="p(95),max"):
 
 
 @contextmanager
-def load_environment(output, run_id):
+def load_environment(output, run_id, *, gated_reports=False, background_reports=False, report_delay_ms=1000,
+                     backend_settings=None):
     """Yield local service ports and container names for one run; keep backend.log in output."""
+    if type(report_delay_ms) is not int or report_delay_ms < 0:
+        raise ValueError("Expected a non-negative report delay in milliseconds.")
     for tool in ("docker", "k6"):
         if not shutil.which(tool):
             raise RuntimeError(f"PATH에서 {tool} 실행 파일을 찾을 수 없습니다.")
@@ -128,13 +141,20 @@ def load_environment(output, run_id):
                                      "--collation-server=utf8mb4_unicode_ci")
         redis_port = start_container(stack, f"react-report-load-redis-{run_id}", 6379, "redis:7.4-alpine")
         wait_for_mysql(mysql_name)
-        mock = stack.enter_context(ReportMock(0, 1000, quiet=True))
+        mock = stack.enter_context(ReportMock(0, report_delay_ms, quiet=True, gated=gated_reports,
+                                              background=background_reports))
         thread = Thread(target=mock.serve_forever, daemon=True)
         thread.start()
         stack.callback(thread.join)
         stack.callback(mock.shutdown)
+        if mock.gate is not None:
+            stack.callback(mock.gate.set)
 
-        env = {**os.environ, "REPORT_LOAD_MYSQL_PORT": mysql_port, "REPORT_LOAD_REDIS_PORT": redis_port,
-               "REPORT_LOAD_MYSQL_CONTAINER": mysql_name, "REPORT_LOAD_MOCK_PORT": str(mock.server_port)}
-        env["REPORT_LOAD_BACKEND_PORT"] = start_backend(stack, env, runtime, log_path)
+        env = {**os.environ, **(backend_settings or {}), "REPORT_LOAD_MYSQL_PORT": mysql_port, "REPORT_LOAD_REDIS_PORT": redis_port,
+               "REPORT_LOAD_MYSQL_CONTAINER": mysql_name, "REPORT_LOAD_MOCK_PORT": str(mock.server_port),
+               "REPORT_LOAD_BACKGROUND": str(background_reports).lower(),
+               "REPORT_LOAD_WEBHOOK_SECRET": mock.webhook_secret if background_reports else ""}
+        env.pop("REPORT_LOAD_MONITOR_PORT", None)
+        env.update(start_backend(stack, env, runtime, log_path))
+        mock.backend_port = int(env["REPORT_LOAD_BACKEND_PORT"])
         yield env
