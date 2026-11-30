@@ -26,6 +26,7 @@ import com.react.poll.repository.PollResponseRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -112,8 +113,9 @@ public class PollService {
     /**
      * 청중이 투표에 응답하거나 마감 전에 선택을 바꾼다. participantId 는 서버가 확인한 값만 받는다.
      * 잠금 순서는 강연방(공유) → 투표(쓰기)라 강연 종료·투표 마감과 같은 순서로 직렬화된다.
+     * READ_COMMITTED에서는 첫 응답 조회가 빈 인덱스 구간을 잠그지 않아 다른 투표의 첫 표도 저장할 수 있다.
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PollResponseView respond(long roomId, long pollId, long participantId, long optionId) {
         var room = rooms.lockRoomForShare(roomId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
