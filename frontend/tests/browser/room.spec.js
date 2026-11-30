@@ -68,7 +68,7 @@ test.describe('home live rooms', () => {
   const readyList = page => page.getByRole('region', { name: '준비 중인 강연', exact: true })
   const openRooms = page => readyList(page).getByRole('link', { name: '강연방 열기', exact: true })
   const more = page => readyList(page).getByRole('button', { name: '더 보기', exact: true })
-  const empty = '현재 진행 중인 강연이 없습니다'
+  const empty = '현재 진행 중인 강연이 없습니다.'
   const returnLinks = page => page.getByRole('link', { name: /강연으로 돌아가기/ })
   const retry = page => page.getByRole('button', { name: '다시 불러오기' })
 
@@ -82,14 +82,41 @@ test.describe('home live rooms', () => {
     }, visible)
   }
 
-  test('an empty initial list shows only the empty state above the creation form', async ({ page }) => {
-    await setup(page)
+  async function selectMenu(page, name) {
+    if (page.viewportSize().width <= 760) {
+      await page.getByRole('button', { name: '메뉴 열기' }).click()
+    }
+    await page.getByRole('button', { name, exact: true }).click()
+  }
+
+  async function prepareDraft(page, title, description = '') {
     await page.goto('/host/rooms/new')
+    await page.getByLabel('강연 제목').fill(title)
+    if (description) await page.getByLabel('강연 설명').fill(description)
+    await selectMenu(page, '홈')
+    await expect(page).toHaveURL('/host/rooms')
+  }
+
+  async function expectDraft(page, title, description = '') {
+    await selectMenu(page, '새 강연방')
+    await expect(page).toHaveURL('/host/rooms/new')
+    await expect(page.getByLabel('강연 제목')).toHaveValue(title)
+    await expect(page.getByLabel('강연 설명')).toHaveValue(description)
+  }
+
+  test('an empty initial list shows the empty states and a separate creation page', async ({ page }) => {
+    await setup(page)
+    await page.goto('/host/rooms')
     const list = page.getByRole('region', { name: '진행 중인 내 강연' })
-    await expect(list).toHaveText(empty)
-    await expect(readyList(page)).toHaveCount(0)
+
+    await expect(list.getByText(empty, { exact: true })).toBeVisible()
+    await expect(readyList(page).getByText('아직 준비 중인 강연이 없습니다.', { exact: true })).toBeVisible()
     await expect(list.getByRole('alert')).toHaveCount(0)
     await expect(retry(list)).toHaveCount(0)
+    await expect(page.getByLabel('강연 제목')).toHaveCount(0)
+
+    await page.getByRole('link', { name: '새 강연방 만들기', exact: true }).click()
+    await expect(page).toHaveURL('/host/rooms/new')
     await expect(page.getByLabel('강연 제목')).toBeEditable()
   })
 
@@ -119,9 +146,11 @@ test.describe('home live rooms', () => {
     const state = await setup(page)
     state.liveRooms = [morning]
     await page.clock.install()
-    await page.goto('/host/rooms/new')
+    await page.goto('/host/rooms')
+
     await expect(returnLinks(page)).toHaveAttribute('href', '/host/rooms/10')
-    await expect(page.getByLabel('강연 제목')).toBeVisible()
+    await expect(page.getByRole('link', { name: '새 강연방 만들기', exact: true })).toBeVisible()
+
     const calls = state.homeLimits.length
     state.liveRooms = []
     await page.clock.fastForward(60000)
@@ -132,50 +161,58 @@ test.describe('home live rooms', () => {
     await expect(page.getByText(empty, { exact: true })).toBeVisible()
     await expect(returnLinks(page)).toHaveCount(0)
     expect(state.homeLimits.length).toBe(calls + 1)
-    await expect(page).toHaveURL(/\/host\/rooms\/new$/)
+    await expect(page).toHaveURL(/\/host\/rooms$/)
   })
 
   test('first load error retries just the list and preserves the draft', async ({ page }) => {
     const state = await setup(page)
     state.homeError = 503
-    await page.goto('/host/rooms/new')
-    await expect(page.getByRole('alert')).toHaveText(/강연방 목록을 불러오지 못했습니다/)
+
+    await prepareDraft(page, '새 강연 준비', '다음 발표에 사용할 내용')
+
+    await expect(page.getByRole('alert')).toContainText('강연방 목록을 불러오지 못했습니다.')
     await expect(readyList(page)).toHaveCount(0)
     await expect(page.getByText(empty, { exact: true })).toHaveCount(0)
-    await page.getByLabel('강연 제목').fill('새 강연 준비')
-    await page.getByLabel('강연 설명').fill('다음 발표에 사용할 내용')
+
     const meCalls = state.meCalls
     const homeCalls = state.homeLimits.length
     state.homeError = 0
     await retry(page).click()
+
     await expect(page.getByText(empty, { exact: true })).toBeVisible()
     await expect(retry(page)).toHaveCount(0)
-    await expect(page.getByLabel('강연 제목')).toHaveValue('새 강연 준비')
-    await expect(page.getByLabel('강연 설명')).toHaveValue('다음 발표에 사용할 내용')
     expect(state.homeLimits.length).toBe(homeCalls + 1)
     expect(state.meCalls).toBe(meCalls)
     expect(state.posts).toHaveLength(0)
+
+    await expectDraft(page, '새 강연 준비', '다음 발표에 사용할 내용')
   })
 
-  test('home orders LIVE, READY and create on desktop and mobile, and opens the selected READY room', async ({ page }, testInfo) => {
+  test('home orders LIVE, create banner and READY on desktop and mobile, and opens the selected READY room', async ({ page }, testInfo) => {
     const state = await setup(page)
     state.liveRooms = [morning]
     state.readyRooms = workshops
-    await page.goto('/host/rooms/new')
+    await page.goto('/host/rooms')
+
     const ready = readyList(page)
     const live = page.getByRole('region', { name: '진행 중인 내 강연' })
-    const form = page.getByRole('form', { name: '새 강연방' })
+    const banner = page.locator('.hh-hero')
+    const create = banner.getByRole('link', { name: '새 강연방 만들기', exact: true })
+
     await expect(openRooms(page)).toHaveCount(3)
     await expect(ready.getByRole('listitem')).toHaveText(workshops.slice(0, 3).map(room => new RegExp(room.title)))
     await expect(ready.locator('time').first()).toHaveText(/11월 21일.*07:15.*생성/)
+    await expect(create).toHaveAttribute('href', '/host/rooms/new')
+
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 })
-      const [liveBox, readyBox, formBox] = await Promise.all([live.boundingBox(), ready.boundingBox(), form.boundingBox()])
-      expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(readyBox.y + 1)
-      expect(readyBox.y + readyBox.height).toBeLessThanOrEqual(formBox.y + 1)
+      const [liveBox, bannerBox, readyBox] = await Promise.all([live.boundingBox(), banner.boundingBox(), ready.boundingBox()])
+      expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(bannerBox.y + 1)
+      expect(bannerBox.y + bannerBox.height).toBeLessThanOrEqual(readyBox.y + 1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.screenshot({ path: testInfo.outputPath('ready-home-' + width + '.png'), fullPage: true })
     }
+
     expect(state.pageCursors).toEqual([])
     state.status = 'ENDED'
     await openRooms(page).nth(1).click()
@@ -188,10 +225,11 @@ test.describe('home live rooms', () => {
   test('a failed next page retries the same cursor without refreshing the two lists or resetting the draft', async ({ page }) => {
     const state = await setup(page)
     state.readyRooms = workshops
-    await page.goto('/host/rooms/new')
+
+    await prepareDraft(page, '작성 중인 새 강연')
     await expect(openRooms(page)).toHaveCount(3)
+
     const homeCalls = state.homeLimits.length
-    await page.getByLabel('강연 제목').fill('작성 중인 새 강연')
     state.pageError = 503
     await more(page).click()
     const retryPage = readyList(page).getByRole('button', { name: '다시 시도', exact: true })
@@ -207,13 +245,14 @@ test.describe('home live rooms', () => {
     await expect(readyList(page).getByRole('listitem')).toHaveText(workshops.map(room => new RegExp(room.title)))
     expect(state.pageCursors).toEqual([cursorAfter(workshops[2]), cursorAfter(workshops[2]), cursorAfter(workshops[5])])
     expect(state.homeLimits).toHaveLength(homeCalls)
-    await expect(page.getByLabel('강연 제목')).toHaveValue('작성 중인 새 강연')
+
+    await expectDraft(page, '작성 중인 새 강연')
   })
 
   test('tab return refreshes the six expanded rows and moves started rooms to LIVE; reload and re-entry start with three', async ({ page }) => {
     const state = await setup(page)
     state.readyRooms = workshops
-    await page.goto('/host/rooms/new')
+    await page.goto('/host/rooms')
     await more(page).click()
     await expect(openRooms(page)).toHaveCount(6)
     const [started, ...remaining] = workshops
@@ -234,7 +273,8 @@ test.describe('home live rooms', () => {
     await expect(openRooms(page)).toHaveCount(6)
     await openRooms(page).first().click()
     await expect(page.getByRole('heading', { name: remaining[0].title })).toBeVisible()
-    await page.getByRole('button', { name: '홈', exact: true }).click()
+    await selectMenu(page, '홈')
+    await expect(page).toHaveURL('/host/rooms')
     await expect(openRooms(page)).toHaveCount(3)
     expect(state.homeLimits.at(-1)).toBe(3)
   })
@@ -242,7 +282,7 @@ test.describe('home live rooms', () => {
   test('a late additional page cannot overwrite the list and cursor obtained on tab return', async ({ page }) => {
     const state = await setup(page)
     state.readyRooms = workshops
-    await page.goto('/host/rooms/new')
+    await page.goto('/host/rooms')
     let receiveRoute
     const pendingPage = new Promise(resolve => { receiveRoute = resolve })
     const isNextPage = url => url.pathname === '/api/v1/rooms/ready'
@@ -268,7 +308,7 @@ test.describe('home live rooms', () => {
     const state = await setup(page)
     state.liveRooms = [morning]
     state.readyRooms = workshops
-    await page.goto('/host/rooms/new')
+    await page.goto('/host/rooms')
     await expect(openRooms(page)).toHaveCount(3)
     state.pageError = 403
     await more(page).click()
@@ -282,27 +322,32 @@ test.describe('home live rooms', () => {
     const state = await setup(page)
     state.liveRooms = previous === 'populated' ? [morning] : []
     state.readyRooms = previous === 'populated' ? workshops : []
-    await page.goto('/host/rooms/new')
+
+    await prepareDraft(page, '작성 중인 제목', '작성 중인 설명')
+
     const lastResult = page.getByText(previous === 'populated' ? morning.title : empty, { exact: true })
     await expect(lastResult).toBeVisible()
+
     if (previous === 'populated') {
       await more(page).click()
       await expect(openRooms(page)).toHaveCount(6)
     }
-    await page.getByLabel('강연 제목').fill('작성 중인 제목')
-    await page.getByLabel('강연 설명').fill('작성 중인 설명')
+
     state.homeError = 503
     await setVisibility(page, false)
     await setVisibility(page, true)
+
     if (previous === 'populated') {
-      await expect(page.getByRole('alert')).toHaveText(/마지막으로 확인한 목록이에요/)
+      await expect(page.getByRole('alert')).toContainText('마지막으로 확인한 목록이에요')
       await expect(lastResult).toBeVisible()
       await expect(returnLinks(page)).toHaveAttribute('href', '/host/rooms/10')
       await expect(openRooms(page)).toHaveCount(6)
     } else {
-      await expect(page.getByRole('alert')).toHaveText(/목록을 갱신하지 못했어요. 마지막 조회 때는 진행 중인 강연이 없었습니다/)
+      await expect(page.getByRole('alert')).toContainText('목록을 갱신하지 못했어요. 마지막 조회 때는 진행 중인 강연이 없었습니다')
       await expect(lastResult).toHaveCount(0)
+      await expect(page.getByText('마지막 조회 시 진행 중인 강연이 없었습니다.', { exact: true })).toBeVisible()
     }
+
     state.homeError = 0
     state.liveRooms = [afternoon]
     const homeCalls = state.homeLimits.length
@@ -314,9 +359,9 @@ test.describe('home live rooms', () => {
     expect(state.homeLimits.length).toBe(homeCalls + 1)
     expect(state.homeLimits.at(-1)).toBe(previous === 'populated' ? 6 : 3)
     expect(state.pageCursors).toHaveLength(additionalCalls)
-    await expect(page.getByLabel('강연 제목')).toHaveValue('작성 중인 제목')
-    await expect(page.getByLabel('강연 설명')).toHaveValue('작성 중인 설명')
     expect(state.posts).toHaveLength(0)
+
+    await expectDraft(page, '작성 중인 제목', '작성 중인 설명')
   })
 })
 
@@ -479,8 +524,8 @@ test('desktop invitation opens beside the menu without moving the room, supports
 test('returnTo never redirects to external destinations', async ({ page }) => {
   await setup(page)
   await page.goto('/?returnTo=https://example.com')
-  await expect(page).toHaveURL(/\/host\/rooms\/new$/)
-  await expect(page.getByLabel('강연 제목')).toBeVisible()
+  await expect(page).toHaveURL(/\/host\/rooms$/)
+  await expect(page.getByRole('heading', { name: '강연자 홈', exact: true })).toBeVisible()
 })
 
 test('hidden tab pauses polling and returning triggers an immediate read', async ({ page }) => {

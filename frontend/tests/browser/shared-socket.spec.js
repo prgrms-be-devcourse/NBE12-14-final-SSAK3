@@ -67,7 +67,7 @@ const destinationsOf = connection => connection.subs.map(sub => sub.destination)
 test('청중 화면은 상태·채팅·투표 구독을 WebSocket 연결 하나에 모두 싣는다', async ({ page, context }) => {
   const state = await setup(page, context)
 
-  // 상태 1개, 채팅 1개, 투표 알림 1개, 채팅 오류 큐 1개. 투표 패널과 이해도 체크가 같은 투표 알림 구독을 나눠 쓴다.
+  // 상태 1개, 채팅 1개, 투표 알림 1개, 채팅 오류 큐 1개.
   await expect.poll(() => state.connections[0]?.subs.length).toBeGreaterThanOrEqual(4)
   expect(state.connections).toHaveLength(1)
   expect(destinationsOf(state.connections[0])).toEqual([topics.chat, topics.polls, topics.status, '/user/queue/errors'].sort())
@@ -106,5 +106,10 @@ test('연결이 끊겼다 다시 맺어지면 한 연결에 모든 구독을 다
 
   state.poll = null
   state.push(topics.polls, { type: 'POLL_CLOSED', data: { pollId: 51, roomId, closedAt: new Date().toISOString(), closeReason: 'HOST' } })
-  await expect(page.locator('.participation-poll').getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
+
+  const panel = page.locator('.participation-poll')
+  await expect(panel.getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
+  await expect(panel.getByText('가장 쓰는 언어는?')).toHaveCount(0)
+
+  await expect(panel.getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible({ timeout: 10000 })
 })
