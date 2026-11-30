@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 1s
+  scrape_timeout: 900ms
+
+scrape_configs:
+  - job_name: stt-mixed-backend
+    metrics_path: /actuator/prometheus
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/stt-targets/*.json
+        refresh_interval: 1s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'hikaricp_connections_(active|idle|max|pending|acquire_seconds_(count|sum|max|bucket)|usage_seconds_(count|sum|max)|timeout_total)'
+        action: keep
