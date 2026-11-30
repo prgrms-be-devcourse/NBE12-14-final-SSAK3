@@ -42,8 +42,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -276,6 +280,126 @@ class AudienceAnalysisPerformanceScenarioTest {
                 llm.retriedRoomCalls(), llm.successfulRoomCalls(), llm.successfulRoomCompletedBeforeRetry());
     }
 
+    @Test
+    void LIVE_두_worker가_지연되면_나머지_네_방은_대기하고_이후_누락없이_처리한다() throws Exception {
+        List<Room> rooms = new ArrayList<>();
+        for (int roomIndex = 0; roomIndex < 6; roomIndex++) {
+            Room room = insertLiveRoom();
+            rooms.add(room);
+            insertMessages(room, roomIndex, 1, 1);
+        }
+
+        CountDownLatch releaseSlowRooms = new CountDownLatch(1);
+        SlowAndTimeoutFakeLlm llm = new SlowAndTimeoutFakeLlm(releaseSlowRooms);
+        Map<Long, Long> completionNanos = new ConcurrentHashMap<>();
+        AudienceAnalysisRetryProperties retry =
+                new AudienceAnalysisRetryProperties(1, Duration.ofMillis(500), Duration.ofSeconds(5));
+        AudienceAnalysisService service = service(llm, completionNanos, retry, completionEvents(completionNanos));
+        AiAnalysisTargetRoomRepository liveRooms = mock(AiAnalysisTargetRoomRepository.class);
+        when(liveRooms.findLiveRoomsWithStartedAt()).thenReturn(rooms.stream()
+                .map(room -> new AiAnalysisTargetRoomRepository.LiveRoom(room.id(), START)).toList());
+        Clock clock = Clock.fixed(START.plusSeconds(31).atZone(ZoneId.of("Asia/Seoul")).toInstant(),
+                ZoneId.of("Asia/Seoul"));
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ThreadPoolTaskExecutor executor = liveRoomExecutor(2);
+        AudienceAnalysisScheduler scheduler = new AudienceAnalysisScheduler(liveRooms, analyses, service,
+                new AiAnalysisWindowCalculator(), clock, schedulerProperties(2),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+        AtomicLong releaseNanos = new AtomicLong();
+        long schedulerStartedNanos = System.nanoTime();
+        AtomicReference<Throwable> schedulerFailure = new AtomicReference<>();
+        Thread schedulerThread = new Thread(() -> {
+            try {
+                scheduler.processCompletedRegularWindows();
+            } catch (Throwable throwable) {
+                schedulerFailure.set(throwable);
+            }
+        }, "ai-slow-llm-scenario");
+
+        try {
+            try (ScheduledExecutorService releaseTimer = Executors.newSingleThreadScheduledExecutor()) {
+                schedulerThread.start();
+                assertThat(llm.slowRoomsStarted.await(2, TimeUnit.SECONDS)).isTrue();
+                assertThat(llm.normalRoomsStarted.getCount()).isEqualTo(4);
+                assertThat(llm.normalRoomStartCount()).isZero();
+                assertThat(executor.getActiveCount()).isEqualTo(2);
+
+                releaseTimer.schedule(() -> {
+                    releaseNanos.set(System.nanoTime());
+                    releaseSlowRooms.countDown();
+                }, 6, TimeUnit.SECONDS);
+
+                assertThat(llm.normalRoomsStarted.await(9, TimeUnit.SECONDS)).isTrue();
+                schedulerThread.join(12_000);
+                assertThat(schedulerThread.isAlive()).isFalse();
+                assertThat(schedulerFailure.get()).isNull();
+            }
+            long elapsedNanos = System.nanoTime() - schedulerStartedNanos;
+
+            assertThat(releaseNanos.get()).isPositive();
+            assertThat(elapsedNanos).isGreaterThan(Duration.ofSeconds(5).toNanos());
+            assertThat(llm.firstNormalStartNanos()).isGreaterThanOrEqualTo(releaseNanos.get());
+            assertThat(llm.callsForRoom(0)).isEqualTo(1);
+            assertThat(llm.callsForRoom(1)).isEqualTo(2);
+            for (int roomIndex = 2; roomIndex < 6; roomIndex++) {
+                assertThat(llm.callsForRoom(roomIndex)).isEqualTo(1);
+            }
+            assertStatusCount(rooms.get(0), "COMPLETED", 1);
+            assertStatusCount(rooms.get(1), "FAILED", 1);
+            for (int roomIndex = 2; roomIndex < 6; roomIndex++) {
+                assertStatusCount(rooms.get(roomIndex), "COMPLETED", 1);
+            }
+            for (Room room : rooms) {
+                assertStatusCount(room, "PENDING", 0);
+                assertStatusCount(room, "PROCESSING", 0);
+                assertThat(analysisRowCount(room)).isEqualTo(1);
+            }
+            assertThat(metricErrorCount(meterRegistry)).isZero();
+            assertThat(metricDurationMillis(meterRegistry)).isGreaterThan(5_000);
+
+            int callsBeforeSecondRun = llm.totalCalls();
+            scheduler.processCompletedRegularWindows();
+            assertThat(llm.totalCalls()).isEqualTo(callsBeforeSecondRun);
+            assertThat(rooms.stream().mapToInt(this::analysisRowCount).sum()).isEqualTo(6);
+            System.out.printf("[AI LIVE 지연 시나리오] elapsedMs=%d, metricDurationMs=%d, firstNormalStartAfterReleaseMs=%d, "
+                            + "firstNormalStartAfterSchedulerMs=%d, calls={A:%d,B:%d,C-F:%d}, completed=%d, failed=%d%n",
+                    TimeUnit.NANOSECONDS.toMillis(elapsedNanos), metricDurationMillis(meterRegistry),
+                    TimeUnit.NANOSECONDS.toMillis(llm.firstNormalStartNanos() - releaseNanos.get()),
+                    TimeUnit.NANOSECONDS.toMillis(llm.firstNormalStartNanos() - schedulerStartedNanos),
+                    llm.callsForRoom(0), llm.callsForRoom(1), llm.normalRoomCallCount(),
+                    completedAnalysisCount(rooms), failedAnalysisCount(rooms));
+        } finally {
+            releaseSlowRooms.countDown();
+            awaitScenarioShutdown(schedulerThread, executor);
+        }
+    }
+
+    private void awaitScenarioShutdown(Thread schedulerThread, ThreadPoolTaskExecutor executor) {
+        boolean interrupted = false;
+        try {
+            schedulerThread.join(12_000);
+        } catch (InterruptedException e) {
+            interrupted = true;
+        } finally {
+            executor.shutdown();
+        }
+
+        boolean executorTerminated = false;
+        try {
+            executorTerminated = executor.getThreadPoolExecutor().awaitTermination(12, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            interrupted = true;
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        assertThat(interrupted).as("시나리오 정리 대기 중 테스트 스레드 인터럽트").isFalse();
+        assertThat(schedulerThread.isAlive()).as("스케줄러 스레드가 제한 시간 내 종료").isFalse();
+        assertThat(executorTerminated).as("LIVE 강연방 Executor가 제한 시간 내 종료").isTrue();
+    }
+
     private ScenarioResult runScenario(String name, int roomCount, int completedWindows, int messagesPerRoomPerWindow) {
         return runScenario(name, roomCount, completedWindows, messagesPerRoomPerWindow, 1, fakeDelay());
     }
@@ -435,6 +559,13 @@ class AudienceAnalysisPerformanceScenarioTest {
         return rooms.stream().mapToInt(room -> jdbc.sql("""
                         SELECT COUNT(*) FROM ai_analyses
                         WHERE lecture_room_id = ? AND status = 'COMPLETED'
+                        """).param(room.id()).query(Integer.class).single()).sum();
+    }
+
+    private int failedAnalysisCount(List<Room> rooms) {
+        return rooms.stream().mapToInt(room -> jdbc.sql("""
+                        SELECT COUNT(*) FROM ai_analyses
+                        WHERE lecture_room_id = ? AND status = 'FAILED'
                         """).param(room.id()).query(Integer.class).single()).sum();
     }
 
@@ -732,6 +863,87 @@ class AudienceAnalysisPerformanceScenarioTest {
 
         private boolean successfulRoomCompletedBeforeRetry() {
             return successfulRoomCompletedBeforeRetry;
+        }
+    }
+
+    private static final class SlowAndTimeoutFakeLlm implements AudienceAnalysisLlmClient {
+        private final CountDownLatch releaseSlowRooms;
+        private final CountDownLatch slowRoomsStarted = new CountDownLatch(2);
+        private final CountDownLatch normalRoomsStarted = new CountDownLatch(4);
+        private final Map<Integer, AtomicInteger> callsByRoom = new ConcurrentHashMap<>();
+        private final AtomicLong firstNormalStartNanos = new AtomicLong();
+
+        private SlowAndTimeoutFakeLlm(CountDownLatch releaseSlowRooms) {
+            this.releaseSlowRooms = releaseSlowRooms;
+        }
+
+        @Override
+        public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> input) {
+            int roomIndex = roomIndex(input.getFirst().content());
+            int call = callsByRoom.computeIfAbsent(roomIndex, ignored -> new AtomicInteger()).incrementAndGet();
+            if (roomIndex == 0 || roomIndex == 1) {
+                if (call == 1) {
+                    slowRoomsStarted.countDown();
+                    try {
+                        if (!releaseSlowRooms.await(10, TimeUnit.SECONDS)) {
+                            throw new IllegalStateException("지연 LLM 호출 release 시간이 초과되었습니다.");
+                        }
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IllegalStateException("지연 LLM 호출이 인터럽트되었습니다.", e);
+                    }
+                }
+                if (roomIndex == 1) {
+                    throw new GeminiAudienceAnalysisException(GeminiAudienceAnalysisErrorCode.TIMEOUT, true,
+                            null, "retryable timeout test failure");
+                }
+            } else {
+                firstNormalStartNanos.compareAndSet(0, System.nanoTime());
+                normalRoomsStarted.countDown();
+            }
+            return response(input.getFirst().messageId());
+        }
+
+        @Override
+        public String modelName() {
+            return "slow-timeout-fake";
+        }
+
+        private int roomIndex(String content) {
+            int start = content.indexOf("room=") + "room=".length();
+            int end = content.indexOf(" window=");
+            if (start < "room=".length() || end <= start) {
+                throw new IllegalArgumentException("성능 테스트 메시지 형식이 올바르지 않습니다.");
+            }
+            return Integer.parseInt(content.substring(start, end));
+        }
+
+        private AudienceAnalysisLlmResponse response(long messageId) {
+            return new AudienceAnalysisLlmResponse("""
+                    {"topics":[{"topic":"지연 테스트 질문","summary":"지연 테스트용 질문입니다.",
+                    "category":"QUESTION","sourceMessageIds":[%d]}]}
+                    """.formatted(messageId), modelName());
+        }
+
+        private int callsForRoom(int roomIndex) {
+            AtomicInteger calls = callsByRoom.get(roomIndex);
+            return calls == null ? 0 : calls.get();
+        }
+
+        private int normalRoomCallCount() {
+            return java.util.stream.IntStream.range(2, 6).map(this::callsForRoom).sum();
+        }
+
+        private int totalCalls() {
+            return callsByRoom.values().stream().mapToInt(AtomicInteger::get).sum();
+        }
+
+        private long firstNormalStartNanos() {
+            return firstNormalStartNanos.get();
+        }
+
+        private int normalRoomStartCount() {
+            return (int) (4 - normalRoomsStarted.getCount());
         }
     }
 }
