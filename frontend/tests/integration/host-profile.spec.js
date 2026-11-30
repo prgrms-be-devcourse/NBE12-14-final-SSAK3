@@ -7,15 +7,17 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
   const email = `host.${randomUUID().slice(0, 8)}@example.test`
   const password = randomUUID()
   const button = (page, name) => page.getByRole('button', { name, exact: true })
+  const accountUrl = '/host/profile?tab=account'
   const { roomId, invitation } = await createRoom(host, '프로필 통합 확인', { email, password })
   const mobile = await browser.newPage({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   const audience = await browser.newPage({ baseURL })
   try {
-    await mobile.goto('/host/profile')
+    await mobile.goto(accountUrl)
     await mobile.getByLabel('이메일').fill(email)
     await mobile.getByLabel('비밀번호', { exact: true }).fill(password)
     await button(mobile, '로그인').click()
     await expect(mobile).toHaveURL('/host/profile')
+    await mobile.goto(accountUrl)
     await expect(mobile.getByText(email)).toBeVisible()
     await audience.goto(invitation)
     await audience.getByLabel('닉네임').fill('청중')
@@ -33,7 +35,7 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
     await button(mobile, '저장').click()
     await expect(mobile.getByText('이름을 저장했습니다.')).toBeVisible()
     await button(mobile, '메뉴 열기').click()
-    await expect(button(mobile, '내 프로필 · 김강연')).toBeVisible()
+    await expect(button(mobile, '마이페이지 · 김강연')).toBeVisible()
     await button(mobile, '메뉴 닫기').click()
     const png = await mobile.evaluate(() => {
       const canvas = document.createElement('canvas')
@@ -58,7 +60,9 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
     await chat.getByRole('textbox', { name: '메시지' }).fill('이름 변경 후 메시지')
     await button(chat, '메시지 보내기').click()
     await expect(chat.getByText('김강연', { exact: true })).toHaveCount(2)
-    await button(host, '내 프로필 · 김강연').click()
+    await button(host, '마이페이지 · 김강연').click()
+    await button(host, '계정 설정').click()
+    await expect(host).toHaveURL(accountUrl)
     await expect(host.getByText(email)).toBeVisible()
     await host.screenshot({ path: info.outputPath('profile-desktop.png'), fullPage: true })
     await button(host, '돌아가기').click()
