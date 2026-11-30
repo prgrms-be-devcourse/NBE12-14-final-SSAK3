@@ -8,7 +8,7 @@ async function setup(page) {
     const fail = (status, code) => route.fulfill({ status, json: { code } })
     if (path.endsWith('/csrf')) return ok({ headerName: 'X-CSRF-TOKEN', token: 'test' })
     if (path.endsWith('/me')) return state.meError ? fail(state.meError, 'ERROR')
-      : state.authenticated ? ok({ userId: 1, name: '강연자' }) : fail(401, 'UNAUTHENTICATED')
+        : state.authenticated ? ok({ userId: 1, name: '강연자' }) : fail(401, 'UNAUTHENTICATED')
     if (req.method() === 'POST') {
       expect(req.headers()['x-csrf-token']).toBe('test')
       state.posts.push({ path, body: req.postDataJSON() })
@@ -106,7 +106,7 @@ test('incorrect credentials retain form, successful retry uses default destinati
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveValue('password123')
   state.login = 'ok'
   await page.getByRole('button', { name: '로그인', exact: true }).click()
-  await expect(page).toHaveURL(/\/host\/rooms\/new$/)
+  await expect(page).toHaveURL(/\/host\/rooms$/)
 })
 
 test('password visibility toggle preserves input without submitting the form', async ({ page }) => {
@@ -130,7 +130,7 @@ test('session check connection failure is not treated as signed-out; retry can r
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveCount(0)
   state.meError = 0; state.authenticated = true
   await page.getByRole('button', { name: '다시 확인' }).click()
-  await expect(page).toHaveURL(/\/host\/rooms\/new$/)
+  await expect(page).toHaveURL(/\/host\/rooms$/)
 })
 
 test('logout confirmation and connection failure preserve draft until logout succeeds', async ({ page }) => {
@@ -169,9 +169,9 @@ test('auth pages fit mobile and use the agreed font', async ({ page }, testInfo)
 for (const signedIn of [false, true]) test(`root routes by server session: ${signedIn}`, async ({ page }) => {
   const state = await setup(page); state.authenticated = signedIn
   await page.goto('/')
-  await expect(page).toHaveURL(signedIn ? /\/host\/rooms\/new$/ : /\/login$/)
+  await expect(page).toHaveURL(signedIn ? /\/host\/rooms$/ : /\/login$/)
   await expect(page.getByText('강연자 STT 연결 확인')).toHaveCount(0)
-  if (signedIn) await expect(page.getByLabel('강연 제목')).toBeVisible()
+  if (signedIn) await expect(page.getByRole('heading', { name: '강연자 홈', exact: true })).toBeVisible()
   else await expect(page.getByLabel('이메일')).toBeVisible()
 })
 
@@ -183,7 +183,7 @@ test('root connection failure stays on entry and retries without assuming signed
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveCount(0)
   state.meError = 0; state.authenticated = true
   await page.getByRole('button', { name: '다시 확인' }).click()
-  await expect(page).toHaveURL(/\/host\/rooms\/new$/)
+  await expect(page).toHaveURL(/\/host\/rooms$/)
 })
 
 test('unknown route does not expose STT demo', async ({ page }) => {

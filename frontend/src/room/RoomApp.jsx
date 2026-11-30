@@ -66,8 +66,15 @@ export function RoomApp({
 
     const target = paths[section]
 
-    if (target && route.pathname !== target) {
-      navigate(target)
+    if (!target) return
+
+    const samePage = route.pathname === target
+
+    if (!samePage || section === 'history') {
+      navigate(target, {
+        replace: samePage,
+        state: { section },
+      })
     }
   }
 
@@ -92,6 +99,24 @@ export function RoomApp({
       active = false
     }
   }, [revision])
+
+  // 메뉴 이동 후 새 화면의 주요 작업 영역에 포커스를 둔다.
+  useEffect(() => {
+    if (!user || error || loggingOut) return
+
+    const section = route.state?.section
+    const targetId = section === 'new' && createPage
+        ? 'room-title'
+        : section === 'home' && homePage
+            ? 'host-live-rooms'
+            : null
+
+    if (!targetId) return
+
+    const target = document.getElementById(targetId)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'nearest' })
+  }, [route.key, route.state, user, error, loggingOut, createPage, homePage])
 
   async function logout() {
     if (logoutLock.current || creating) return
