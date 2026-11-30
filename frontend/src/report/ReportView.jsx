@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon.jsx'
 import { ChatOriginal, ClockTime, SpeechOriginal } from './ReportOriginal.jsx'
 import { ReportFollowUp } from './ReportFollowUp.jsx'
+import { ReportMetrics } from './ReportMetrics.jsx'
 
 const groups = [['mainInterests', 'message', '주요 관심사'],
   ['reviewPoints', 'activity', '보충 설명 검토 지점'],
@@ -118,6 +119,7 @@ export function ReportView({ content, room, understandingChart }) {
   const hasRecords = timeline.some(row => records(row).length || row.sttGaps?.length || row.audienceOpinions?.length)
   return <>
     <nav className="report-contents" aria-label="보고서 목차">
+      <a href="#report-metrics-title"><Icon name="activity" size={16} />강연 수치</a>
       <a href="#report-overview-title"><Icon name="chart" size={16} />강연 요약</a>
       {understandingChart && <a href="#report-understanding-section"><Icon name="activity" size={16} />이해도 변화</a>}
       {content.followUp && <a href="#report-follow-up-title"><Icon name="message" size={16} />후속 답변</a>}
@@ -127,6 +129,7 @@ export function ReportView({ content, room, understandingChart }) {
       <summary>데이터 한계 안내 <span>{content.dataLimitations.length}건 · 펼쳐 보기</span></summary>
       <ul>{content.dataLimitations.map((s, i) => <li key={i}>{s}</li>)}</ul>
     </details>}
+    <ReportMetrics content={content} room={room} />
     <section aria-labelledby="report-overview-title">
       <div className="report-section-heading"><h2 id="report-overview-title" tabIndex={-1}>강연을 돌아보는 세 가지 관점</h2><span className="report-tag report-ai">AI 요약 · 검토용</span></div>
       {content.evidencePolicy && <p className="report-muted">{content.evidencePolicy}</p>}

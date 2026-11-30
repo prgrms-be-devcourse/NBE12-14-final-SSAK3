@@ -2,7 +2,7 @@ import React, { useRef, useState, useSyncExternalStore } from 'react'
 import { AudienceRoomPanel } from '../ai/AudienceAnalysisPage.jsx'
 import { ChatPanel } from '../chat/ChatPanel.jsx'
 import { SttPanel } from '../stt/SttPanel.jsx'
-import { SavedSpeech } from './SavedSpeech.jsx'
+import { LectureTranscript } from './transcript/LectureTranscript.jsx'
 import { PollCreatePanel } from '../poll/PollCreatePanel.jsx'
 import { UnderstandingRounds } from '../poll/UnderstandingRounds.jsx'
 import { UnderstandingSummary } from '../poll/UnderstandingSummary.jsx'
@@ -106,6 +106,6 @@ function LegacyRoomWorkspace({ room, userId, onRecorder, ending, onAccessError }
     <UnderstandingRounds roomId={room.roomId} />
     <UnderstandingSummary roomId={room.roomId} />
     <PollResults roomId={room.roomId} />
-    {!live && <SavedSpeech roomId={room.roomId} onAccessError={onAccessError} />}
+    {!live && <LectureTranscript room={room} onAccessError={onAccessError} />}
   </div>
 }
