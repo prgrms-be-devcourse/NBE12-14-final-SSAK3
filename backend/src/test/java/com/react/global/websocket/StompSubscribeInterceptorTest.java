@@ -21,7 +21,7 @@ class StompSubscribeInterceptorTest {
     private final StompActorResolver actors = mock(StompActorResolver.class);
     private final MessageChannel channel = mock(MessageChannel.class);
     private final StompSubscribeInterceptor interceptor =
-            new StompSubscribeInterceptor(actors);
+            new StompSubscribeInterceptor(actors, mock(RoomSubscriptions.class));
 
     @ParameterizedTest
     @ValueSource(strings = {

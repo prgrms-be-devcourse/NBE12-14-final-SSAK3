@@ -1,6 +1,7 @@
 package com.react.global.websocket;
 
 import com.react.auth.entity.User;
+import com.react.auth.security.HostPrincipal;
 import com.react.auth.repository.UserRepository;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
@@ -82,7 +83,9 @@ public class StompActorResolver {
         }
         boolean isHost = authentication.getAuthorities().stream()
                 .anyMatch(authority -> HOST_ROLE.equals(authority.getAuthority()));
-        return isHost ? users.findByEmail(authentication.getName()) : Optional.empty();
+        if (!isHost) return Optional.empty();
+        return authentication.getPrincipal() instanceof HostPrincipal host
+                ? users.findById(host.userId()) : users.findByEmail(authentication.getName());
     }
 
     @SuppressWarnings("unchecked")

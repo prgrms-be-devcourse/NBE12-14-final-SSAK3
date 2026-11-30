@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
+import { ProfileAvatar } from '../profile/ProfileAvatar.jsx'
 import './host-layout.css'
 
 function HostMenu({
@@ -44,19 +45,24 @@ function HostMenu({
   </nav>
 }
 
-function HostAccount({ user, logout, logoutDisabled }) {
+function HostAccount({ user, logout, logoutDisabled, navigationDisabled, choose, section }) {
   if (!user) return null
 
   return <div className="host-rail-account">
-    <div className="host-profile">
-      <span className="host-avatar" aria-hidden="true">
-        {user.name?.trim().slice(0, 1) || '?'}
-      </span>
+    <button
+        type="button"
+        className="host-profile-link"
+        aria-label={user.name ? `내 프로필 · ${user.name}` : '내 프로필'}
+        aria-current={section === 'profile' ? 'page' : undefined}
+        disabled={navigationDisabled}
+        onClick={() => choose('profile')}
+    >
+      <ProfileAvatar user={user} className="host-avatar" />
 
       <span className="host-account-name" title={user.name}>
         {user.name}
       </span>
-    </div>
+    </button>
 
     <button
         className="host-logout"
@@ -116,6 +122,9 @@ export function RoomShell({
     user,
     logout,
     logoutDisabled,
+    navigationDisabled,
+    choose,
+    section,
   }
 
   return <div className="room-app host-shell">

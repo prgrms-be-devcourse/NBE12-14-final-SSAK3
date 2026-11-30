@@ -1,4 +1,4 @@
-// RE:ACT MVP ERD (22개 테이블, V18 기준)
+// RE:ACT MVP ERD
 // dbdiagram.io 에서 열 수 있는 DBML 원본이다. 실제 스키마의 기준은 Flyway 마이그레이션
 // (backend/src/main/resources/db/migration)이며, 이 파일과 어긋나면 새 V 파일로 맞추고 이 파일도 함께 갱신한다.
 // 링크: https://dbdiagram.io/e/6af3e06d063ad9ee168b99b8/6af3f73504c7e97b1d2c23f0
@@ -9,6 +9,23 @@ Table users {
   password_hash varchar(255) [not null]
   name varchar(100) [not null]
   created_at datetime [not null]
+}
+
+Table host_profile_photos {
+  user_id bigint [pk]
+  thumbnail mediumblob [not null, note: '메타데이터를 제거한 256×256 JPEG']
+}
+
+Ref: users.id - host_profile_photos.user_id [delete: cascade]
+
+Table withdrawn_report_attempts {
+  attempt_key char(36) [pk]
+  response_id varchar(255) [unique, note: '외부 응답이 확인되면 기록']
+  next_action_at datetime(6) [not null, note: '삭제 재시도 시각 UTC']
+  indexes {
+    (next_action_at, response_id) [name: 'idx_withdrawn_response_due']
+  }
+  Note: '탈퇴 전에 접수된 외부 보고서 응답을 정리하기 위한 식별자와 재시도 시각'
 }
 
 Table lecture_rooms {

@@ -7,7 +7,7 @@ export const emptyDraft = {
 }
 
 export function returnPath(value) {
-  return /^(?:\/host\/rooms(?:\/(?:new|history|[1-9]\d*(?:\/report)?))?|\/dev\/rooms\/[1-9]\d*\/ai)$/.test(value || '')
+  return /^(?:\/host\/profile|\/host\/rooms(?:\/(?:new|history|[1-9]\d*(?:\/report)?))?|\/dev\/rooms\/[1-9]\d*\/ai)$/.test(value || '')
       ? value
       : null
 }

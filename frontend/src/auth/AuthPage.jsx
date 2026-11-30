@@ -107,6 +107,7 @@ function AuthForm({ signup, location }) {
       <button className="auth-text-button" onClick={() => { setCheckError(false); setChecking(true); setRevision(v => v + 1) }}>다시 확인</button>
     </div> : <form className="studio-form" noValidate onSubmit={submit}>
       {!signup && location.state?.signupSuccess && <p className="room-note" role="status">가입이 완료되었습니다. 로그인해 주세요.</p>}
+      {!signup && location.state?.withdrawalAccepted && <p className="room-note" role="status">회원 탈퇴가 접수되었습니다.{location.state.cleanupFailed && ' 이 브라우저의 임시 데이터를 모두 정리하지 못했습니다.'}</p>}
       {signup && input('name', '이름', 'text', 'name', 100)}
       {input('email', '이메일', 'email', 'username', 255)}
       {input('password', '비밀번호', 'password', signup ? 'new-password' : 'current-password')}

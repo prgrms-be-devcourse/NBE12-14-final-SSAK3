@@ -8,6 +8,7 @@ import { HostHome } from './HostHome.jsx'
 import { RoomShell } from './RoomShell.jsx'
 import { RoomInvitation } from './RoomInvitation.jsx'
 import { LeaveRoomDialog } from './LeaveRoomDialog.jsx'
+import { HostProfile } from '../profile/HostProfile.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { request } from '../stt/api.js'
 import {
@@ -41,6 +42,7 @@ const time = value => value
 export function RoomApp({
                           homePage = false,
                           historyPage = false,
+                          profilePage = false,
                         }) {
   const [user, setUser] = useState(null)
   const [error, setError] = useState(null)
@@ -62,6 +64,7 @@ export function RoomApp({
       home: '/host/rooms',
       new: '/host/rooms/new',
       history: '/host/rooms/history',
+      profile: '/host/profile',
     }
 
     const target = paths[section]
@@ -73,7 +76,7 @@ export function RoomApp({
     if (!samePage || section === 'history') {
       navigate(target, {
         replace: samePage,
-        state: { section },
+        state: section === 'profile' ? { fromWorkspace: true } : { section },
       })
     }
   }
@@ -168,7 +171,7 @@ export function RoomApp({
     user,
     logout,
     logoutDisabled: loggingOut || creating,
-    section,
+    section: profilePage ? 'profile' : section,
     onNavigate: goToSection,
     navigationDisabled: !user || creating || loggingOut,
   }
@@ -177,6 +180,17 @@ export function RoomApp({
       <p className="room-warning" role="alert">
         {logoutError}
       </p>
+
+  if (profilePage && user && !error && !loggingOut) {
+    return <RoomShell {...shell}>
+      {logoutNotice}
+      <HostProfile
+          user={user}
+          setUser={setUser}
+          onBack={() => route.state?.fromWorkspace ? navigate(-1) : navigate('/host/rooms', { replace: true })}
+      />
+    </RoomShell>
+  }
 
   if (
       user &&
@@ -202,13 +216,13 @@ export function RoomApp({
         ? <p role="status">로그아웃하고 있습니다.</p>
         : error
             ? <section className="room-card">
-              <p role="alert">{errorText(error)}</p>
+              <p role="alert">{profilePage ? '내 프로필을 불러오지 못했습니다.' : errorText(error)}</p>
 
               <button onClick={() => {
                 setError(null)
                 setRevision(v => v + 1)
               }}>
-                다시 확인
+                {profilePage ? '다시 불러오기' : '다시 확인'}
               </button>
             </section>
             : !user

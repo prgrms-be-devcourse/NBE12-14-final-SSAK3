@@ -121,13 +121,22 @@
     border-top: 1px solid var(--host-line);
 }
 
-.host-profile {
+.host-shell .host-profile-link {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 7px;
     padding: 4px;
     min-width: 0;
+    border: 0;
+    border-radius: var(--react-radius);
+    background: transparent;
+    color: var(--host-ink);
+}
+
+.host-shell .host-profile-link:enabled:hover,
+.host-shell .host-profile-link[aria-current] {
+    background: var(--host-lime);
 }
 
 .host-avatar {
@@ -151,6 +160,13 @@
     color: var(--host-ink);
     font-size: 13px;
     font-weight: 600;
+}
+
+.host-avatar img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
 }
 
 .host-shell .host-logout {

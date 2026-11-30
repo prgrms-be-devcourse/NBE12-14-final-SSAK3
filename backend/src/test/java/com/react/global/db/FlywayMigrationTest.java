@@ -37,6 +37,7 @@ class FlywayMigrationTest {
             "ai_llm_call_usages",
             "lecture_reports", "report_alert_outbox", "report_generation_attempts", "report_generation_slots",
             "report_webhook_inbox", "report_exports", "report_export_items", "report_export_retries",
+            "withdrawn_report_attempts", "host_profile_photos",
             "lecture_room_start_lock");
 
     @Autowired

@@ -2,7 +2,6 @@ package com.react.auth.service;
 
 import com.react.auth.dto.LoginRequest;
 import com.react.auth.dto.LoginResponse;
-import com.react.auth.dto.MeResponse;
 import com.react.auth.dto.SignupRequest;
 import com.react.auth.dto.SignupResponse;
 import com.react.auth.entity.User;
@@ -100,21 +99,6 @@ public class AuthService {
                 user.getEmail(),
                 user.getName(),
                 true
-        );
-    }
-
-    @Transactional(readOnly = true)
-    public MeResponse me(String email) {
-
-        User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new BusinessException(
-                        ErrorCode.UNAUTHENTICATED
-                ));
-
-        return new MeResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getName()
         );
     }
 

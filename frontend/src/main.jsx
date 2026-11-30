@@ -54,6 +54,11 @@ createRoot(document.getElementById('root')).render(
           />
 
           <Route
+              path="/host/profile"
+              element={<RoomApp profilePage />}
+          />
+
+          <Route
               path="/host/rooms/history"
               element={<RoomApp historyPage />}
           />

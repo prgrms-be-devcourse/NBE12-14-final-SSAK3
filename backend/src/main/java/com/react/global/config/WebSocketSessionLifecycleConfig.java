@@ -1,6 +1,8 @@
 package com.react.global.config;
 
 import com.react.global.websocket.HttpSessionWebSocketLinks;
+import com.react.global.websocket.RoomSubscriptions;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -11,8 +13,11 @@ import org.springframework.web.socket.config.annotation.WebSocketTransportRegist
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 
 @Configuration(proxyBeanMethods = false)
+@RequiredArgsConstructor
 public class WebSocketSessionLifecycleConfig
         implements WebSocketMessageBrokerConfigurer {
+
+    private final RoomSubscriptions roomSubscriptions;
 
     /**
      * 청중 참여 세션 만료를 처리하는 전용 스케줄러.
@@ -81,6 +86,7 @@ public class WebSocketSessionLifecycleConfig
                             if (links != null) {
                                 links.unregister(session.getId());
                             }
+                            roomSubscriptions.disconnected(session.getId());
                         }
                     }
                 }
