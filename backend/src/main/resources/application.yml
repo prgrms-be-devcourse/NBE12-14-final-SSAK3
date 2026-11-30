@@ -70,6 +70,7 @@ app:
         fixed-delay: ${AI_ANALYSIS_SCHEDULER_DELAY:5000}
         recovery-fixed-delay: ${AI_ANALYSIS_RECOVERY_DELAY:60000}
         max-windows-per-run: ${AI_ANALYSIS_SCHEDULER_MAX_WINDOWS_PER_RUN:3}
+        live-room-parallelism: ${AI_ANALYSIS_ROOM_PARALLELISM:2}
         max-finalization-rooms-per-run: ${AI_FINALIZATION_MAX_ROOMS_PER_RUN:5}
         finalization-lease-duration: ${AI_FINALIZATION_LEASE_DURATION:90s}
         stale-analysis-threshold: ${AI_ANALYSIS_STALE_THRESHOLD:2m}

@@ -8,6 +8,8 @@ import com.react.ai.domain.AiAnalysisStatus;
 import com.react.ai.dto.AudienceAnalysisInputMessage;
 import com.react.ai.dto.AudienceAnalysisLlmResponse;
 import com.react.ai.event.AiAnalysisCompletedDomainEvent;
+import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
+import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.repository.AiAnalysisBatchAttemptRepository;
 import com.react.ai.repository.AiAnalysisBatchRepository;
 import com.react.ai.repository.AiAnalysisRepository;
@@ -15,6 +17,7 @@ import com.react.ai.repository.AiAnalysisTargetRoomRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
 import com.react.ai.repository.AudienceMessageRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
@@ -22,9 +25,11 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 
+import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -36,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -61,6 +67,7 @@ class AudienceAnalysisPerformanceScenarioTest {
     private static final AudienceAnalysisCostProperties COST = new AudienceAnalysisCostProperties(null, null);
 
     @Autowired JdbcClient jdbc;
+    @Autowired DataSource dataSource;
     @Autowired AiAnalysisRepository analyses;
     @Autowired AiAnalysisBatchRepository batches;
     @Autowired AiAnalysisBatchAttemptRepository attempts;
@@ -74,6 +81,7 @@ class AudienceAnalysisPerformanceScenarioTest {
     @BeforeEach
     void verifyIsolatedTestDatabase() {
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).isEqualTo("react_test");
+        Flyway.configure().dataSource(dataSource).load().migrate();
     }
 
     @Test
@@ -129,7 +137,151 @@ class AudienceAnalysisPerformanceScenarioTest {
         assertScenarioCompleted(runScenario("six-rooms-one-hundred-messages-two-windows", 6, 2, 100), 6, 2, 100);
     }
 
+    /**
+     * 실제 LIVE 스케줄러와 같은 방 단위 Executor를 사용해 순차 실행과 제한 병렬 실행을 비교한다.
+     * 이 값은 로컬 MySQL과 Fake LLM의 관측값이며 운영 Gemini/EC2 성능을 뜻하지 않는다.
+     */
+    @Test
+    void LIVE_강연방_3개와_6개에서_병렬도_1_2_3을_비교한다() {
+        Duration delay = fakeDelay();
+        List<ScenarioResult> results = new ArrayList<>();
+        for (int roomCount : List.of(3, 6)) {
+            for (int parallelism : List.of(1, 2, 3)) {
+                ScenarioResult result = runScenario(
+                        "parallelism-%d-%d-rooms".formatted(parallelism, roomCount),
+                        roomCount, 1, 100, parallelism, delay);
+                assertScenarioCompleted(result, roomCount, 1, 100);
+                results.add(result);
+            }
+        }
+        printComparison(results);
+    }
+
+    /**
+     * 방별 maxWindowsPerRun을 넘는 누적 구간은 다음 LIVE 실행에서 이어 처리돼야 한다.
+     * 두 방은 동시에 실행하되, 각 방의 구간은 시간순으로만 처리되는지 MySQL 상태를 확인한다.
+     */
+    @Test
+    void LIVE_병렬_스케줄러가_방당_6개_누적_구간을_두번에_걸쳐_빠짐없이_처리한다() {
+        int completedWindows = 6;
+        List<Room> rooms = new ArrayList<>();
+        for (int roomIndex = 0; roomIndex < 2; roomIndex++) {
+            Room room = insertLiveRoom();
+            rooms.add(room);
+            insertMessages(room, roomIndex, completedWindows, 1);
+        }
+
+        FixedDelayFakeLlm llm = new FixedDelayFakeLlm(Duration.ofSeconds(1));
+        Map<Long, Long> completionNanos = new ConcurrentHashMap<>();
+        AudienceAnalysisService service = service(llm, completionNanos);
+        AiAnalysisTargetRoomRepository liveRooms = mock(AiAnalysisTargetRoomRepository.class);
+        when(liveRooms.findLiveRoomsWithStartedAt()).thenReturn(rooms.stream()
+                .map(room -> new AiAnalysisTargetRoomRepository.LiveRoom(room.id(), START)).toList());
+        LocalDateTime now = START.plus(ANALYSIS_WINDOW.multipliedBy(completedWindows)).plusSeconds(1);
+        Clock clock = Clock.fixed(now.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ThreadPoolTaskExecutor executor = liveRoomExecutor(2);
+        AudienceAnalysisScheduler scheduler = new AudienceAnalysisScheduler(liveRooms, analyses, service,
+                new AiAnalysisWindowCalculator(), clock, schedulerProperties(2),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+
+        try {
+            scheduler.processCompletedRegularWindows();
+
+            for (Room room : rooms) {
+                assertWindowStarts(room, 0, 1, 2);
+                assertStatusCount(room, "COMPLETED", 3);
+            }
+            assertThat(llm.calls()).isEqualTo(6);
+            assertThat(llm.maxConcurrentCalls()).isGreaterThanOrEqualTo(2);
+            System.out.printf("[AI LIVE 누적 구간] firstRun: completed=%d, calls=%d, maxConcurrentCalls=%d%n",
+                    completedAnalysisCount(rooms), llm.calls(), llm.maxConcurrentCalls());
+
+            scheduler.processCompletedRegularWindows();
+
+            for (Room room : rooms) {
+                assertWindowStarts(room, 0, 1, 2, 3, 4, 5);
+                assertStatusCount(room, "COMPLETED", 6);
+                assertStatusCount(room, "FAILED", 0);
+                assertStatusCount(room, "PENDING", 0);
+                assertStatusCount(room, "PROCESSING", 0);
+            }
+        } finally {
+            executor.shutdown();
+        }
+
+        assertThat(llm.calls()).isEqualTo(12);
+        assertThat(completedAnalysisCount(rooms)).isEqualTo(12);
+        assertThat(duplicateAnalysisCount(rooms)).isZero();
+        assertThat(meterRegistry.get("react.ai.scheduler.live.duration").timer().count()).isEqualTo(2);
+        assertThat(metricErrorCount(meterRegistry)).isZero();
+        System.out.printf("[AI LIVE 누적 구간] secondRun: completed=%d, calls=%d, maxConcurrentCalls=%d, duplicates=%d%n",
+                completedAnalysisCount(rooms), llm.calls(), llm.maxConcurrentCalls(), duplicateAnalysisCount(rooms));
+    }
+
+    @Test
+    void LIVE_병렬_처리에서_한_방의_재시도_대기가_다른_방의_완료를_막지_않는다() {
+        Room retriedRoom = insertLiveRoom();
+        Room successfulRoom = insertLiveRoom();
+        insertMessages(retriedRoom, 0, 1, 1);
+        insertMessages(successfulRoom, 1, 1, 1);
+
+        CountDownLatch successfulRoomCompleted = new CountDownLatch(1);
+        RetryIsolatedFakeLlm llm = new RetryIsolatedFakeLlm(successfulRoomCompleted);
+        Map<Long, Long> completionNanos = new ConcurrentHashMap<>();
+        ApplicationEventPublisher events = event -> {
+            if (event instanceof AiAnalysisCompletedDomainEvent completed) {
+                completionNanos.put(completed.analysisId(), System.nanoTime());
+                if (completed.roomId() == successfulRoom.id()) {
+                    successfulRoomCompleted.countDown();
+                }
+            }
+        };
+        AudienceAnalysisRetryProperties retry =
+                new AudienceAnalysisRetryProperties(1, Duration.ofMillis(500), Duration.ofSeconds(5));
+        AudienceAnalysisService service = service(llm, completionNanos, retry, events);
+        AiAnalysisTargetRoomRepository liveRooms = mock(AiAnalysisTargetRoomRepository.class);
+        when(liveRooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(
+                new AiAnalysisTargetRoomRepository.LiveRoom(retriedRoom.id(), START),
+                new AiAnalysisTargetRoomRepository.LiveRoom(successfulRoom.id(), START)));
+        Clock clock = Clock.fixed(START.plusSeconds(31).atZone(ZoneId.of("Asia/Seoul")).toInstant(),
+                ZoneId.of("Asia/Seoul"));
+        ThreadPoolTaskExecutor executor = liveRoomExecutor(2);
+        AudienceAnalysisScheduler scheduler = new AudienceAnalysisScheduler(liveRooms, analyses, service,
+                new AiAnalysisWindowCalculator(), clock, schedulerProperties(2),
+                new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()), executor);
+
+        try {
+            scheduler.processCompletedRegularWindows();
+        } finally {
+            executor.shutdown();
+        }
+
+        long retriedAnalysisId = analysisId(retriedRoom);
+        long successfulAnalysisId = analysisId(successfulRoom);
+        assertStatusCount(retriedRoom, "COMPLETED", 1);
+        assertStatusCount(successfulRoom, "COMPLETED", 1);
+        assertThat(llm.retriedRoomCalls()).isEqualTo(2);
+        assertThat(llm.successfulRoomCalls()).isEqualTo(1);
+        assertThat(llm.successfulRoomCompletedBeforeRetry()).isTrue();
+        assertThat(usageCount(retriedAnalysisId)).isEqualTo(2);
+        assertThat(usageCount(successfulAnalysisId)).isEqualTo(1);
+        assertThat(firstUsageErrorCode(retriedAnalysisId)).isEqualTo("RATE_LIMIT");
+        assertThat(crossRoomLinkedMessageCount(retriedAnalysisId, retriedRoom.id())).isZero();
+        assertThat(crossRoomLinkedMessageCount(successfulAnalysisId, successfulRoom.id())).isZero();
+        assertThat(analysisRowCount(retriedRoom)).isEqualTo(1);
+        assertThat(analysisRowCount(successfulRoom)).isEqualTo(1);
+        System.out.printf("[AI LIVE 재시도 격리] retriedRoomCalls=%d, successfulRoomCalls=%d, "
+                        + "successfulRoomCompletedBeforeRetry=%s%n",
+                llm.retriedRoomCalls(), llm.successfulRoomCalls(), llm.successfulRoomCompletedBeforeRetry());
+    }
+
     private ScenarioResult runScenario(String name, int roomCount, int completedWindows, int messagesPerRoomPerWindow) {
+        return runScenario(name, roomCount, completedWindows, messagesPerRoomPerWindow, 1, fakeDelay());
+    }
+
+    private ScenarioResult runScenario(String name, int roomCount, int completedWindows, int messagesPerRoomPerWindow,
+                                       int parallelism, Duration delay) {
         List<Room> rooms = new ArrayList<>();
         for (int roomIndex = 0; roomIndex < roomCount; roomIndex++) {
             Room room = insertLiveRoom();
@@ -138,19 +290,24 @@ class AudienceAnalysisPerformanceScenarioTest {
         }
 
         LocalDateTime now = START.plus(ANALYSIS_WINDOW.multipliedBy(completedWindows)).plusSeconds(1);
-        FixedDelayFakeLlm llm = new FixedDelayFakeLlm(fakeDelay());
+        FixedDelayFakeLlm llm = new FixedDelayFakeLlm(delay);
         Map<Long, Long> completionNanos = new ConcurrentHashMap<>();
         AudienceAnalysisService service = service(llm, completionNanos);
         AiAnalysisTargetRoomRepository liveRooms = mock(AiAnalysisTargetRoomRepository.class);
         when(liveRooms.findLiveRoomsWithStartedAt()).thenReturn(rooms.stream()
                 .map(room -> new AiAnalysisTargetRoomRepository.LiveRoom(room.id(), START)).toList());
         Clock clock = Clock.fixed(now.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
-        AudienceAnalysisScheduler scheduler = new AudienceAnalysisScheduler(liveRooms, analyses, service,
-                new AiAnalysisWindowCalculator(), clock, SCHEDULER,
-                new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()));
-
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ThreadPoolTaskExecutor executor = liveRoomExecutor(parallelism);
         long startedNanos = System.nanoTime();
-        scheduler.processCompletedRegularWindows();
+        try {
+            AudienceAnalysisScheduler scheduler = new AudienceAnalysisScheduler(liveRooms, analyses, service,
+                    new AiAnalysisWindowCalculator(), clock, schedulerProperties(parallelism),
+                    new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+            scheduler.processCompletedRegularWindows();
+        } finally {
+            executor.shutdown();
+        }
         long elapsedNanos = System.nanoTime() - startedNanos;
 
         List<RoomResult> roomResults = rooms.stream()
@@ -158,26 +315,61 @@ class AudienceAnalysisPerformanceScenarioTest {
                 .sorted(Comparator.comparingLong(RoomResult::roomId))
                 .toList();
         ScenarioResult result = new ScenarioResult(name, roomCount, completedWindows, messagesPerRoomPerWindow,
-                llm.delay(), elapsedNanos, llm.calls(), roomResults);
+                parallelism, llm.delay(), elapsedNanos, llm.calls(), roomResults,
+                metricDurationMillis(meterRegistry), metricErrorCount(meterRegistry));
         print(result);
         return result;
     }
 
+    private AiAnalysisSchedulerProperties schedulerProperties(int parallelism) {
+        return new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), parallelism);
+    }
+
+    private ThreadPoolTaskExecutor liveRoomExecutor(int parallelism) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(parallelism);
+        executor.setMaxPoolSize(parallelism);
+        executor.setQueueCapacity(6);
+        executor.setThreadNamePrefix("ai-live-room-performance-");
+        executor.initialize();
+        return executor;
+    }
+
+    private long metricDurationMillis(SimpleMeterRegistry meterRegistry) {
+        return Math.round(meterRegistry.get("react.ai.scheduler.live.duration")
+                .timer().totalTime(TimeUnit.MILLISECONDS));
+    }
+
+    private long metricErrorCount(SimpleMeterRegistry meterRegistry) {
+        var counter = meterRegistry.find("react.ai.scheduler.live.errors").counter();
+        return counter == null ? 0 : Math.round(counter.count());
+    }
+
     private AudienceAnalysisService service(FixedDelayFakeLlm llm, Map<Long, Long> completionNanos) {
+        return service(llm, completionNanos, RETRY, completionEvents(completionNanos));
+    }
+
+    private AudienceAnalysisService service(AudienceAnalysisLlmClient llm, Map<Long, Long> completionNanos,
+                                            AudienceAnalysisRetryProperties retry,
+                                            ApplicationEventPublisher events) {
+        AiAnalysisCompletionService completions = new AiAnalysisCompletionService(analyses, events);
+        AudienceAnalysisBatchService batchService = new AudienceAnalysisBatchService(analyses, batches, attempts,
+                restorer, llm, parser, usages, retry, COST);
+        AudienceAnalysisBatchCoordinator coordinator = new AudienceAnalysisBatchCoordinator(analyses, batches,
+                splitter, batchService, restorer, parser, completions,
+                new GeminiAudienceAnalysisProperties("", "performance-fake", "", null, null,
+                        100, 32_000, 2_048, 128_000), SCHEDULER);
+        return new AudienceAnalysisService(analyses, messages, llm, parser, retry, usages, COST,
+                completions, preprocessor, coordinator);
+    }
+
+    private ApplicationEventPublisher completionEvents(Map<Long, Long> completionNanos) {
         ApplicationEventPublisher events = event -> {
             if (event instanceof AiAnalysisCompletedDomainEvent completed) {
                 completionNanos.put(completed.analysisId(), System.nanoTime());
             }
         };
-        AiAnalysisCompletionService completions = new AiAnalysisCompletionService(analyses, events);
-        AudienceAnalysisBatchService batchService = new AudienceAnalysisBatchService(analyses, batches, attempts,
-                restorer, llm, parser, usages, RETRY, COST);
-        AudienceAnalysisBatchCoordinator coordinator = new AudienceAnalysisBatchCoordinator(analyses, batches,
-                splitter, batchService, restorer, parser, completions,
-                new GeminiAudienceAnalysisProperties("", "performance-fake", "", null, null,
-                        100, 32_000, 2_048, 128_000), SCHEDULER);
-        return new AudienceAnalysisService(analyses, messages, llm, parser, RETRY, usages, COST,
-                completions, preprocessor, coordinator);
+        return events;
     }
 
     private RoomResult roomResult(Room room, Map<Long, Long> completionNanos, long startedNanos,
@@ -220,6 +412,76 @@ class AudienceAnalysisPerformanceScenarioTest {
         assertThat(result.pending() + result.processing()).isZero();
         assertThat(result.batchCount()).isEqualTo(messagesPerRoomPerWindow > 100
                 ? expectedRooms * expectedWindows * batchesPerAnalysis : 0);
+    }
+
+    private void assertWindowStarts(Room room, int... windowIndexes) {
+        List<LocalDateTime> starts = jdbc.sql("""
+                SELECT window_start_at FROM ai_analyses
+                WHERE lecture_room_id = ?
+                ORDER BY window_start_at
+                """).param(room.id()).query(LocalDateTime.class).list();
+        assertThat(starts).containsExactly(java.util.Arrays.stream(windowIndexes)
+                .mapToObj(index -> START.plus(ANALYSIS_WINDOW.multipliedBy(index)))
+                .toArray(LocalDateTime[]::new));
+    }
+
+    private void assertStatusCount(Room room, String status, int expected) {
+        int actual = jdbc.sql("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ? AND status = ?")
+                .params(room.id(), status).query(Integer.class).single();
+        assertThat(actual).isEqualTo(expected);
+    }
+
+    private int completedAnalysisCount(List<Room> rooms) {
+        return rooms.stream().mapToInt(room -> jdbc.sql("""
+                        SELECT COUNT(*) FROM ai_analyses
+                        WHERE lecture_room_id = ? AND status = 'COMPLETED'
+                        """).param(room.id()).query(Integer.class).single()).sum();
+    }
+
+    private int duplicateAnalysisCount(List<Room> rooms) {
+        return jdbc.sql("""
+                SELECT COUNT(*) FROM (
+                    SELECT lecture_room_id, window_start_at, window_end_at
+                    FROM ai_analyses
+                    WHERE lecture_room_id IN (?, ?)
+                    GROUP BY lecture_room_id, window_start_at, window_end_at
+                    HAVING COUNT(*) > 1
+                ) duplicate_windows
+                """).params(rooms.get(0).id(), rooms.get(1).id()).query(Integer.class).single();
+    }
+
+    private long analysisId(Room room) {
+        return jdbc.sql("""
+                SELECT id FROM ai_analyses
+                WHERE lecture_room_id = ? AND window_start_at = ? AND window_end_at = ?
+                """).params(room.id(), START, START.plus(ANALYSIS_WINDOW)).query(Long.class).single();
+    }
+
+    private int usageCount(long analysisId) {
+        return jdbc.sql("SELECT COUNT(*) FROM ai_llm_call_usages WHERE analysis_id = ?")
+                .param(analysisId).query(Integer.class).single();
+    }
+
+    private String firstUsageErrorCode(long analysisId) {
+        return jdbc.sql("""
+                SELECT error_code FROM ai_llm_call_usages
+                WHERE analysis_id = ? AND attempt_number = 1
+                """).param(analysisId).query(String.class).single();
+    }
+
+    private int crossRoomLinkedMessageCount(long analysisId, long roomId) {
+        return jdbc.sql("""
+                SELECT COUNT(*)
+                FROM ai_topic_group_messages links
+                JOIN ai_topic_groups topic_groups ON topic_groups.id = links.topic_group_id
+                JOIN chat_messages messages ON messages.id = links.chat_message_id
+                WHERE topic_groups.analysis_id = ? AND messages.lecture_room_id <> ?
+                """).params(analysisId, roomId).query(Integer.class).single();
+    }
+
+    private int analysisRowCount(Room room) {
+        return jdbc.sql("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ?")
+                .param(room.id()).query(Integer.class).single();
     }
 
     private Room insertLiveRoom() {
@@ -282,18 +544,28 @@ class AudienceAnalysisPerformanceScenarioTest {
         System.out.printf("""
 
                 [AI 성능 시나리오] %s
-                rooms=%d, messagesPerRoomPerWindow=%d, completedWindowsPerRoom=%d, fakeLlmDelayMs=%d
-                schedulerElapsedMs=%d, calls=%d, completed=%d, failed=%d, pending=%d, processing=%d, batches=%d
-                schedulerQueueWaitMs=0 (테스트가 public 메서드를 직접 호출하므로 실제 @Scheduled fixedDelay 대기는 포함하지 않음)
+                rooms=%d, messagesPerRoomPerWindow=%d, completedWindowsPerRoom=%d, parallelism=%d, fakeLlmDelayMs=%d
+                schedulerElapsedMs=%d, metricDurationMs=%d, errors=%d, calls=%d, completed=%d, failed=%d, pending=%d, processing=%d, batches=%d
+                scheduledTriggerWaitMs=0 (public 메서드를 직접 호출하므로 실제 @Scheduled fixedDelay 대기는 포함하지 않음; Executor 대기 시간은 elapsed에 포함)
                 30초 초과: scheduler=%s, room=%s
-                """, result.name(), result.roomCount(), result.messagesPerRoomPerWindow(), result.completedWindowsPerRoom(), result.fakeDelay().toMillis(),
-                result.schedulerElapsedMillis(), result.calls(), result.completed(), result.failed(), result.pending(),
+                """, result.name(), result.roomCount(), result.messagesPerRoomPerWindow(), result.completedWindowsPerRoom(),
+                result.parallelism(), result.fakeDelay().toMillis(), result.schedulerElapsedMillis(), result.metricDurationMillis(),
+                result.metricErrorCount(), result.calls(), result.completed(), result.failed(), result.pending(),
                 result.processing(), result.batchCount(), result.schedulerExceededThirtySeconds(),
                 result.anyRoomExceededThirtySeconds());
         for (RoomResult room : result.roomResults()) {
             System.out.printf("roomId=%d, completionMs=%d, completed=%d, failed=%d, pending=%d, processing=%d, batches=%d%n",
                     room.roomId(), room.completionElapsedMillis(), room.completed(), room.failed(), room.pending(),
                     room.processing(), room.batchCount());
+        }
+    }
+
+    private void printComparison(List<ScenarioResult> results) {
+        System.out.println("\n[AI LIVE 병렬도 비교] Fake LLM 및 로컬 MySQL 관측값이며 운영 성능을 보장하지 않습니다.");
+        for (ScenarioResult result : results) {
+            System.out.printf("rooms=%d, parallelism=%d, elapsedMs=%d, metricDurationMs=%d, completed=%d, errors=%d%n",
+                    result.roomCount(), result.parallelism(), result.schedulerElapsedMillis(),
+                    result.metricDurationMillis(), result.completed(), result.metricErrorCount());
         }
     }
 
@@ -312,8 +584,9 @@ class AudienceAnalysisPerformanceScenarioTest {
     }
 
     private record ScenarioResult(String name, int roomCount, int completedWindowsPerRoom,
-                                  int messagesPerRoomPerWindow, Duration fakeDelay,
-                                  long schedulerElapsedNanos, int calls, List<RoomResult> roomResults) {
+                                  int messagesPerRoomPerWindow, int parallelism, Duration fakeDelay,
+                                  long schedulerElapsedNanos, int calls, List<RoomResult> roomResults,
+                                  long metricDurationMillis, long metricErrorCount) {
         long schedulerElapsedMillis() {
             return TimeUnit.NANOSECONDS.toMillis(schedulerElapsedNanos);
         }
@@ -350,6 +623,8 @@ class AudienceAnalysisPerformanceScenarioTest {
     private static final class FixedDelayFakeLlm implements AudienceAnalysisLlmClient {
         private final Duration delay;
         private final AtomicInteger calls = new AtomicInteger();
+        private final AtomicInteger activeCalls = new AtomicInteger();
+        private final AtomicInteger maxConcurrentCalls = new AtomicInteger();
 
         private FixedDelayFakeLlm(Duration delay) {
             this.delay = delay;
@@ -357,11 +632,15 @@ class AudienceAnalysisPerformanceScenarioTest {
 
         @Override
         public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> input) {
+            int active = activeCalls.incrementAndGet();
+            maxConcurrentCalls.accumulateAndGet(active, Math::max);
             try {
                 Thread.sleep(delay.toMillis());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException("성능 Fake LLM 호출이 중단되었습니다.", e);
+            } finally {
+                activeCalls.decrementAndGet();
             }
             calls.incrementAndGet();
             String ids = input.stream().map(message -> Long.toString(message.messageId()))
@@ -383,6 +662,76 @@ class AudienceAnalysisPerformanceScenarioTest {
 
         private int calls() {
             return calls.get();
+        }
+
+        private int maxConcurrentCalls() {
+            return maxConcurrentCalls.get();
+        }
+    }
+
+    private static final class RetryIsolatedFakeLlm implements AudienceAnalysisLlmClient {
+        private final CountDownLatch successfulRoomCompleted;
+        private final CountDownLatch firstRetryableFailure = new CountDownLatch(1);
+        private final AtomicInteger retriedRoomCalls = new AtomicInteger();
+        private final AtomicInteger successfulRoomCalls = new AtomicInteger();
+        private volatile boolean successfulRoomCompletedBeforeRetry;
+
+        private RetryIsolatedFakeLlm(CountDownLatch successfulRoomCompleted) {
+            this.successfulRoomCompleted = successfulRoomCompleted;
+        }
+
+        @Override
+        public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> input) {
+            long messageId = input.getFirst().messageId();
+            String content = input.getFirst().content();
+            if (content.contains("room=0")) {
+                int call = retriedRoomCalls.incrementAndGet();
+                if (call == 1) {
+                    firstRetryableFailure.countDown();
+                    throw new GeminiAudienceAnalysisException(GeminiAudienceAnalysisErrorCode.RATE_LIMIT, true,
+                            null, "retryable test failure");
+                }
+                successfulRoomCompletedBeforeRetry = successfulRoomCompleted.getCount() == 0;
+                if (!successfulRoomCompletedBeforeRetry) {
+                    throw new IllegalStateException("다른 강연방이 재시도 호출 전에 완료되지 않았습니다.");
+                }
+                return response(messageId);
+            }
+
+            try {
+                if (!firstRetryableFailure.await(1, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("재시도 가능한 오류가 먼저 발생하지 않았습니다.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("재시도 격리 검증이 인터럽트되었습니다.", e);
+            }
+            successfulRoomCalls.incrementAndGet();
+            return response(messageId);
+        }
+
+        @Override
+        public String modelName() {
+            return "retry-isolation-fake";
+        }
+
+        private AudienceAnalysisLlmResponse response(long messageId) {
+            return new AudienceAnalysisLlmResponse("""
+                    {"topics":[{"topic":"재시도 격리 테스트","summary":"재시도 격리 테스트용 질문입니다.",
+                    "category":"QUESTION","sourceMessageIds":[%d]}]}
+                    """.formatted(messageId), modelName());
+        }
+
+        private int retriedRoomCalls() {
+            return retriedRoomCalls.get();
+        }
+
+        private int successfulRoomCalls() {
+            return successfulRoomCalls.get();
+        }
+
+        private boolean successfulRoomCompletedBeforeRetry() {
+            return successfulRoomCompletedBeforeRetry;
         }
     }
 }

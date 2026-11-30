@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -161,7 +162,8 @@ class AiAnalysisEndToEndIntegrationTest {
     private AudienceAnalysisScheduler scheduler(AudienceAnalysisService audience, LocalDateTime now) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
         return new AudienceAnalysisScheduler(targetRooms, analyses, audience, new AiAnalysisWindowCalculator(), clock,
-                new AiAnalysisSchedulerProperties(3), new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()));
+                new AiAnalysisSchedulerProperties(3), new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()),
+                new ConcurrentTaskExecutor(Runnable::run));
     }
 
     private AudienceAnalysisService audienceService(FakeAudienceAnalysisLlm fake) {
