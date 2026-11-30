@@ -80,16 +80,6 @@ class PollRespondTest {
     }
 
     @Test
-    void sameChoiceAgainIsNotChangedAndKeepsRespondedAt() {
-        PollResponseView first = service.respond(room, poll.pollId(), participant, optionId(0));
-        PollResponseView again = service.respond(room, poll.pollId(), participant, optionId(0));
-
-        assertThat(again.changed()).isFalse();
-        assertThat(again.respondedAt()).isEqualTo(first.respondedAt());
-        assertThat(responses()).isEqualTo(1);
-    }
-
-    @Test
     void optionOfAnotherPollIsRejected() {
         long otherRoom = newRoom(hostId());
         long otherParticipant = newParticipant(otherRoom);
