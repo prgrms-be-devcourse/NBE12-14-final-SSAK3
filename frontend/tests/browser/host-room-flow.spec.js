@@ -293,8 +293,9 @@ test('ended reload shows room-scoped chronological records on demand and keeps A
   await expect(page.getByLabel('참여 링크')).toHaveCount(0)
   expect(room.events).not.toContain('GET /stt/segments')
   await button(page, '저장된 발언 보기').click()
-  const rows = page.getByRole('list', { name: '저장된 발언과 누락 구간' }).getByRole('listitem')
-  await expect(rows).toHaveText([/10:03:00.*첫 발언/, /10:05:00.*10:06:00.*전사 누락/, /10:12:00.*두 번째 세션/])
+  const rows = page.getByRole('list', { name: '강연 전사 기록' }).locator(':scope > li')
+  await expect(rows).toHaveText([/03:00 · 10:03:00.*첫 발언/, /음성 인식 누락 · 05:00 ~ 06:00 · 음성 인식 중단/,
+    /12:00 · 10:12:00.*두 번째 세션/])
   await button(page, '저장된 발언 접기').click()
   await button(page, '저장된 발언 보기').click()
   expect(room.events.filter(e => e === 'GET /stt/segments')).toHaveLength(1)
