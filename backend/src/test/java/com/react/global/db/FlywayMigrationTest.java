@@ -36,7 +36,7 @@ class FlywayMigrationTest {
             "ai_analysis_finalizations", "ai_analysis_batches",
             "ai_llm_call_usages",
             "lecture_reports", "report_alert_outbox", "report_generation_attempts", "report_generation_slots",
-            "report_webhook_inbox",
+            "report_webhook_inbox", "withdrawn_report_attempts", "host_profile_photos",
             "lecture_room_start_lock");
 
     @Autowired
@@ -67,7 +67,7 @@ class FlywayMigrationTest {
     }
 
     @Test
-    void Flyway_V1부터_V18까지의_현재_테이블이_모두_생성된다() {
+    void 전체_마이그레이션을_적용하면_현재_테이블이_모두_생성된다() {
         List<String> tables = jdbc.queryForList(
                 "SELECT table_name FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() AND table_name <> 'flyway_schema_history'",

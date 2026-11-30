@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
+import { ProfileAvatar } from '../profile/ProfileAvatar.jsx'
 import './host-layout.css'
 
 function HostMenu({ mobile = false, section, canInvite, inviteOpen, navigationDisabled, choose }) {
@@ -55,8 +56,12 @@ export function RoomShell({ user, logout, logoutDisabled, onNavigate, section, c
       </button>
       <span className="host-context">강연자 워크스페이스</span>
       {user && <div className="host-account">
-        <span className="host-avatar" aria-hidden="true">{user.name?.trim().slice(0, 1)}</span>
-        <span className="host-account-name">{user.name}</span>
+        <button type="button" className="host-profile-link" aria-label={`내 프로필 · ${user.name}`}
+          aria-current={section === 'profile' ? 'page' : undefined} disabled={navigationDisabled}
+          onClick={() => choose('profile')}>
+          <ProfileAvatar user={user} className="host-avatar" />
+          <span className="host-account-name">{user.name}</span>
+        </button>
         <button className="host-logout" type="button" disabled={logoutDisabled} onClick={logout}><Icon name="log-out" size={15} />로그아웃</button>
       </div>}
     </header>

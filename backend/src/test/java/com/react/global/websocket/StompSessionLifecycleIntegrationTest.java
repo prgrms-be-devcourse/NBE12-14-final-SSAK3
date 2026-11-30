@@ -33,6 +33,48 @@ class StompSessionLifecycleIntegrationTest
         extends StompIntegrationTestSupport {
 
     @Test
+    void 탈퇴하면_다른_기기와_방의_청중_연결이_끊기고_재가입해도_이전_세션은_접근할_수_없다() throws Exception {
+        String email = "withdraw-" + UUID.randomUUID() + "@example.com";
+        var owner = newHost(email);
+        var room = newRoom(owner, "준비 중 강연");
+        var joined = participants.join(room.getJoinCode(), "대기자", UUID.randomUUID().toString(), Map.of());
+        String first = loginCookies(email);
+        String second = loginCookies(email);
+        StompSession host = client.connect(StompTestClient.ALLOWED_ORIGIN, second);
+        String cookie = "PARTICIPANT_SESSION_" + room.getId() + "=" + joined.rawToken();
+        StompSession audience = client.connect(StompTestClient.ALLOWED_ORIGIN, cookie);
+        try {
+            String topic = "/topic/rooms/" + room.getId() + "/status";
+            var received = client.subscribe(audience, topic);
+            assertThat(StompTestClient.awaitBroadcast(received,
+                    () -> broker.convertAndSend(topic, Map.of("type", "TEST_SUBSCRIBED")))).isNotNull();
+            String path = "/api/v1/auth/me/withdrawal";
+            String confirmation = json.readTree(getWithCookie(first, path).body()).path("data").path("confirmationToken").asText();
+            String request = json.writeValueAsString(Map.of("password", PASSWORD, "confirmationToken", confirmation));
+            assertThat(postWithCsrf(first, path, request).statusCode()).isEqualTo(202);
+            assertThat(StompTestClient.awaitClosed(host)).isTrue();
+            assertThat(StompTestClient.awaitClosed(audience)).isTrue();
+
+            var replacement = newHost(email);
+            assertThat(replacement.getId()).isNotEqualTo(owner.getId());
+            assertThat(getWithCookie(first, "/api/v1/auth/me").statusCode()).isEqualTo(401);
+            assertThat(getWithCookie(second, "/api/v1/auth/me").statusCode()).isEqualTo(401);
+            var me = getWithCookie(loginCookies(email), "/api/v1/auth/me");
+            assertThat(me.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(me.body()).path("data").path("userId").asLong()).isEqualTo(replacement.getId());
+        } finally {
+            if (host.isConnected()) host.disconnect();
+            if (audience.isConnected()) audience.disconnect();
+        }
+    }
+
+    private HttpResponse<String> getWithCookie(String cookies, String path) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header(HttpHeaders.COOKIE, cookies).GET().build();
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     void HOST가_로그아웃하면_기존_WebSocket이_종료된다()
             throws Exception {
 

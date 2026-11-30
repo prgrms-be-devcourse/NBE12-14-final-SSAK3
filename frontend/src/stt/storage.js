@@ -1,18 +1,31 @@
+function openRecordings(indexedDB) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('react-stt', 1)
+    request.onupgradeneeded = () => request.result.createObjectStore('recordings')
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+    request.onblocked = () => reject(new Error('STORAGE_BLOCKED'))
+  })
+}
+
+export async function clearAccountRecordings(userId, indexedDB = globalThis.indexedDB) {
+  const database = await openRecordings(indexedDB)
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = database.transaction('recordings', 'readwrite')
+      const prefix = `${userId}:`
+      tx.objectStore('recordings').delete(IDBKeyRange.bound(prefix, prefix + '\uffff'))
+      tx.oncomplete = resolve
+      tx.onabort = tx.onerror = () => reject(tx.error || new Error('STORAGE_ABORTED'))
+    })
+  } finally { database.close() }
+}
+
 // One atomic snapshot per account and room; credentials are never persisted.
 export function createStore(key, indexedDB = globalThis.indexedDB) {
-  let database
-  async function db() {
-    if (!database) database = new Promise((resolve, reject) => {
-      const request = indexedDB.open('react-stt', 1)
-      request.onupgradeneeded = () => request.result.createObjectStore('recordings')
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => reject(request.error)
-      request.onblocked = () => reject(new Error('STORAGE_BLOCKED'))
-    })
-    return database
-  }
+  let connection
   async function transaction(mode, run) {
-    const database = await db()
+    const database = await (connection ||= openRecordings(indexedDB))
     return new Promise((resolve, reject) => {
       const tx = database.transaction('recordings', mode)
       const request = run(tx.objectStore('recordings'))

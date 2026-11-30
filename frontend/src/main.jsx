@@ -19,6 +19,7 @@ createRoot(document.getElementById('root')).render(
       <Route path="/login" element={<AuthPage />} />
       <Route path="/signup" element={<AuthPage />} />
       <Route path="/join" element={<JoinCodePage />} />
+      <Route path="/host/profile" element={<RoomApp key="profile" profilePage />} />
       <Route path="/host/rooms/history" element={<RoomApp historyPage />} />
       <Route path="/host/rooms/:roomId" element={<RoomApp />} />
       <Route path="/host/rooms/:roomId/report" element={<HostReportPage />} />

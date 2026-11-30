@@ -42,6 +42,12 @@
   font-weight: 700;
 }
 .host-account-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host-shell .host-profile-link {
+  display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 42px;
+  padding: 4px 7px; color: var(--host-ink); background: transparent;
+}
+.host-shell .host-profile-link:hover, .host-shell .host-profile-link[aria-current] { background: #eef3e9; }
+.host-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .host-shell .host-logout, .host-shell .host-room-jump {
   display: inline-flex;
   align-items: center;

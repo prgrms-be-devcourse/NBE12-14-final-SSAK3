@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 
-export async function createRoom(host, title) {
-  const password = randomUUID()
+export async function createRoom(host, title, { email = `room-${randomUUID()}@example.test`, password = randomUUID() } = {}) {
   await host.goto('/signup')
   await host.getByLabel('이름', { exact: true }).fill('테스트 강연자')
-  await host.getByLabel('이메일').fill(`room-${randomUUID()}@example.test`)
+  await host.getByLabel('이메일').fill(email)
   await host.getByLabel('비밀번호', { exact: true }).fill(password)
   await host.getByLabel('비밀번호 확인').fill(password)
   await host.getByRole('button', { name: '회원가입', exact: true }).click()

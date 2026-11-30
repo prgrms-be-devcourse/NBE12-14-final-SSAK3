@@ -50,7 +50,8 @@ export async function request(path, { method = 'GET', body, headers: extraHeader
   }
 
   const headers = { ...extraHeaders }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const file = body instanceof Blob
+  if (body !== undefined) headers['Content-Type'] = file ? body.type : 'application/json'
 
   if (needsCsrf) {
     const { headerName, token } = await getCsrfToken(timeout)
@@ -61,7 +62,7 @@ export async function request(path, { method = 'GET', body, headers: extraHeader
     method: normalizedMethod,
     credentials: 'same-origin',
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined || file ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   })
 

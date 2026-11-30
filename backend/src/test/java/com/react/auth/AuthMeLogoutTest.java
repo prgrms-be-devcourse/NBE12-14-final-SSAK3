@@ -19,12 +19,19 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import javax.sql.DataSource;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -58,6 +65,30 @@ class AuthMeLogoutTest {
 
     private String email;
     private Long userId;
+
+    @Test
+    void 다른_탭에_표시된_계정이_다르면_사진_이름_탈퇴_요청을_거절한다() throws Exception {
+        var session = login();
+        String stale = Long.toString(userId + 1);
+        mvc.perform(get(ME_URL + "/avatar").session(session).param("expectedUserId", stale))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_ACCOUNT_CHANGED"));
+        mvc.perform(patch(ME_URL).session(session).with(csrf()).header("X-Expected-User-Id", stale)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"잘못된 계정\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete(ME_URL + "/avatar").session(session).with(csrf()).header("X-Expected-User-Id", stale))
+                .andExpect(status().isConflict());
+        mvc.perform(get(ME_URL + "/withdrawal").session(session).header("X-Expected-User-Id", stale))
+                .andExpect(status().isConflict());
+        String preview = mvc.perform(get(ME_URL + "/withdrawal").session(session).header("X-Expected-User-Id", userId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String token = objectMapper.readTree(preview).path("data").path("confirmationToken").asText();
+        mvc.perform(post(ME_URL + "/withdrawal").session(session).with(csrf()).header("X-Expected-User-Id", stale)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("password", PASSWORD, "confirmationToken", token))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PROFILE_ACCOUNT_CHANGED"));
+        mvc.perform(get(ME_URL).session(session).header("X-Expected-User-Id", userId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("김강연"));
+    }
 
     @BeforeEach
     void setUp() {
@@ -97,8 +128,50 @@ class AuthMeLogoutTest {
                 .andExpect(jsonPath("$.data.userId").value(userId))
                 .andExpect(jsonPath("$.data.email").value(email))
                 .andExpect(jsonPath("$.data.name").value("김강연"))
+                .andExpect(jsonPath("$.data.hasAvatar").value(false))
                 .andExpect(jsonPath("$.data.password").doesNotExist())
                 .andExpect(jsonPath("$.data.passwordHash").doesNotExist());
+    }
+
+    @Test
+    void 이름은_본인에게_저장되고_잘못된_값은_기존_이름을_유지한다() throws Exception {
+        var session = login();
+        mvc.perform(patch(ME_URL).with(csrf()).session(session).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("name", " 이강연 "))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("이강연"))
+                .andExpect(jsonPath("$.data.userId").value(userId));
+        for (String invalid : new String[]{"   ", "김".repeat(101)}) {
+            mvc.perform(patch(ME_URL).with(csrf()).session(session).contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("name", invalid))))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(get(ME_URL).session(session)).andExpect(jsonPath("$.data.name").value("이강연"));
+    }
+
+    @Test
+    void 사진은_개인_축소본으로_저장되며_교체실패_후에도_남고_직접_제거할_수_있다() throws Exception {
+        var session = login();
+        String avatar = ME_URL + "/avatar";
+        var png = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(320, 256, BufferedImage.TYPE_INT_ARGB), "png", png);
+        mvc.perform(put(avatar).with(csrf()).session(session).contentType(MediaType.IMAGE_PNG)
+                        .content(png.toByteArray())).andExpect(status().isNoContent());
+        mvc.perform(get(ME_URL).session(session)).andExpect(jsonPath("$.data.hasAvatar").value(true));
+        mvc.perform(put(avatar).with(csrf()).session(session).contentType(MediaType.IMAGE_JPEG)
+                        .content(png.toByteArray())).andExpect(status().isBadRequest());
+        mvc.perform(put(avatar).session(session).contentType(MediaType.IMAGE_PNG)
+                        .content(png.toByteArray())).andExpect(status().isForbidden());
+        mvc.perform(get(avatar)).andExpect(status().isUnauthorized());
+        byte[] jpeg = mvc.perform(get(avatar).session(session)).andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_JPEG))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, org.hamcrest.Matchers.containsString("no-store")))
+                .andReturn().getResponse().getContentAsByteArray();
+        var stored = ImageIO.read(new ByteArrayInputStream(jpeg));
+        assertThat(stored.getWidth()).isEqualTo(256);
+        assertThat(stored.getHeight()).isEqualTo(256);
+        mvc.perform(delete(avatar).with(csrf()).session(session)).andExpect(status().isNoContent());
+        mvc.perform(get(avatar).session(session)).andExpect(status().isNotFound());
+        mvc.perform(get(ME_URL).session(session)).andExpect(jsonPath("$.data.hasAvatar").value(false));
     }
 
     @Test

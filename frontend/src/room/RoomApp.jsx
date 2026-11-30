@@ -8,6 +8,7 @@ import { HomeRoomLists } from './HomeRoomLists.jsx'
 import { RoomShell } from './RoomShell.jsx'
 import { RoomInvitation } from './RoomInvitation.jsx'
 import { LeaveRoomDialog } from './LeaveRoomDialog.jsx'
+import { HostProfile } from '../profile/HostProfile.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { request } from '../stt/api.js'
 import { draftKey, emptyDraft, readDraft, writeDraft, clearDraft, loginFor, terminal, errorText } from './state.js'
@@ -19,7 +20,7 @@ import './room.css'
 const statusNames = { READY: '준비 중', LIVE: '진행 중', ENDED: '종료' }
 const time = value => value ? new Date(value).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) : ''
 
-export function RoomApp({ historyPage = false }) {
+export function RoomApp({ historyPage = false, profilePage = false }) {
   const [user, setUser] = useState(null)
   const [error, setError] = useState(null)
   const [revision, setRevision] = useState(0)
@@ -32,7 +33,9 @@ export function RoomApp({ historyPage = false }) {
   const route = useLocation()
   const home = id === 'new'
   function goToSection(section) {
-    if (section === 'history') navigate('/host/rooms/history', { replace: historyPage })
+    if (section === 'profile') {
+      if (!profilePage) navigate('/host/profile', { state: { fromWorkspace: true } })
+    } else if (section === 'history') navigate('/host/rooms/history', { replace: historyPage })
     else navigate('/host/rooms/new', { replace: home, state: { section } })
   }
   useEffect(() => {
@@ -60,16 +63,18 @@ export function RoomApp({ historyPage = false }) {
     }
   }
   const shell = { user, logout, logoutDisabled: loggingOut || creating,
-    section: historyPage ? 'history' : home ? route.state?.section || 'home' : null,
+    section: profilePage ? 'profile' : historyPage ? 'history' : home ? route.state?.section || 'home' : null,
     onNavigate: goToSection, navigationDisabled: !user || creating || loggingOut }
   const logoutNotice = logoutError && <p className="room-warning" role="alert">{logoutError}</p>
-  if (user && !error && !loggingOut && !home && !historyPage) {
+  if (user && !error && !loggingOut && !home && !historyPage && !profilePage) {
     return <RoomDetail key={`${user.userId}:${id}`} id={id} userId={user.userId} shell={shell} logoutNotice={logoutNotice} />
   }
   return <RoomShell {...shell}>
     {logoutNotice}
-    {loggingOut ? <p role="status">로그아웃하고 있습니다.</p> : error ? <section className="room-card"><p role="alert">{errorText(error)}</p><button onClick={() => { setError(null); setRevision(v => v + 1) }}>다시 확인</button></section>
+    {loggingOut ? <p role="status">로그아웃하고 있습니다.</p> : error ? <section className="room-card"><p role="alert">{profilePage ? '내 프로필을 불러오지 못했습니다.' : errorText(error)}</p><button onClick={() => { setError(null); setRevision(v => v + 1) }}>{profilePage ? '다시 불러오기' : '다시 확인'}</button></section>
       : !user ? <p role="status">로그인 정보를 확인하고 있습니다.</p>
+        : profilePage ? <HostProfile user={user} setUser={setUser}
+            onBack={() => route.state?.fromWorkspace ? navigate(-1) : navigate('/host/rooms/new', { replace: true })} />
         : historyPage ? <RoomHistory key={`${user.userId}:${route.key}`} userId={user.userId} />
         : <CreateRoom key={user.userId} user={user} onBusy={setCreating} onNew={() => goToSection('new')} />}
   </RoomShell>

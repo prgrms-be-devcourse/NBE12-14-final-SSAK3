@@ -1,6 +1,7 @@
 package com.react.global.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.react.auth.security.HostSessionFilter;
 import com.react.global.exception.ErrorCode;
 import com.react.global.response.ErrorResponse;
 import com.react.global.websocket.StompActorResolver;
@@ -17,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
@@ -41,6 +43,7 @@ public class SecurityConfig {
 
         var openAiWebhook = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/webhooks/openai");
         return http
+                .addFilterAfter(new HostSessionFilter(), SecurityContextHolderFilter.class)
                 .csrf(csrf -> csrf
                         .ignoringRequestMatchers(openAiWebhook)
                         .csrfTokenRepository(
@@ -141,6 +144,7 @@ public class SecurityConfig {
                         // 강연자 인증 API
                         .requestMatchers(
                                 "/api/v1/auth/me",
+                                "/api/v1/auth/me/**",
                                 "/api/v1/auth/logout"
                         ).hasRole("HOST")
 
@@ -231,6 +235,7 @@ public class SecurityConfig {
                         "X-CSRF-TOKEN",
                         StompActorResolver.CHAT_ROLE_HEADER,
                         "Idempotency-Key",
+                        "X-Expected-User-Id",
                         "Accept",
                         "X-Requested-With"
                 )

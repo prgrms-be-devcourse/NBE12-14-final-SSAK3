@@ -1,6 +1,6 @@
 # RE:ACT — MVP API 명세서 v1.1
 
-기준 문서는 `docs/feature-spec.md`(기능 정의서, P0), DB 기준은 `docs/db/erd.dbml`(V18 기준 22개 테이블)과 Flyway 마이그레이션이다.
+기준 문서는 `docs/feature-spec.md`(기능 정의서, P0), DB 기준은 `docs/db/erd.dbml`과 Flyway 마이그레이션이다.
 문서끼리 어긋나면 DB 는 Flyway 마이그레이션을, 이 명세의 REST·WebSocket 형식을 우선하고, 실제 충돌은 PR 에서 팀원과 조율한다.
 
 상태: 초기 개발 명세를 기준으로 구현 반영 중. 세션 쿠키·STOMP 인증 및 강연방별 권한 검증은 구현되었으며, 세부 연결 정책은 [공통 규약](api/common.md#1-5-stomp-인증인가-및-연결-수명)을 따른다. 강연방 운영 제한과 자동 종료 정책은 [강연방 API](api/room.md)를 따른다. 확정 정책과 후속 합의 사항은 §14를 참고한다.
@@ -10,7 +10,7 @@
 | 문서 | 내용 | 담당 |
 | --- | --- | --- |
 | [common](api/common.md) | 개요, 공통 규약(기본 정보, 오류 응답, 인증·권한) | 전원 |
-| [auth](api/auth.md) | AUTH-01~04 강연자 인증 | A |
+| [auth](api/auth.md) | AUTH-01~07 강연자 인증·내 프로필·회원 탈퇴 | A |
 | [room](api/room.md) | ROOM-01~08, ROOM-10 강연방·청중 입장·운영 제한·권한·강연자 홈 및 내 강연 기록 조회 | A |
 | [chat](api/chat.md) | CHAT-01~05 실시간 채팅 | B |
 | [poll](api/poll.md) | POLL-01~03, 05~07 실시간 투표·이해도 체크 | A·B |
@@ -26,6 +26,7 @@
 | 기능 ID | API 또는 구현 방식 |
 | --- | --- |
 | AUTH-01~04 | POST `/auth/signup`, POST `/auth/login`, GET `/auth/me`, POST `/auth/logout` |
+| AUTH-05~07 | PATCH `/auth/me`, GET·PUT·DELETE `/auth/me/avatar`, GET·POST `/auth/me/withdrawal` |
 | 공통 인증 보안 | GET `/auth/csrf`, 세션 쿠키 및 REST·STOMP CSRF 검증 |
 | ROOM-01 | POST `/rooms` |
 | ROOM-02 | GET `/rooms/{roomId}/invitation` |
