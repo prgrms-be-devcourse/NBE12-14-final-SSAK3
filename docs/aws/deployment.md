@@ -197,6 +197,17 @@ Backend의 `application.yml`에는 다음 서비스 운영 제한을 설정한�
 | `MAX_LECTURE_DURATION` | `app.limits.max-lecture-duration` | `180m` |
 | `ROOM_EXPIRY_CHECK_INTERVAL_MS` | `app.limits.expiry-check-interval-ms` | `1000` |
 
+### 실시간 처리 용량
+
+채팅처럼 DB 응답을 기다리는 STOMP 수신 처리의 스레드 수와 DB 커넥션 풀 크기를 설정한다.
+
+| 환경변수 | Spring 설정 | 기본값 |
+|---|---|---|
+| `WS_INBOUND_THREADS` | `app.websocket.inbound-threads` | `16` |
+| `DB_POOL_SIZE` | `spring.datasource.hikari.maximum-pool-size` | `30` |
+
+수신 스레드는 커넥션 풀보다 크게 두지 않는다. 스레드만 늘리면 병목이 커넥션 대기로 옮겨 간다. 풀을 키우면 MySQL `max_connections`(기본 151)와 단일 EC2의 메모리 여유를 함께 확인한다. 로컬 측정에서 방 6개 × 청중 50명이 초당 1건씩 채팅할 때, 기본 스레드 수(2 vCPU 기준 4개)와 풀 10에서는 전달 p95가 10~16초였고 스레드 16개·풀 30에서는 0.14초였다.
+
 전체 LIVE 강연방의 최대 등록 청중 수는 최대 LIVE 강연방 수와 강연방별 등록 청중 수의 곱으로 결정한다. 기본 설정에서는 300명(6개 × 50명)이다.
 
 청중 정원은 현재 접속 인원이 아닌 등록 참여자 수를 기준으로 한다. READY 상태의 청중도 해당 강연방의 정원에 포함한다.
