@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.core.task.TaskRejectedException;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Clock;
@@ -63,9 +64,9 @@ class AudienceAnalysisSchedulerTest {
         scheduler.processCompletedRegularWindows();
 
         InOrder order = inOrder(service);
-        order.verify(service).process(10L, startedAt.plusSeconds(30), startedAt.plusSeconds(60));
-        order.verify(service).process(10L, startedAt.plusSeconds(60), startedAt.plusSeconds(90));
-        order.verify(service).process(10L, startedAt.plusSeconds(90), startedAt.plusSeconds(120));
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(90)), eq(startedAt.plusSeconds(120)), any());
         verifyNoMoreInteractions(service);
     }
 
@@ -76,6 +77,17 @@ class AudienceAnalysisSchedulerTest {
         scheduler.processCompletedRegularWindows();
 
         verify(analyses, never()).abortStaleInFlight(any());
+    }
+
+    @Test
+    void 종료_gate가_활성화되면_LIVE_강연방을_조회하거나_submit하지_않는다() {
+        AiAnalysisShutdownGate gate = stoppedGate();
+        scheduler = scheduler(gate, liveRoomExecutor);
+
+        scheduler.processCompletedRegularWindows();
+
+        verifyNoInteractions(rooms, service);
+        assertThat(meterRegistry.get("react.ai.scheduler.live.executions").counter().count()).isEqualTo(1);
     }
 
     @Test
@@ -97,12 +109,13 @@ class AudienceAnalysisSchedulerTest {
                 new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
         when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt), room(20L, startedAt)));
         when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
-        doThrow(new IllegalStateException("failure")).when(service).process(10L, startedAt, oneWindowNow);
+        doThrow(new IllegalStateException("failure")).when(service)
+                .process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(10L, startedAt, oneWindowNow);
-        verify(service).process(20L, startedAt, oneWindowNow);
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
     }
 
     @Test
@@ -110,13 +123,13 @@ class AudienceAnalysisSchedulerTest {
         when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
         when(analyses.findRecordedWindowStarts(10L, startedAt, now)).thenReturn(Set.of());
         doThrow(new IllegalStateException("failure")).when(service)
-                .process(10L, startedAt, startedAt.plusSeconds(30));
+                .process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(10L, startedAt, startedAt.plusSeconds(30));
-        verify(service).process(10L, startedAt.plusSeconds(30), startedAt.plusSeconds(60));
-        verify(service).process(10L, startedAt.plusSeconds(60), startedAt.plusSeconds(90));
+        verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        verify(service).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
+        verify(service).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
     }
 
     @Test
@@ -133,10 +146,10 @@ class AudienceAnalysisSchedulerTest {
         scheduler.processCompletedRegularWindows();
 
         InOrder order = inOrder(service);
-        order.verify(service).process(10L, startedAt, startedAt.plusSeconds(30));
-        order.verify(service).process(10L, startedAt.plusSeconds(30), startedAt.plusSeconds(60));
-        order.verify(service).process(10L, startedAt.plusSeconds(60), startedAt.plusSeconds(90));
-        order.verify(service).process(10L, startedAt.plusSeconds(90), startedAt.plusSeconds(120));
+        order.verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
+        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(90)), eq(startedAt.plusSeconds(120)), any());
         verifyNoMoreInteractions(service);
     }
 
@@ -147,8 +160,8 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service, times(3)).process(eq(10L), any(), any());
-        verify(service, times(3)).process(eq(20L), any(), any());
+        verify(service, times(3)).process(eq(10L), any(), any(), any());
+        verify(service, times(3)).process(eq(20L), any(), any(), any());
     }
 
     @Test
@@ -162,9 +175,9 @@ class AudienceAnalysisSchedulerTest {
                 .thenReturn(Set.of(), Set.of(startedAt));
         when(analyses.findRecordedWindowStarts(20L, startedAt, oneWindowNow))
                 .thenReturn(Set.of(), Set.of(startedAt));
-        when(service.process(10L, startedAt, oneWindowNow))
+        when(service.process(eq(10L), eq(startedAt), eq(oneWindowNow), any()))
                 .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 0));
-        when(service.process(20L, startedAt, oneWindowNow))
+        when(service.process(eq(20L), eq(startedAt), eq(oneWindowNow), any()))
                 .thenReturn(new AiAnalysisProcessResult(201L, AiAnalysisStatus.FAILED, true, 0));
         when(analyses.isCompletedEmpty(101L)).thenReturn(true);
 
@@ -195,7 +208,7 @@ class AudienceAnalysisSchedulerTest {
             bothRoomsStarted.countDown();
             assertThat(release.await(1, TimeUnit.SECONDS)).isTrue();
             return new AiAnalysisProcessResult(invocation.getArgument(0), AiAnalysisStatus.COMPLETED, true, 0);
-        }).when(service).process(anyLong(), eq(startedAt), eq(oneWindowNow));
+        }).when(service).process(anyLong(), eq(startedAt), eq(oneWindowNow), any());
 
         Thread schedulerThread = new Thread(scheduler::processCompletedRegularWindows);
         schedulerThread.start();
@@ -207,8 +220,63 @@ class AudienceAnalysisSchedulerTest {
         schedulerThread.join(1_000);
 
         assertThat(schedulerThread.isAlive()).isFalse();
-        verify(service).process(10L, startedAt, oneWindowNow);
-        verify(service).process(20L, startedAt, oneWindowNow);
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
+    }
+
+    @Test
+    void 종료_gate가_활성화되면_큐에서_대기하던_강연방은_분석을_시작하지_않는다() throws Exception {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        ThreadPoolTaskExecutor oneWorker = liveRoomExecutor(1);
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), oneWorker, gate);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt), room(20L, startedAt)));
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
+
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            firstStarted.countDown();
+            assertThat(releaseFirst.await(1, TimeUnit.SECONDS)).isTrue();
+            return new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 0);
+        }).when(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+
+        Thread schedulerThread = new Thread(scheduler::processCompletedRegularWindows);
+        schedulerThread.start();
+        try {
+            assertThat(firstStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            gate.onContextClosed(new ContextClosedEvent(new org.springframework.context.support.StaticApplicationContext()));
+        } finally {
+            releaseFirst.countDown();
+        }
+        schedulerThread.join(1_000);
+        oneWorker.shutdown();
+
+        assertThat(schedulerThread.isAlive()).isFalse();
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service, never()).process(eq(20L), any(), any(), any());
+    }
+
+    @Test
+    void 종료_gate가_첫_구간_완료_후_활성화되면_다음_구간을_시작하지_않는다() {
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        scheduler = scheduler(gate, liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+        when(analyses.findRecordedWindowStarts(10L, startedAt, now)).thenReturn(Set.of());
+        when(service.process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any()))
+                .thenAnswer(invocation -> {
+                    gate.onContextClosed(new ContextClosedEvent(
+                            new org.springframework.context.support.StaticApplicationContext()));
+                    return new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 0);
+                });
+
+        scheduler.processCompletedRegularWindows();
+
+        verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        verify(service, never()).process(eq(10L), eq(startedAt.plusSeconds(30)), any(), any());
+        verify(service, never()).process(eq(10L), eq(startedAt.plusSeconds(60)), any(), any());
     }
 
     @Test
@@ -230,21 +298,21 @@ class AudienceAnalysisSchedulerTest {
                 new AiAnalysisSchedulerMetrics(meterRegistry), executor);
         when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt), room(20L, startedAt)));
         when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
-        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow)))
+        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow), any()))
                 .thenAnswer(invocation -> new AiAnalysisProcessResult(invocation.getArgument(0),
                         AiAnalysisStatus.COMPLETED, true, 0));
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(10L, startedAt, oneWindowNow);
-        verify(service, never()).process(20L, startedAt, oneWindowNow);
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service, never()).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
                 .isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.errors").counter().count()).isEqualTo(1);
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(20L, startedAt, oneWindowNow);
+        verify(service).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
                 .isEqualTo(3);
     }
@@ -267,7 +335,7 @@ class AudienceAnalysisSchedulerTest {
             roomStarted.countDown();
             assertThat(allowCompletion.await(1, TimeUnit.SECONDS)).isTrue();
             return new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 0);
-        }).when(service).process(10L, startedAt, oneWindowNow);
+        }).when(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
 
         Thread schedulerThread = new Thread(() -> {
             scheduler.processCompletedRegularWindows();
@@ -284,7 +352,7 @@ class AudienceAnalysisSchedulerTest {
         assertThat(schedulerReturned.await(1, TimeUnit.SECONDS)).isTrue();
 
         assertThat(interruptedAtReturn).isTrue();
-        verify(service).process(10L, startedAt, oneWindowNow);
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
                 .isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.errors").counter().count()).isEqualTo(1);
@@ -306,5 +374,17 @@ class AudienceAnalysisSchedulerTest {
         executor.setThreadNamePrefix("ai-live-room-test-");
         executor.initialize();
         return executor;
+    }
+
+    private AudienceAnalysisScheduler scheduler(AiAnalysisShutdownGate gate, AsyncTaskExecutor executor) {
+        Clock clock = Clock.fixed(now.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        return new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor, gate);
+    }
+
+    private AiAnalysisShutdownGate stoppedGate() {
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        gate.onContextClosed(new ContextClosedEvent(new org.springframework.context.support.StaticApplicationContext()));
+        return gate;
     }
 }

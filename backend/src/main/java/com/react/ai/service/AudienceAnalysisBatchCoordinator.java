@@ -53,23 +53,36 @@ public class AudienceAnalysisBatchCoordinator {
 
     public AiAnalysisProcessResult start(long roomId, long analysisId, PreprocessedAudienceMessages input,
                                          BooleanSupplier mayContinue) {
-        return start(roomId, analysisId, input, true, mayContinue);
+        return initializeAndResume(roomId, analysisId, input, true, false, mayContinue);
+    }
+
+    /** batch 초기화가 롤백되어 PENDING으로 남은 부모를 다시 초기화한다. */
+    public AiAnalysisProcessResult recoverPending(long roomId, long analysisId, PreprocessedAudienceMessages input,
+                                                  BooleanSupplier mayContinue) {
+        return initializeAndResume(roomId, analysisId, input, false, false, mayContinue);
     }
 
     /** manifest 없이 남은 PROCESSING 부모를 재시작 후 같은 입력 규칙으로 복구한다. */
     public AiAnalysisProcessResult recoverMissingManifest(long roomId, long analysisId,
                                                            PreprocessedAudienceMessages input,
                                                            BooleanSupplier mayContinue) {
-        return start(roomId, analysisId, input, false, mayContinue);
+        return initializeAndResume(roomId, analysisId, input, false, true, mayContinue);
     }
 
-    private AiAnalysisProcessResult start(long roomId, long analysisId, PreprocessedAudienceMessages input,
-                                          boolean created, BooleanSupplier mayContinue) {
+    private AiAnalysisProcessResult initializeAndResume(long roomId, long analysisId,
+                                                        PreprocessedAudienceMessages input,
+                                                        boolean created, boolean allowProcessingParent,
+                                                        BooleanSupplier mayContinue) {
         try {
-            var initialized = batches.initializeForProcessing(analysisId,
-                    splitter.split(input, gemini.maxMessages(), gemini.maxInputCharacters()));
+            var pendingBatches = splitter.split(input, gemini.maxMessages(), gemini.maxInputCharacters());
+            var initialized = allowProcessingParent
+                    ? batches.initializeForProcessing(analysisId, pendingBatches)
+                    : batches.initializePendingForProcessing(analysisId, pendingBatches);
             if (initialized.status() != AiAnalysisStatus.PROCESSING) {
                 return new AiAnalysisProcessResult(analysisId, initialized.status(), false, 0);
+            }
+            if (!initialized.initialized() && !batches.existsForAnalysis(analysisId)) {
+                return current(analysisId);
             }
         } catch (DuplicateKeyException ignored) {
             // 이전 배포 중 생성된 manifest와의 경쟁은 아래 resume의 claim으로 조정한다.

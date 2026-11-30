@@ -1,0 +1,48 @@
+# 실제 JVM 종료/재시작 검증 전용 설정이다. 운영 프로파일 및 기존 react_test DB를 사용하지 않는다.
+spring:
+  datasource:
+    url: ${AI_SHUTDOWN_JDBC_URL}
+    username: ${AI_SHUTDOWN_JDBC_USERNAME}
+    password: ${AI_SHUTDOWN_JDBC_PASSWORD}
+    hikari:
+      maximum-pool-size: 6
+  flyway:
+    enabled: false
+  data:
+    redis:
+      host: ${AI_SHUTDOWN_REDIS_HOST:127.0.0.1}
+      port: ${AI_SHUTDOWN_REDIS_PORT:6379}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+server:
+  address: 127.0.0.1
+  port: 0
+  servlet:
+    session:
+      cookie:
+        secure: false
+
+app:
+  ai:
+    report:
+      background-enabled: false
+    audience:
+      scheduler:
+        fixed-delay: 100ms
+        recovery-fixed-delay: 10s
+        max-windows-per-run: 1
+        max-finalization-rooms-per-run: 5
+        finalization-lease-duration: ${AI_SHUTDOWN_FINALIZATION_LEASE:2s}
+        stale-analysis-threshold: 2m
+        live-room-parallelism: 2
+      gemini:
+        api-key: shutdown-test-key
+        model: shutdown-test-model
+        base-url: ${AI_SHUTDOWN_GEMINI_BASE_URL}
+        connect-timeout: 2s
+        read-timeout: 15s
+      retry:
+        max-retries: 0
+        retry-delay: 1ms

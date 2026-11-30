@@ -36,11 +36,28 @@ public class AiAnalysisBatchRepository {
      */
     @Transactional
     public Initialization initializeForProcessing(long analysisId, List<AudienceAnalysisBatch> pendingBatches) {
+        return initialize(analysisId, pendingBatches, true);
+    }
+
+    /**
+     * 새 분석과 PENDING 복구에서만 사용한다. 이미 단일 분석 작업자가 PROCESSING으로 권한을
+     * 획득했다면 manifest를 뒤늦게 만들지 않아 단일·배치 경로가 경합하지 않게 한다.
+     */
+    @Transactional
+    public Initialization initializePendingForProcessing(long analysisId, List<AudienceAnalysisBatch> pendingBatches) {
+        return initialize(analysisId, pendingBatches, false);
+    }
+
+    private Initialization initialize(long analysisId, List<AudienceAnalysisBatch> pendingBatches,
+                                      boolean allowProcessingParent) {
         AiAnalysisStatus parentStatus = jdbc.sql("SELECT status FROM ai_analyses WHERE id = ? FOR UPDATE")
                 .param(analysisId).query(String.class).optional().map(AiAnalysisStatus::valueOf)
                 .orElseThrow(() -> new IllegalArgumentException("AI 분석을 찾을 수 없습니다."));
         if (parentStatus == AiAnalysisStatus.COMPLETED || parentStatus == AiAnalysisStatus.FAILED) {
             return new Initialization(parentStatus, false);
+        }
+        if (parentStatus == AiAnalysisStatus.PROCESSING && !allowProcessingParent) {
+            return new Initialization(AiAnalysisStatus.PROCESSING, false);
         }
         if (!existsForAnalysis(analysisId)) {
             insertPending(analysisId, pendingBatches);
@@ -48,8 +65,8 @@ public class AiAnalysisBatchRepository {
         int updated = jdbc.sql("""
                 UPDATE ai_analyses
                 SET status = 'PROCESSING', processing_started_at = CURRENT_TIMESTAMP
-                WHERE id = ? AND status IN ('PENDING', 'PROCESSING')
-                """).param(analysisId).update();
+                WHERE id = ? AND (status = 'PENDING' OR (? = TRUE AND status = 'PROCESSING'))
+                """).params(analysisId, allowProcessingParent).update();
         if (updated != 1) {
             throw new IllegalStateException("AI 배치 분석을 처리 상태로 변경할 수 없습니다.");
         }

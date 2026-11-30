@@ -2,6 +2,9 @@
 spring:
   application:
     name: re-act
+  lifecycle:
+    # HTTP graceful shutdown 단계(15초) 뒤 AI worker는 별도 executor 종료 대기에서 드레인한다.
+    timeout-per-shutdown-phase: ${SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE:15s}
   profiles:
     default: local
   datasource:
