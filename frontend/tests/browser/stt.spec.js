@@ -61,6 +61,32 @@ test('IndexedDB survives refresh and retry preserves UUID without automatically 
   expect(await page.evaluate(() => !!window.testSpeech)).toBe(false)
 })
 
+test('reconnecting from the recorder uploads seven pending finals in batches of five and two, then sends live singles', async ({ page, context }) => {
+  const state = await setup(context)
+  await connect(page)
+  await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await expect(page.locator('.stt-live')).toBeVisible()
+  state.offline = true
+  await page.evaluate(() => {
+    for (let i = 1; i <= 7; i++) window.testSpeech.emit(`복구할 발언 ${i}`)
+  })
+  await expect(page.getByRole('status')).toContainText('연결 문제')
+  state.offline = false
+  const attemptsBeforeRecovery = state.batches.length
+  await page.getByRole('button', { name: '저장 재시도', exact: true }).click()
+  await expect(page.getByText('서버 저장 완료', { exact: true })).toBeVisible()
+  const recovered = state.batches.slice(attemptsBeforeRecovery)
+  expect(recovered.map(body => body.segments.length)).toEqual([5, 2])
+  expect(recovered.every(body => body.startKey === state.sends[0].startKey)).toBe(true)
+  const items = recovered.flatMap(body => body.segments)
+  expect(items.map(item => item.transcript)).toEqual(Array.from({ length: 7 }, (_, i) => `복구할 발언 ${i + 1}`))
+  expect(items[0].segmentKey).toBe(state.sends[0].segmentKey)
+  expect(items[0].segmentStartAt).toBe(state.sends[0].segmentStartAt)
+  expect(new Set(items.map(item => item.segmentKey)).size).toBe(7)
+  await page.evaluate(() => window.testSpeech.emit('다음 발언'))
+  await expect.poll(() => state.sends.at(-1).transcript).toBe('다음 발언')
+})
+
 test('memory-only finals remain downloadable and block unload until the server acknowledges their keys', async ({ page, context }) => {
   await setup(context)
   await page.addInitScript(() => {
@@ -71,9 +97,20 @@ test('memory-only finals remain downloadable and block unload until the server a
     }
   })
   let validAck = false
+  let incompleteBatches = 0
   await page.route('**/stt/sessions/7/segments', route => {
     const { segmentKey } = route.request().postDataJSON()
     return route.fulfill({ json: { data: { sttSessionId: 7, segmentId: 8, segmentKey: validAck ? segmentKey : 'other-key' } } })
+  })
+  await page.route('**/stt/sessions/7/segments/batch', route => {
+    const segments = route.request().postDataJSON().segments.map(({ segmentKey }, i) => ({
+      sttSessionId: 7, segmentId: i + 8, segmentKey,
+    }))
+    if (!validAck) {
+      segments.pop()
+      incompleteBatches++
+    }
+    return route.fulfill({ json: { data: { segments } } })
   })
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
@@ -95,6 +132,9 @@ test('memory-only finals remain downloadable and block unload until the server a
   expect(backup.records.filter(item => item.kind === 'segment').map(item => item.body.transcript))
     .toEqual(['보관할 발언', '마지막 발언'])
   expect(await canUnload()).toBe(false)
+  await page.getByRole('button', { name: '저장 재시도', exact: true }).click()
+  await expect.poll(() => incompleteBatches).toBeGreaterThan(0)
+  await expect(page.getByText('서버와 브라우저 모두 저장이 확인되지 않은 발언 2건')).toBeVisible()
   validAck = true
   await page.getByRole('button', { name: '저장 재시도', exact: true }).click()
   await expect(page.getByRole('button', { name: '미저장 기록 다운로드' })).toHaveCount(0)

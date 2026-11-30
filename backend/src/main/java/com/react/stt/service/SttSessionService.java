@@ -5,6 +5,7 @@ import com.react.global.exception.ErrorCode;
 import com.react.stt.dto.SttSessionView;
 import com.react.stt.dto.SttGap;
 import com.react.stt.dto.SttRecordsView;
+import com.react.stt.dto.SttSegmentBatch;
 import com.react.stt.dto.SttSegmentRequest;
 import com.react.stt.dto.SttSegmentView;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.HashMap;
@@ -185,6 +187,21 @@ public class SttSessionService {
     public SegmentResult saveSegment(long roomId, long sessionId, String email, SttSegmentRequest request) {
         Room room = lockOwnedRoom(roomId, email);
         Session session = requireRecordingKey(roomId, sessionId, request.startKey());
+        return saveSegment(room, session, request);
+    }
+
+    public SttSegmentBatch.View saveSegments(long roomId, long sessionId, String email, SttSegmentBatch.Request request) {
+        Room room = lockOwnedRoom(roomId, email);
+        Session session = requireRecordingKey(roomId, sessionId, request.startKey());
+        var saved = new ArrayList<SttSegmentView>(request.segments().size());
+        for (var item : request.segments()) {
+            saved.add(saveSegment(room, session, item.withStartKey(request.startKey())).segment());
+        }
+        return new SttSegmentBatch.View(saved);
+    }
+
+    private SegmentResult saveSegment(Room room, Session session, SttSegmentRequest request) {
+        long sessionId = session.id();
         if (request.segmentStartAt().isAfter(request.segmentEndAt())
                 || request.transcript().getBytes(StandardCharsets.UTF_8).length > 65_535) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);

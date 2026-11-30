@@ -111,7 +111,7 @@ def configure_remote_write(command, k6_env, *, trend_stats="p(95),max"):
 
 @contextmanager
 def load_environment(output, run_id, *, gated_reports=False, background_reports=False, report_delay_ms=1000,
-                     backend_settings=None):
+                     backend_settings=None, mysql_options=()):
     """Yield local service ports and container names for one run; keep backend.log in output."""
     if type(report_delay_ms) is not int or report_delay_ms < 0:
         raise ValueError("Expected a non-negative report delay in milliseconds.")
@@ -138,7 +138,7 @@ def load_environment(output, run_id, *, gated_reports=False, background_reports=
         mysql_port = start_container(stack, mysql_name, 3306, "-e", "MYSQL_ROOT_PASSWORD=local-only-report",
                                      "-e", "MYSQL_DATABASE=report_load", "-e", "TZ=Asia/Seoul", "mysql:8.4",
                                      "--default-time-zone=+09:00", "--character-set-server=utf8mb4",
-                                     "--collation-server=utf8mb4_unicode_ci")
+                                     "--collation-server=utf8mb4_unicode_ci", *mysql_options)
         redis_port = start_container(stack, f"react-report-load-redis-{run_id}", 6379, "redis:7.4-alpine")
         wait_for_mysql(mysql_name)
         mock = stack.enter_context(ReportMock(0, report_delay_ms, quiet=True, gated=gated_reports,
@@ -154,6 +154,10 @@ def load_environment(output, run_id, *, gated_reports=False, background_reports=
                "REPORT_LOAD_MYSQL_CONTAINER": mysql_name, "REPORT_LOAD_MOCK_PORT": str(mock.server_port),
                "REPORT_LOAD_BACKGROUND": str(background_reports).lower(),
                "REPORT_LOAD_WEBHOOK_SECRET": mock.webhook_secret if background_reports else ""}
+        # A None override lets a test use the application's default instead of an inherited setting.
+        for key, value in (backend_settings or {}).items():
+            if value is None:
+                env.pop(key, None)
         env.pop("REPORT_LOAD_MONITOR_PORT", None)
         env.update(start_backend(stack, env, runtime, log_path))
         mock.backend_port = int(env["REPORT_LOAD_BACKEND_PORT"])

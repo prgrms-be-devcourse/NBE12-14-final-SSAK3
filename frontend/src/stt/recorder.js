@@ -1,10 +1,35 @@
 import { ApiError, isTemporary } from './api.js'
 
 const RETRIES = [1000, 2000, 4000, 8000, 16000]
+const MAX_RECOVERY_BATCH = 5
 const clockUnavailable = '서버 시각을 확인하지 못했습니다. 녹음을 다시 시작해 주세요.'
 const storageUnavailable = '브라우저에 기록을 보관할 수 없어 녹음을 중단했습니다. 저장 공간을 확인한 뒤 저장 재시도를 눌러 주세요.'
 const fresh = () => ({ version: 1, startKey: null, session: null, ownsSession: false, queue: [], archived: [],
   gap: null, stopReason: null, retryPaused: false, retryCount: 0, wasListening: false })
+
+// Each size is a contiguous upload at the head of this recording's queue (including single gap events).
+// Keep the previous groups intact when another network failure leaves more finals waiting behind them.
+function planRecoveryUploads({ queue, startKey, recoveryPlan }) {
+  const sizes = []
+  let offset = 0
+  while (offset < queue.length) {
+    const first = queue[offset]
+    const previous = recoveryPlan?.[sizes.length]
+    const limit = Number.isInteger(previous) && previous > 0
+      ? Math.min(previous, MAX_RECOVERY_BATCH) : MAX_RECOVERY_BATCH
+    let size = 1
+    if (first.kind === 'segment' && first.body.startKey === startKey) {
+      while (size < limit && offset + size < queue.length) {
+        const next = queue[offset + size]
+        if (next.kind !== 'segment' || next.body.startKey !== startKey) break
+        size++
+      }
+    }
+    sizes.push(size)
+    offset += size
+  }
+  return sizes
+}
 
 export class Recorder {
   constructor({ userId, roomId, api, store, acquire, speechFactory,
@@ -101,6 +126,7 @@ export class Recorder {
     this.data.retryPaused = false
     this.cancel(this.retryTimer)
     this.retryTimer = null
+    if (!this.draining) this.captureRecoveryPlan()
     // Either destination is sufficient. An unavailable server must not delay the disk write.
     void this.persist()
     if (this.authOk) this.drain()
@@ -192,6 +218,7 @@ export class Recorder {
         throw new Error('INVALID_LOCAL_RECORD')
       }
       this.data = saved || fresh()
+      this.recoverOnNextFlush = this.data.queue.length > 0
       this.loaded = true
       if (this.disposed) return
       this.phase = 'idle'
@@ -430,6 +457,8 @@ export class Recorder {
     this.data.archived.push(...this.data.queue.map(item => ({ ...item,
       sessionId: this.data.session?.sttSessionId, reason })))
     this.data.queue = []
+    delete this.data.recoveryPlan
+    this.recoverOnNextFlush = false
   }
 
   async retry() {
@@ -438,6 +467,7 @@ export class Recorder {
     this.data.retryPaused = false
     this.cancel(this.retryTimer)
     this.retryTimer = null
+    if (!this.draining) this.captureRecoveryPlan()
     // Local recovery uses the existing account/room key even while the network is unavailable.
     const saved = this.persist()
     try {
@@ -463,29 +493,54 @@ export class Recorder {
     return this.draining
   }
 
+  captureRecoveryPlan() {
+    const recovering = this.recoverOnNextFlush
+    this.recoverOnNextFlush = false
+    if (!recovering || !this.data.queue.length) return false
+    // Freeze all group boundaries before verifying the user. Any snapshot that includes later
+    // finals also includes this plan, even if the page dies before the first acknowledgement.
+    this.data.recoveryPlan = planRecoveryUploads(this.data)
+    return true
+  }
+
   async flush() {
+    if (this.captureRecoveryPlan()) void this.persist()
     if (!this.data.session || (!this.data.queue.length && !this.data.stopReason)) return
     try {
       await this.verifyUser()
-      while (this.data.queue.length && !this.disposed) {
-        const item = this.data.queue[0]
+      while (this.data.queue.length && !this.disposed && this.authOk) {
+        const count = this.data.recoveryPlan?.[0] ?? 1
+        const items = this.data.queue.slice(0, count)
+        const [item] = items
         if (item.kind === 'gapClose' && !item.gapId) throw new ApiError(409, 'GAP_DEPENDENCY')
         try {
-          const response = await this.api.send(this.data.session.sttSessionId, item)
-          if (item.kind === 'segment') this.unsecuredSegments.delete(item.body.segmentKey)
-          if (item.kind === 'gapOpen') {
-            if (this.data.gap?.key === item.gapKey) this.data.gap.gapId = response.gapId
-            for (const pending of this.data.queue) {
-              if (pending.gapKey === item.gapKey && pending.kind === 'gapClose') pending.gapId = response.gapId
+          if (items.length > 1) {
+            await this.api.sendBatch(this.data.session.sttSessionId, items)
+          } else {
+            const response = await this.api.send(this.data.session.sttSessionId, item)
+            if (item.kind === 'gapOpen') {
+              if (this.data.gap?.key === item.gapKey) this.data.gap.gapId = response.gapId
+              for (const pending of this.data.queue) {
+                if (pending.gapKey === item.gapKey && pending.kind === 'gapClose') pending.gapId = response.gapId
+              }
             }
           }
-          this.data.queue = this.data.queue.filter(x => x.id !== item.id)
+          this.data.queue.splice(0, items.length)
+          this.data.recoveryPlan?.shift()
+          for (const entry of items) {
+            if (entry.kind === 'segment') this.unsecuredSegments.delete(entry.body.segmentKey)
+          }
           this.data.retryCount = 0
           // Writes are serialized by persist(). A slow disk must not stall the upload queue.
           void this.persist()
           this.publish()
         } catch (error) {
           if (isTemporary(error) || error.status === 401) throw error
+          if (items.length > 1 && error.status !== 403) {
+            // A rejected group (or a server with only the single route) can still have a valid prefix.
+            delete this.data.recoveryPlan
+            continue
+          }
           await this.pause()
           this.archiveQueue('서버가 저장을 거절했습니다. 강연 종료·권한·요청 충돌을 확인해 주세요.')
           this.data.stopReason ||= this.data.session.status === 'RECORDING' ? 'ERROR' : null
@@ -494,7 +549,7 @@ export class Recorder {
           break
         }
       }
-      if (this.data.stopReason && !this.disposed) {
+      if (this.data.stopReason && !this.disposed && this.authOk) {
         const reason = this.data.stopReason
         const session = await this.api.stop(this.data.session.sttSessionId, this.data.stopReason)
         this.data.session = session
@@ -513,6 +568,7 @@ export class Recorder {
 
   async fail(error) {
     if (this.disposed) return
+    this.recoverOnNextFlush = true
     if (error.status === 401) {
       this.authOk = false
       this.pause()

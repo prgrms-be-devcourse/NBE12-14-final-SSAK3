@@ -4,6 +4,7 @@ import com.react.stt.service.SttSessionService;
 import com.react.stt.service.SttSessionService.StartResult;
 import com.react.stt.service.SttSessionService.StopReason;
 import com.react.stt.dto.SttSegmentRequest;
+import com.react.stt.dto.SttSegmentBatch;
 import com.react.stt.dto.SttGap;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.flywaydb.core.Flyway;
@@ -23,6 +24,8 @@ import javax.sql.DataSource;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -161,6 +164,70 @@ class SttSessionTest {
     private MockHttpServletRequestBuilder segment(long roomId, long sessionId, SttSegmentRequest request) throws Exception {
         return post("/api/v1/rooms/{room}/stt/sessions/{session}/segments", roomId, sessionId).with(csrf())
                 .contentType("application/json").content(json.writeValueAsBytes(request));
+    }
+
+    private MockHttpServletRequestBuilder batch(long sessionId, UUID key, List<SttSegmentBatch.Item> items) throws Exception {
+        return post("/api/v1/rooms/{room}/stt/sessions/{session}/segments/batch", room, sessionId)
+                .with(csrf()).with(user(email).roles("HOST")).contentType("application/json")
+                .content(json.writeValueAsBytes(new SttSegmentBatch.Request(key, items)));
+    }
+
+    @Test
+    void batchPreservesOrderAndReplaysOriginalAcknowledgementsAfterClosure() throws Exception {
+        UUID key = UUID.randomUUID();
+        long id = service.start(room, email, key).session().sttSessionId();
+        Instant time = Instant.parse("2026-11-17T01:00:12.350Z");
+        var a = new SttSegmentBatch.Item("a", "늦게 도착한 발언", time, time.plusMillis(1));
+        var b = new SttSegmentBatch.Item("b", "저장된 발언", time.plusMillis(2), time.plusMillis(3));
+        var first = service.saveSegment(room, id, email, b.withStartKey(key)).segment();
+        var lines = List.of(b, a);
+        var result = mvc.perform(batch(id, key, lines)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.segments.length()").value(2))
+                .andExpect(jsonPath("$.data.segments[0].segmentId").value(first.segmentId()))
+                .andExpect(jsonPath("$.data.segments[0].receivedAt").value(first.receivedAt().toString()))
+                .andExpect(jsonPath("$.data.segments[1].segmentKey").value("a"))
+                .andExpect(jsonPath("$.data.segments[1].segmentEndAt").value(a.segmentEndAt().toString()))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        service.stop(room, id, email, StopReason.MANUAL_STOP);
+        jdbc.sql("UPDATE lecture_rooms SET status='ENDED' WHERE id=?").param(room).update();
+        mvc.perform(batch(id, key, lines)).andExpect(status().isOk()).andExpect(content().bytes(result));
+        var late = new SttSegmentBatch.Item("late", "종료 후 발언", time, time);
+        mvc.perform(batch(id, key, List.of(a, late))).andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM stt_segments WHERE stt_session_id=?")
+                .param(id).query(Long.class).single()).isEqualTo(2);
+    }
+
+    @Test
+    void batchRollsBackNewItemsWhenALaterKeyConflicts() throws Exception {
+        UUID key = UUID.randomUUID();
+        long id = service.start(room, email, key).session().sttSessionId();
+        Instant time = Instant.parse("2026-11-17T01:00:12Z");
+        var saved = new SttSegmentBatch.Item("saved", "원문", time, time);
+        var newItem = new SttSegmentBatch.Item("new", "새 발언", time, time);
+        var conflict = new SttSegmentBatch.Item("saved", "다른 내용", time, time);
+        mvc.perform(batch(id, key, List.of(saved))).andExpect(status().isOk());
+        mvc.perform(batch(id, key, List.of(newItem, conflict))).andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT transcript FROM stt_segments WHERE stt_session_id=?")
+                .param(id).query(String.class).list()).containsExactly("원문");
+        mvc.perform(segment(room, id, newItem.withStartKey(key)).with(user(email).roles("HOST")))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void batchValidatesSessionKeySizeAndNestedItems() throws Exception {
+        UUID key = UUID.randomUUID();
+        long id = service.start(room, email, key).session().sttSessionId();
+        Instant time = Instant.parse("2026-11-17T01:00:12Z");
+        var item = new SttSegmentBatch.Item("a", "발언", time, time);
+        mvc.perform(batch(id, UUID.randomUUID(), List.of(item))).andExpect(status().isForbidden());
+        mvc.perform(batch(id, key, List.of())).andExpect(status().isBadRequest());
+        mvc.perform(batch(id, key, Collections.nCopies(6, item))).andExpect(status().isBadRequest());
+        mvc.perform(batch(id, key, Collections.singletonList(null))).andExpect(status().isBadRequest());
+        mvc.perform(batch(id, key, List.of(item, new SttSegmentBatch.Item("b", " ", time, time))))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM stt_segments WHERE stt_session_id=?")
+                .param(id).query(Long.class).single()).isZero();
     }
 
     @Test

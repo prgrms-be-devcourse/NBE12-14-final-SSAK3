@@ -81,13 +81,15 @@ def private_open(path, flags):
 
 
 class RoomCheck:
-    def __init__(self, room, ends):
+    def __init__(self, room, ends, race_size, anchor):
         self.room = room
         self.ends = ends
+        self.race_size = race_size
         self.live_time = round(server_instant(room["serverTime"]).timestamp() * 1000)
         self.sessions = self.gaps = self.live = self.backlog = self.race = self.stored = 0
         self.bad_text = self.bad_times = 0
-        self.room_end = self.gap_start = self.anchor = None
+        self.room_end = self.gap_start = None
+        self.anchor = anchor
         self.failed = set()
 
     def check_session(self, email, status, ended, sid, start_key, session_state, stopped):
@@ -117,8 +119,11 @@ class RoomCheck:
         if key == "live-1":
             self.live += 1
             valid_times = start == end == self.live_time
-        elif key == "end-race" and self.ends:
+        elif self.ends and (key == "end-race" or re.fullmatch(r"end-race-[2-5]", key)):
             self.race += 1
+            expected_key = "end-race" if self.race == 1 else f"end-race-{self.race}"
+            if key != expected_key:
+                self.failed.add("endRaceKeys")
             valid_times = start == end == self.gap_start
         elif re.fullmatch(r"backlog-[1-9][0-9]*", key):
             ordinal = int(key[8:])
@@ -142,7 +147,7 @@ class RoomCheck:
             self.failed.add("sessionCount")
         if self.gaps != int(self.ends):
             self.failed.add("gapCount")
-        if self.live != 1 or self.backlog != count or self.race > int(self.ends):
+        if self.live != 1 or self.backlog != count or self.race not in (0, self.race_size if self.ends else 0):
             self.failed.add("segmentCount")
         if self.bad_text:
             self.failed.add("transcripts")
@@ -172,7 +177,12 @@ def verify(args):
             raise ValueError("Fixture room and session IDs must be distinct positive integers.")
     if len({r["email"] for r in rooms}) != len(rooms):
         raise ValueError("Expected one distinct host per room.")
-    checks = {r["roomId"]: RoomCheck(r, i == 0) for i, r in enumerate(rooms)}
+    samples = json.loads(args.samples.read_bytes()) if args.samples else None
+    if samples is not None and set(samples) != {str(r["roomId"]) for r in rooms}:
+        raise ValueError("Missing or unexpected room timings.")
+    checks = {r["roomId"]: RoomCheck(r, i == 0, args.batch_size,
+                                    samples[str(r["roomId"])]["anchorMs"] if samples else None)
+              for i, r in enumerate(rooms)}
     room_ids = ",".join(str(n) for n in checks)
     session_ids = ",".join(str(r["sessionId"]) for r in rooms)
 
@@ -234,6 +244,8 @@ def main():
     check = commands.add_parser("verify")
     check.add_argument("--fixture", type=Path, required=True)
     check.add_argument("--output", type=Path, required=True)
+    check.add_argument("--batch-size", type=int, choices=[1, 5], default=1)
+    check.add_argument("--samples", type=Path)
     args = parser.parse_args()
     isolated_stack()
     if args.command == "prepare":

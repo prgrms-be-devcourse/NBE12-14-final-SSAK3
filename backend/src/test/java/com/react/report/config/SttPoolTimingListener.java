@@ -13,7 +13,8 @@ public class SttPoolTimingListener implements SessionEventListener {
     public void jdbcConnectionAcquisitionStart() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
             var request = attributes.getRequest();
-            if ("POST".equals(request.getMethod()) && request.getRequestURI().endsWith("/segments")) {
+            var path = request.getRequestURI();
+            if ("POST".equals(request.getMethod()) && (path.endsWith("/segments") || path.endsWith("/segments/batch"))) {
                 started = System.nanoTime();
             }
         }

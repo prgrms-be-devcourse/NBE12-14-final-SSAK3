@@ -24,9 +24,9 @@ STATS = f"http://127.0.0.1:{local_port('REPORT_LOAD_MOCK_PORT', 18641)}/stats"
 DATABASE_CONTAINER = os.environ.get("REPORT_LOAD_MYSQL_CONTAINER", "react-report-load-mysql")
 
 
-def query(sql):
+def query(sql, container=DATABASE_CONTAINER):
     result = subprocess.run(
-        ["docker", "exec", "-i", "--", DATABASE_CONTAINER, "sh", "-ec",
+        ["docker", "exec", "-i", "--", container, "sh", "-ec",
          'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --default-character-set=utf8mb4 '
          '--batch --raw --skip-column-names --user=root --database=report_load'],
         input=sql, capture_output=True, encoding="utf-8", timeout=60,

@@ -1,0 +1,2584 @@
+{
+  "date": "2026-11-30",
+  "rooms": 40,
+  "storedBacklogPerRoom": 20,
+  "simulatedOutageSeconds": 10,
+  "primaryMetric": "p95 across the 40 room drain durations per round. Paired comparisons follow run order and summaries use the median of those round p95s.",
+  "originalEvidence": "stt-reconnect-original-spike-2026-11-30.json",
+  "diagnosticScope": {
+    "request": "auth, writes and one full replay per room; JDBC checkout measured on every write/replay and included in wall time and first-byte wait",
+    "mysql": "before k6 setup through after teardown, including room-close race and other application work",
+    "jvm": "safepoint and GC wall clock intervals overlapping the room drain, overlapping measures must not be added",
+    "poolGauges": "Actuator scrapes wholly inside the drain, approximately 0.5s interval; null means no sample",
+    "poolControl": "batch and HTTP workload fixed. Maximum connection pool is the sole configured difference. A larger pool can also change database concurrency."
+  },
+  "experiments": [
+    {
+      "series": "baseline",
+      "runId": "20261130-141022-7a51b1a1d9",
+      "command": "python -B infra/k6/stt_load.py 40 --compare --blocks 1",
+      "config": {
+        "rooms": 40,
+        "backlog": 20,
+        "offlineSeconds": 10,
+        "batchSizes": [
+          1,
+          5,
+          5,
+          1
+        ],
+        "backendSettings": {
+          "MAX_LIVE_ROOMS": "40",
+          "JAVA_TOOL_OPTIONS": "-XX:ActiveProcessorCount=2 -Xmx512m",
+          "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "10"
+        }
+      },
+      "rounds": [
+        {
+          "round": "01-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 2009,
+            "median": 2252.0,
+            "p95": 2320.25,
+            "max": 2336
+          },
+          "newWriteRequestP95Ms": 221.167,
+          "reconnectOffsetMaxMs": 4,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "02-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 608,
+            "median": 696.0,
+            "p95": 744,
+            "max": 744
+          },
+          "newWriteRequestP95Ms": 169.524,
+          "reconnectOffsetMaxMs": 3,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "03-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 524,
+            "median": 605.0,
+            "p95": 637.1,
+            "max": 640
+          },
+          "newWriteRequestP95Ms": 141.42,
+          "reconnectOffsetMaxMs": 2,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "04-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 1562,
+            "median": 1687.0,
+            "p95": 1747.05,
+            "max": 1770
+          },
+          "newWriteRequestP95Ms": 139.725,
+          "reconnectOffsetMaxMs": 1,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        }
+      ],
+      "medianOfRoundP95Ms": {
+        "1": 2033.65,
+        "5": 690.55
+      }
+    },
+    {
+      "series": "diagnostic",
+      "runId": "20261130-141405-5163c1ae77",
+      "command": "python -B infra/k6/stt_load.py 40 --compare --diagnostics",
+      "config": {
+        "rooms": 40,
+        "backlog": 20,
+        "offlineSeconds": 10,
+        "batchSizes": [
+          1,
+          5,
+          5,
+          1,
+          1,
+          5,
+          5,
+          1
+        ],
+        "backendSettings": {
+          "MAX_LIVE_ROOMS": "40",
+          "JAVA_TOOL_OPTIONS": "-XX:ActiveProcessorCount=2 -Xmx512m -Xlog:gc,safepoint:stdout:time,level,tags",
+          "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "10",
+          "REPORT_LOAD_STT_POOL_TIMING": "true"
+        },
+        "diagnostics": true
+      },
+      "rounds": [
+        {
+          "round": "01-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 1357,
+            "median": 1494.5,
+            "p95": 1520.35,
+            "max": 1533
+          },
+          "newWriteRequestP95Ms": 102.669,
+          "reconnectOffsetMaxMs": 4,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 55.611,
+                "p95": 68.257,
+                "max": 68.332
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 55.1,
+                "p95": 66.378,
+                "max": 68.254
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.623,
+                "p95": 1.925,
+                "max": 4.051
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 800,
+                "p50": 64.991,
+                "p95": 102.669,
+                "max": 161.415
+              },
+              "waitingMs": {
+                "count": 800,
+                "p50": 64.627,
+                "p95": 102.254,
+                "max": 161.415
+              },
+              "poolAcquireMs": {
+                "count": 800,
+                "p50": 45.486,
+                "p95": 82.759,
+                "max": 140.416
+              },
+              "connectingMs": {
+                "count": 800,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 58.5,
+                "p95": 104.233,
+                "max": 106.138
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 58.07,
+                "p95": 103.239,
+                "max": 105.388
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 42.258,
+                "p95": 91.099,
+                "max": 94.181
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 28,
+              "drainMs": 1520,
+              "authWallMs": 55,
+              "writeWallMs": 1407,
+              "replayWallMs": 51,
+              "outsideRequestMs": 7,
+              "writeAndReplayAcquireMs": 1026.479,
+              "acquireShareOfDrainPct": 67.53
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 8,
+              "drainMs": 1527,
+              "authWallMs": 66,
+              "writeWallMs": 1396,
+              "replayWallMs": 62,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 1051.078,
+              "acquireShareOfDrainPct": 68.83
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 5,
+              "drainMs": 1533,
+              "authWallMs": 60,
+              "writeWallMs": 1359,
+              "replayWallMs": 106,
+              "outsideRequestMs": 8,
+              "writeAndReplayAcquireMs": 1103.91,
+              "acquireShareOfDrainPct": 72.01
+            }
+          ],
+          "server": {
+            "startMs": 1796015689510,
+            "endMs": 1796015691045,
+            "wholeScrapes": 2,
+            "firstToLastScrapeMs": 762,
+            "maxGapBetweenScrapesIncludingEdgesMs": 762,
+            "maxOverlappingScrapeDurationMs": 260,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 30.0,
+            "partialWindowPoolUsage": {
+              "count": 445.0,
+              "meanMs": 16.676
+            },
+            "partialWindowPoolAcquire": {
+              "count": 446.0,
+              "meanMs": 50.332
+            },
+            "partialWindowAiExecution": {
+              "count": 0.0,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.34168920272728665,
+            "peakSystemCpuRatio": 0.9026586254795183,
+            "log": {
+              "gc": {
+                "count": 5,
+                "sumOverlapMs": 48.306,
+                "maxOverlapMs": 18.728
+              },
+              "safepoint": {
+                "count": 5,
+                "sumOverlapMs": 48.861,
+                "maxOverlapMs": 18.842
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 14,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 29.588816,
+                "maxLifetimeUpperBoundMs": 29.588816
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 12.191918188,
+                "maxLifetimeUpperBoundMs": 47.921966033
+              }
+            }
+          }
+        },
+        {
+          "round": "02-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 517,
+            "median": 630.5,
+            "p95": 676.15,
+            "max": 681
+          },
+          "newWriteRequestP95Ms": 161.05,
+          "reconnectOffsetMaxMs": 4,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 64.023,
+                "p95": 152.657,
+                "max": 157.736
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 63.522,
+                "p95": 152.631,
+                "max": 156.734
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 1.0,
+                "p95": 3.215,
+                "max": 5.215
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 121.295,
+                "p95": 161.05,
+                "max": 242.45
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 121.295,
+                "p95": 161.05,
+                "max": 242.45
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 88.224,
+                "p95": 119.747,
+                "max": 207.355
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 78.474,
+                "p95": 119.187,
+                "max": 127.327
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 78.474,
+                "p95": 118.232,
+                "max": 126.807
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 56.152,
+                "p95": 91.53,
+                "max": 98.451
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 8,
+              "drainMs": 676,
+              "authWallMs": 61,
+              "writeWallMs": 552,
+              "replayWallMs": 61,
+              "outsideRequestMs": 2,
+              "writeAndReplayAcquireMs": 467.201,
+              "acquireShareOfDrainPct": 69.11
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 17,
+              "drainMs": 679,
+              "authWallMs": 80,
+              "writeWallMs": 521,
+              "replayWallMs": 70,
+              "outsideRequestMs": 8,
+              "writeAndReplayAcquireMs": 432.947,
+              "acquireShareOfDrainPct": 63.76
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 14,
+              "drainMs": 681,
+              "authWallMs": 158,
+              "writeWallMs": 393,
+              "replayWallMs": 128,
+              "outsideRequestMs": 2,
+              "writeAndReplayAcquireMs": 358.576,
+              "acquireShareOfDrainPct": 52.65
+            }
+          ],
+          "server": {
+            "startMs": 1796015737637,
+            "endMs": 1796015738319,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 384,
+            "maxOverlappingScrapeDurationMs": 273,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 26.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.18341620363892383,
+            "peakSystemCpuRatio": 0.29670212981213584,
+            "log": {
+              "gc": {
+                "count": 3,
+                "sumOverlapMs": 26.802,
+                "maxOverlapMs": 14.781
+              },
+              "safepoint": {
+                "count": 3,
+                "sumOverlapMs": 27.239,
+                "maxOverlapMs": 14.875
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 22,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 21.861378,
+                "maxLifetimeUpperBoundMs": 21.861378
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 12.033253888,
+                "maxLifetimeUpperBoundMs": 17.5777416
+              }
+            }
+          }
+        },
+        {
+          "round": "03-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 531,
+            "median": 852.5,
+            "p95": 932.05,
+            "max": 933
+          },
+          "newWriteRequestP95Ms": 287.673,
+          "reconnectOffsetMaxMs": 4,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 62.761,
+                "p95": 85.312,
+                "max": 90.115
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 61.978,
+                "p95": 84.822,
+                "max": 89.595
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.853,
+                "p95": 4.538,
+                "max": 4.731
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 149.348,
+                "p95": 287.673,
+                "max": 409.59
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 148.849,
+                "p95": 287.623,
+                "max": 408.589
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 107.413,
+                "p95": 226.067,
+                "max": 364.228
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 79.891,
+                "p95": 135.25,
+                "max": 149.255
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 79.627,
+                "p95": 134.684,
+                "max": 149.255
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 61.589,
+                "p95": 115.952,
+                "max": 131.974
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 38,
+              "drainMs": 932,
+              "authWallMs": 71,
+              "writeWallMs": 788,
+              "replayWallMs": 71,
+              "outsideRequestMs": 2,
+              "writeAndReplayAcquireMs": 659.975,
+              "acquireShareOfDrainPct": 70.81
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 16,
+              "drainMs": 933,
+              "authWallMs": 71,
+              "writeWallMs": 793,
+              "replayWallMs": 66,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 659.586,
+              "acquireShareOfDrainPct": 70.7
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 40,
+              "drainMs": 933,
+              "authWallMs": 61,
+              "writeWallMs": 769,
+              "replayWallMs": 100,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 665.131,
+              "acquireShareOfDrainPct": 71.29
+            }
+          ],
+          "server": {
+            "startMs": 1796015785782,
+            "endMs": 1796015786715,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 857,
+            "maxOverlappingScrapeDurationMs": 342,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 15.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.2758189316889597,
+            "peakSystemCpuRatio": 0.867773906699833,
+            "log": {
+              "gc": {
+                "count": 1,
+                "sumOverlapMs": 16.584,
+                "maxOverlapMs": 16.584
+              },
+              "safepoint": {
+                "count": 1,
+                "sumOverlapMs": 16.707,
+                "maxOverlapMs": 16.707
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 30,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 29.694459,
+                "maxLifetimeUpperBoundMs": 29.694459
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 21.32344801,
+                "maxLifetimeUpperBoundMs": 21.32344801
+              }
+            }
+          }
+        },
+        {
+          "round": "04-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 2072,
+            "median": 2198.5,
+            "p95": 2244.85,
+            "max": 2263
+          },
+          "newWriteRequestP95Ms": 197.859,
+          "reconnectOffsetMaxMs": 4,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 70.077,
+                "p95": 91.602,
+                "max": 111.854
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 70.077,
+                "p95": 91.602,
+                "max": 110.856
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 1.0,
+                "p95": 4.279,
+                "max": 10.084
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 800,
+                "p50": 86.193,
+                "p95": 197.859,
+                "max": 259.477
+              },
+              "waitingMs": {
+                "count": 800,
+                "p50": 85.83,
+                "p95": 197.198,
+                "max": 258.478
+              },
+              "poolAcquireMs": {
+                "count": 800,
+                "p50": 58.175,
+                "p95": 161.998,
+                "max": 235.625
+              },
+              "connectingMs": {
+                "count": 800,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 68.782,
+                "p95": 105.987,
+                "max": 156.093
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 67.933,
+                "p95": 105.037,
+                "max": 156.086
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 48.097,
+                "p95": 80.047,
+                "max": 142.281
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 31,
+              "drainMs": 2244,
+              "authWallMs": 71,
+              "writeWallMs": 2109,
+              "replayWallMs": 59,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 1665.191,
+              "acquireShareOfDrainPct": 74.21
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 3,
+              "drainMs": 2261,
+              "authWallMs": 100,
+              "writeWallMs": 2052,
+              "replayWallMs": 103,
+              "outsideRequestMs": 6,
+              "writeAndReplayAcquireMs": 1633.926,
+              "acquireShareOfDrainPct": 72.27
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 38,
+              "drainMs": 2263,
+              "authWallMs": 69,
+              "writeWallMs": 2027,
+              "replayWallMs": 157,
+              "outsideRequestMs": 10,
+              "writeAndReplayAcquireMs": 1595.797,
+              "acquireShareOfDrainPct": 70.52
+            }
+          ],
+          "server": {
+            "startMs": 1796015836242,
+            "endMs": 1796015838506,
+            "wholeScrapes": 3,
+            "firstToLastScrapeMs": 1467,
+            "maxGapBetweenScrapesIncludingEdgesMs": 767,
+            "maxOverlappingScrapeDurationMs": 263,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 30.0,
+            "partialWindowPoolUsage": {
+              "count": 535.0,
+              "meanMs": 24.944
+            },
+            "partialWindowPoolAcquire": {
+              "count": 535.0,
+              "meanMs": 74.934
+            },
+            "partialWindowAiExecution": {
+              "count": 1.0,
+              "meanMs": 63.598
+            },
+            "peakProcessCpuRatio": 0.2806467663356638,
+            "peakSystemCpuRatio": 0.7716336498269487,
+            "log": {
+              "gc": {
+                "count": 4,
+                "sumOverlapMs": 57.678,
+                "maxOverlapMs": 32.125
+              },
+              "safepoint": {
+                "count": 4,
+                "sumOverlapMs": 58.164,
+                "maxOverlapMs": 32.22
+              },
+              "aiRejectedWarnings": 6,
+              "aiFirstRejectionOffsetMs": 1458,
+              "aiLastRejectionOffsetMs": 1459
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 15,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 111.964944,
+                "maxLifetimeUpperBoundMs": 111.964944
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 108.777847441,
+                "maxLifetimeUpperBoundMs": 108.777847441
+              }
+            }
+          }
+        },
+        {
+          "round": "05-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 1388,
+            "median": 1549.0,
+            "p95": 1571.05,
+            "max": 1575
+          },
+          "newWriteRequestP95Ms": 130.599,
+          "reconnectOffsetMaxMs": 1,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 64.228,
+                "p95": 77.163,
+                "max": 78.163
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 63.324,
+                "p95": 77.163,
+                "max": 78.163
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 1.001,
+                "p95": 2.0,
+                "max": 2.0
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 800,
+                "p50": 61.854,
+                "p95": 130.599,
+                "max": 171.465
+              },
+              "waitingMs": {
+                "count": 800,
+                "p50": 61.616,
+                "p95": 129.649,
+                "max": 170.465
+              },
+              "poolAcquireMs": {
+                "count": 800,
+                "p50": 42.697,
+                "p95": 87.317,
+                "max": 156.773
+              },
+              "connectingMs": {
+                "count": 800,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 95.511,
+                "p95": 144.404,
+                "max": 158.012
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 94.863,
+                "p95": 144.377,
+                "max": 158.012
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 50.99,
+                "p95": 124.63,
+                "max": 144.668
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 1,
+              "drainMs": 1571,
+              "authWallMs": 77,
+              "writeWallMs": 1378,
+              "replayWallMs": 111,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 1093.117,
+              "acquireShareOfDrainPct": 69.58
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 40,
+              "drainMs": 1572,
+              "authWallMs": 70,
+              "writeWallMs": 1395,
+              "replayWallMs": 100,
+              "outsideRequestMs": 7,
+              "writeAndReplayAcquireMs": 986.273,
+              "acquireShareOfDrainPct": 62.74
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 8,
+              "drainMs": 1575,
+              "authWallMs": 71,
+              "writeWallMs": 1403,
+              "replayWallMs": 96,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 1085.509,
+              "acquireShareOfDrainPct": 68.92
+            }
+          ],
+          "server": {
+            "startMs": 1796015889389,
+            "endMs": 1796015890964,
+            "wholeScrapes": 2,
+            "firstToLastScrapeMs": 692,
+            "maxGapBetweenScrapesIncludingEdgesMs": 692,
+            "maxOverlappingScrapeDurationMs": 254,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 30.0,
+            "partialWindowPoolUsage": {
+              "count": 447.0,
+              "meanMs": 15.06
+            },
+            "partialWindowPoolAcquire": {
+              "count": 447.0,
+              "meanMs": 44.756
+            },
+            "partialWindowAiExecution": {
+              "count": 1.0,
+              "meanMs": 47.961
+            },
+            "peakProcessCpuRatio": 0.32703935789209754,
+            "peakSystemCpuRatio": 0.8536018938601793,
+            "log": {
+              "gc": {
+                "count": 5,
+                "sumOverlapMs": 56.497,
+                "maxOverlapMs": 34.026
+              },
+              "safepoint": {
+                "count": 5,
+                "sumOverlapMs": 57.016,
+                "maxOverlapMs": 34.154
+              },
+              "aiRejectedWarnings": 5,
+              "aiFirstRejectionOffsetMs": 949,
+              "aiLastRejectionOffsetMs": 950
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 15,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 96.416437,
+                "maxLifetimeUpperBoundMs": 96.416437
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 92.781324592,
+                "maxLifetimeUpperBoundMs": 92.781324592
+              }
+            }
+          }
+        },
+        {
+          "round": "06-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 536,
+            "median": 642.0,
+            "p95": 682,
+            "max": 684
+          },
+          "newWriteRequestP95Ms": 159.805,
+          "reconnectOffsetMaxMs": 1,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 62.782,
+                "p95": 79.157,
+                "max": 85.03
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 62.382,
+                "p95": 79.107,
+                "max": 85.03
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.523,
+                "p95": 2.998,
+                "max": 4.186
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 121.257,
+                "p95": 159.805,
+                "max": 219.733
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 120.501,
+                "p95": 159.755,
+                "max": 218.733
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 79.447,
+                "p95": 112.365,
+                "max": 178.274
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 112.508,
+                "p95": 140.463,
+                "max": 186.309
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 112.508,
+                "p95": 140.463,
+                "max": 185.309
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 92.138,
+                "p95": 126.194,
+                "max": 171.998
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 1,
+              "drainMs": 682,
+              "authWallMs": 79,
+              "writeWallMs": 542,
+              "replayWallMs": 58,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 425.109,
+              "acquireShareOfDrainPct": 62.33
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 7,
+              "drainMs": 682,
+              "authWallMs": 79,
+              "writeWallMs": 539,
+              "replayWallMs": 61,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 433.228,
+              "acquireShareOfDrainPct": 63.52
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 23,
+              "drainMs": 684,
+              "authWallMs": 71,
+              "writeWallMs": 535,
+              "replayWallMs": 77,
+              "outsideRequestMs": 1,
+              "writeAndReplayAcquireMs": 469.167,
+              "acquireShareOfDrainPct": 68.59
+            }
+          ],
+          "server": {
+            "startMs": 1796015940658,
+            "endMs": 1796015941342,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 352,
+            "maxOverlappingScrapeDurationMs": 257,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 28.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.16911495514665512,
+            "peakSystemCpuRatio": 0.1881598286303403,
+            "log": {
+              "gc": {
+                "count": 1,
+                "sumOverlapMs": 17.74,
+                "maxOverlapMs": 17.74
+              },
+              "safepoint": {
+                "count": 1,
+                "sumOverlapMs": 17.812,
+                "maxOverlapMs": 17.812
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 23,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 26.981013,
+                "maxLifetimeUpperBoundMs": 26.981013
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 15.015171527,
+                "maxLifetimeUpperBoundMs": 36.493256202
+              }
+            }
+          }
+        },
+        {
+          "round": "07-B",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 460,
+            "median": 579.5,
+            "p95": 651,
+            "max": 652
+          },
+          "newWriteRequestP95Ms": 139.47,
+          "reconnectOffsetMaxMs": 1,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 60.127,
+                "p95": 100.745,
+                "max": 125.393
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 59.309,
+                "p95": 99.181,
+                "max": 124.391
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.896,
+                "p95": 1.947,
+                "max": 2.429
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 112.025,
+                "p95": 139.47,
+                "max": 219.596
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 111.832,
+                "p95": 138.719,
+                "max": 218.597
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 75.026,
+                "p95": 98.268,
+                "max": 167.673
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 80.539,
+                "p95": 105.653,
+                "max": 157.039
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 80.539,
+                "p95": 104.654,
+                "max": 157.039
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 62.541,
+                "p95": 92.762,
+                "max": 141.852
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 1,
+              "drainMs": 651,
+              "authWallMs": 127,
+              "writeWallMs": 429,
+              "replayWallMs": 92,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 356.607,
+              "acquireShareOfDrainPct": 54.78
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 15,
+              "drainMs": 651,
+              "authWallMs": 78,
+              "writeWallMs": 499,
+              "replayWallMs": 71,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 389.992,
+              "acquireShareOfDrainPct": 59.91
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 14,
+              "drainMs": 652,
+              "authWallMs": 120,
+              "writeWallMs": 456,
+              "replayWallMs": 75,
+              "outsideRequestMs": 1,
+              "writeAndReplayAcquireMs": 383.285,
+              "acquireShareOfDrainPct": 58.79
+            }
+          ],
+          "server": {
+            "startMs": 1796015987346,
+            "endMs": 1796015987998,
+            "wholeScrapes": 0,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 652,
+            "maxOverlappingScrapeDurationMs": 168,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": null,
+            "peakPoolPending": null,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": null,
+            "peakSystemCpuRatio": null,
+            "log": {
+              "gc": {
+                "count": 2,
+                "sumOverlapMs": 35.405,
+                "maxOverlapMs": 25.931
+              },
+              "safepoint": {
+                "count": 2,
+                "sumOverlapMs": 35.584,
+                "maxOverlapMs": 26.008
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 21,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 26.112113,
+                "maxLifetimeUpperBoundMs": 26.112113
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 22.391188552,
+                "maxLifetimeUpperBoundMs": 22.391188552
+              }
+            }
+          }
+        },
+        {
+          "round": "08-A",
+          "batchSize": 1,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 1313,
+            "median": 1433.5,
+            "p95": 1467,
+            "max": 1471
+          },
+          "newWriteRequestP95Ms": 96.487,
+          "reconnectOffsetMaxMs": 2,
+          "newWriteRequests": 800,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 70.166,
+                "p95": 91.878,
+                "max": 92.828
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 68.908,
+                "p95": 89.927,
+                "max": 92.828
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 1.0,
+                "p95": 2.051,
+                "max": 3.001
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 800,
+                "p50": 62.996,
+                "p95": 96.487,
+                "max": 175.168
+              },
+              "waitingMs": {
+                "count": 800,
+                "p50": 62.216,
+                "p95": 96.487,
+                "max": 175.168
+              },
+              "poolAcquireMs": {
+                "count": 800,
+                "p50": 43.746,
+                "p95": 75.951,
+                "max": 114.986
+              },
+              "connectingMs": {
+                "count": 800,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 56.712,
+                "p95": 73.639,
+                "max": 103.436
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 56.712,
+                "p95": 73.589,
+                "max": 102.436
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 43.754,
+                "p95": 60.516,
+                "max": 84.684
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 10,
+              "drainMs": 1467,
+              "authWallMs": 94,
+              "writeWallMs": 1324,
+              "replayWallMs": 42,
+              "outsideRequestMs": 7,
+              "writeAndReplayAcquireMs": 915.439,
+              "acquireShareOfDrainPct": 62.4
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 11,
+              "drainMs": 1467,
+              "authWallMs": 60,
+              "writeWallMs": 1349,
+              "replayWallMs": 54,
+              "outsideRequestMs": 4,
+              "writeAndReplayAcquireMs": 981.469,
+              "acquireShareOfDrainPct": 66.9
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 17,
+              "drainMs": 1471,
+              "authWallMs": 59,
+              "writeWallMs": 1337,
+              "replayWallMs": 66,
+              "outsideRequestMs": 9,
+              "writeAndReplayAcquireMs": 1019.957,
+              "acquireShareOfDrainPct": 69.34
+            }
+          ],
+          "server": {
+            "startMs": 1796016032121,
+            "endMs": 1796016033592,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 813,
+            "maxOverlappingScrapeDurationMs": 211,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 20.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.4126135982582302,
+            "peakSystemCpuRatio": 0.8318967341976847,
+            "log": {
+              "gc": {
+                "count": 4,
+                "sumOverlapMs": 52.424,
+                "maxOverlapMs": 25.954
+              },
+              "safepoint": {
+                "count": 4,
+                "sumOverlapMs": 53.056,
+                "maxOverlapMs": 26.026
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 14,
+                "Innodb_row_lock_waits": 2
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 17.04837,
+                "maxLifetimeUpperBoundMs": 17.04837
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 10.809627404,
+                "maxLifetimeUpperBoundMs": 36.37548448
+              }
+            }
+          }
+        }
+      ],
+      "medianOfRoundP95Ms": {
+        "1": 1545.7,
+        "5": 679.075
+      }
+    },
+    {
+      "series": "poolControl",
+      "runId": "20261130-142038-8dd98633ab",
+      "command": "python -B infra/k6/stt_load.py 40 --batch-size 5 --compare-pools 10 40 --diagnostics",
+      "config": {
+        "rooms": 40,
+        "backlog": 20,
+        "offlineSeconds": 10,
+        "batchSizes": [
+          5,
+          5,
+          5,
+          5
+        ],
+        "backendSettings": {
+          "MAX_LIVE_ROOMS": "40",
+          "JAVA_TOOL_OPTIONS": "-XX:ActiveProcessorCount=2 -Xmx512m -Xlog:gc,safepoint:stdout:time,level,tags",
+          "REPORT_LOAD_STT_POOL_TIMING": "true"
+        },
+        "poolSizes": [
+          10,
+          40,
+          40,
+          10
+        ],
+        "diagnostics": true
+      },
+      "rounds": [
+        {
+          "round": "01-P10",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 452,
+            "median": 528.5,
+            "p95": 596,
+            "max": 598
+          },
+          "newWriteRequestP95Ms": 139.705,
+          "reconnectOffsetMaxMs": 2,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 33.731,
+                "p95": 50.482,
+                "max": 50.62
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 33.731,
+                "p95": 49.964,
+                "max": 50.482
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.716,
+                "p95": 1.696,
+                "max": 2.652
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 102.0,
+                "p95": 139.705,
+                "max": 189.046
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 101.594,
+                "p95": 139.168,
+                "max": 189.046
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 70.589,
+                "p95": 92.688,
+                "max": 163.585
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 97.408,
+                "p95": 127.407,
+                "max": 129.409
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 97.408,
+                "p95": 127.407,
+                "max": 128.406
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 81.392,
+                "p95": 110.964,
+                "max": 114.986
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 26,
+              "drainMs": 596,
+              "authWallMs": 50,
+              "writeWallMs": 488,
+              "replayWallMs": 55,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 353.435,
+              "acquireShareOfDrainPct": 59.3
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 29,
+              "drainMs": 596,
+              "authWallMs": 50,
+              "writeWallMs": 497,
+              "replayWallMs": 47,
+              "outsideRequestMs": 2,
+              "writeAndReplayAcquireMs": 353.641,
+              "acquireShareOfDrainPct": 59.34
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 38,
+              "drainMs": 598,
+              "authWallMs": 52,
+              "writeWallMs": 497,
+              "replayWallMs": 47,
+              "outsideRequestMs": 2,
+              "writeAndReplayAcquireMs": 361.285,
+              "acquireShareOfDrainPct": 60.42
+            }
+          ],
+          "server": {
+            "startMs": 1796016081094,
+            "endMs": 1796016081692,
+            "wholeScrapes": 0,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 598,
+            "maxOverlappingScrapeDurationMs": 206,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": null,
+            "peakPoolPending": null,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": null,
+            "peakSystemCpuRatio": null,
+            "log": {
+              "gc": {
+                "count": 1,
+                "sumOverlapMs": 17.138,
+                "maxOverlapMs": 17.138
+              },
+              "safepoint": {
+                "count": 1,
+                "sumOverlapMs": 17.293,
+                "maxOverlapMs": 17.293
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 23,
+                "Innodb_row_lock_waits": 2,
+                "lock_deadlocks": 0
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 38.22084,
+                "maxLifetimeUpperBoundMs": 38.22084
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 36.819434783,
+                "maxLifetimeUpperBoundMs": 36.819434783
+              }
+            }
+          }
+        },
+        {
+          "round": "02-P40",
+          "batchSize": 5,
+          "poolSize": 40,
+          "drainMs": {
+            "min": 551,
+            "median": 606.0,
+            "p95": 609,
+            "max": 609
+          },
+          "newWriteRequestP95Ms": 155.714,
+          "reconnectOffsetMaxMs": 2,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 67.704,
+                "p95": 76.077,
+                "max": 77.421
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 67.635,
+                "p95": 75.585,
+                "max": 77.421
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.656,
+                "p95": 1.209,
+                "max": 1.471
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 119.298,
+                "p95": 155.714,
+                "max": 167.698
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 118.298,
+                "p95": 155.664,
+                "max": 163.698
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 0.009,
+                "p95": 0.025,
+                "max": 0.117
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 62.472,
+                "p95": 73.867,
+                "max": 75.727
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 61.423,
+                "p95": 73.362,
+                "max": 75.727
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 0.009,
+                "p95": 0.024,
+                "max": 0.027
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 20,
+              "drainMs": 609,
+              "authWallMs": 70,
+              "writeWallMs": 469,
+              "replayWallMs": 67,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 0.053,
+              "acquireShareOfDrainPct": 0.01
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 30,
+              "drainMs": 609,
+              "authWallMs": 80,
+              "writeWallMs": 464,
+              "replayWallMs": 54,
+              "outsideRequestMs": 11,
+              "writeAndReplayAcquireMs": 0.053,
+              "acquireShareOfDrainPct": 0.01
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 35,
+              "drainMs": 609,
+              "authWallMs": 69,
+              "writeWallMs": 459,
+              "replayWallMs": 76,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 0.096,
+              "acquireShareOfDrainPct": 0.02
+            }
+          ],
+          "server": {
+            "startMs": 1796016129418,
+            "endMs": 1796016130027,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 445,
+            "maxOverlappingScrapeDurationMs": 342,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 40.0,
+            "peakPoolPending": 0.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.20744005179092584,
+            "peakSystemCpuRatio": 0.4230047802311103,
+            "log": {
+              "gc": {
+                "count": 1,
+                "sumOverlapMs": 19.294,
+                "maxOverlapMs": 19.294
+              },
+              "safepoint": {
+                "count": 1,
+                "sumOverlapMs": 19.449,
+                "maxOverlapMs": 19.449
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 20,
+                "Innodb_row_lock_waits": 2,
+                "lock_deadlocks": 0
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 39.116271,
+                "maxLifetimeUpperBoundMs": 39.116271
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 23.730127552,
+                "maxLifetimeUpperBoundMs": 34.927227328
+              }
+            }
+          }
+        },
+        {
+          "round": "03-P40",
+          "batchSize": 5,
+          "poolSize": 40,
+          "drainMs": {
+            "min": 840,
+            "median": 911.5,
+            "p95": 914.05,
+            "max": 915
+          },
+          "newWriteRequestP95Ms": 245.927,
+          "reconnectOffsetMaxMs": 3,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 90.161,
+                "p95": 106.04,
+                "max": 115.849
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 90.134,
+                "p95": 105.34,
+                "max": 115.286
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 1.243,
+                "p95": 2.617,
+                "max": 4.229
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 162.79,
+                "p95": 245.927,
+                "max": 263.04
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 162.41,
+                "p95": 245.903,
+                "max": 260.491
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 0.008,
+                "p95": 0.041,
+                "max": 0.114
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 100.495,
+                "p95": 113.17,
+                "max": 118.873
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 100.492,
+                "p95": 112.219,
+                "max": 118.873
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 0.005,
+                "p95": 0.023,
+                "max": 0.097
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 34,
+              "drainMs": 914,
+              "authWallMs": 84,
+              "writeWallMs": 726,
+              "replayWallMs": 101,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 0.051,
+              "acquireShareOfDrainPct": 0.01
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 12,
+              "drainMs": 915,
+              "authWallMs": 82,
+              "writeWallMs": 720,
+              "replayWallMs": 108,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 0.035,
+              "acquireShareOfDrainPct": 0.0
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 19,
+              "drainMs": 915,
+              "authWallMs": 95,
+              "writeWallMs": 741,
+              "replayWallMs": 74,
+              "outsideRequestMs": 5,
+              "writeAndReplayAcquireMs": 0.022,
+              "acquireShareOfDrainPct": 0.0
+            }
+          ],
+          "server": {
+            "startMs": 1796016181101,
+            "endMs": 1796016182016,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 644,
+            "maxOverlappingScrapeDurationMs": 370,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 39.0,
+            "peakPoolPending": 0.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.22280180153361476,
+            "peakSystemCpuRatio": 0.6096490753066288,
+            "log": {
+              "gc": {
+                "count": 4,
+                "sumOverlapMs": 47.911,
+                "maxOverlapMs": 19.955
+              },
+              "safepoint": {
+                "count": 4,
+                "sumOverlapMs": 48.799,
+                "maxOverlapMs": 20.167
+              },
+              "aiRejectedWarnings": 19,
+              "aiFirstRejectionOffsetMs": 750,
+              "aiLastRejectionOffsetMs": 753
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 23,
+                "Innodb_row_lock_waits": 2,
+                "lock_deadlocks": 0
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 64.480898,
+                "maxLifetimeUpperBoundMs": 64.480898
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 36.369221184,
+                "maxLifetimeUpperBoundMs": 36.369221184
+              }
+            }
+          }
+        },
+        {
+          "round": "04-P10",
+          "batchSize": 5,
+          "poolSize": 10,
+          "drainMs": {
+            "min": 633,
+            "median": 793.5,
+            "p95": 845.65,
+            "max": 858
+          },
+          "newWriteRequestP95Ms": 180.95,
+          "reconnectOffsetMaxMs": 3,
+          "newWriteRequests": 160,
+          "replayRequests": 40,
+          "httpFailureRate": 0,
+          "k6Exit": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          },
+          "requestPhases": {
+            "auth": {
+              "durationMs": {
+                "count": 40,
+                "p50": 67.58,
+                "p95": 85.59,
+                "max": 85.593
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 67.08,
+                "p95": 84.591,
+                "max": 85.593
+              },
+              "poolAcquireMs": {
+                "count": 0,
+                "p50": null,
+                "p95": null,
+                "max": null
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 2.047,
+                "max": 2.997
+              }
+            },
+            "write": {
+              "durationMs": {
+                "count": 160,
+                "p50": 147.861,
+                "p95": 180.95,
+                "max": 261.463
+              },
+              "waitingMs": {
+                "count": 160,
+                "p50": 146.904,
+                "p95": 180.89,
+                "max": 261.463
+              },
+              "poolAcquireMs": {
+                "count": 160,
+                "p50": 104.676,
+                "p95": 130.64,
+                "max": 221.133
+              },
+              "connectingMs": {
+                "count": 160,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            },
+            "replay": {
+              "durationMs": {
+                "count": 40,
+                "p50": 151.417,
+                "p95": 204.238,
+                "max": 211.645
+              },
+              "waitingMs": {
+                "count": 40,
+                "p50": 150.917,
+                "p95": 204.222,
+                "max": 211.01
+              },
+              "poolAcquireMs": {
+                "count": 40,
+                "p50": 131.012,
+                "p95": 147.788,
+                "max": 187.817
+              },
+              "connectingMs": {
+                "count": 40,
+                "p50": 0.0,
+                "p95": 0.0,
+                "max": 0
+              }
+            }
+          },
+          "p95BoundingAndSlowestRooms": [
+            {
+              "rankOf40": 38,
+              "roomId": 13,
+              "drainMs": 845,
+              "authWallMs": 85,
+              "writeWallMs": 675,
+              "replayWallMs": 79,
+              "outsideRequestMs": 6,
+              "writeAndReplayAcquireMs": 507.989,
+              "acquireShareOfDrainPct": 60.12
+            },
+            {
+              "rankOf40": 39,
+              "roomId": 11,
+              "drainMs": 858,
+              "authWallMs": 84,
+              "writeWallMs": 559,
+              "replayWallMs": 212,
+              "outsideRequestMs": 3,
+              "writeAndReplayAcquireMs": 575.63,
+              "acquireShareOfDrainPct": 67.09
+            },
+            {
+              "rankOf40": 40,
+              "roomId": 36,
+              "drainMs": 858,
+              "authWallMs": 73,
+              "writeWallMs": 646,
+              "replayWallMs": 133,
+              "outsideRequestMs": 6,
+              "writeAndReplayAcquireMs": 577.402,
+              "acquireShareOfDrainPct": 67.3
+            }
+          ],
+          "server": {
+            "startMs": 1796016229348,
+            "endMs": 1796016230209,
+            "wholeScrapes": 1,
+            "firstToLastScrapeMs": null,
+            "maxGapBetweenScrapesIncludingEdgesMs": 668,
+            "maxOverlappingScrapeDurationMs": 260,
+            "overlappingScrapeErrors": 0,
+            "peakPoolActive": 10.0,
+            "peakPoolPending": 29.0,
+            "partialWindowPoolUsage": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowPoolAcquire": {
+              "count": null,
+              "meanMs": null
+            },
+            "partialWindowAiExecution": {
+              "count": null,
+              "meanMs": null
+            },
+            "peakProcessCpuRatio": 0.3164375460229564,
+            "peakSystemCpuRatio": 0.6916202659418953,
+            "log": {
+              "gc": {
+                "count": 4,
+                "sumOverlapMs": 46.446,
+                "maxOverlapMs": 20.8
+              },
+              "safepoint": {
+                "count": 4,
+                "sumOverlapMs": 47.123,
+                "maxOverlapMs": 20.968
+              },
+              "aiRejectedWarnings": 0,
+              "aiFirstRejectionOffsetMs": null,
+              "aiLastRejectionOffsetMs": null
+            },
+            "wholeK6Mysql": {
+              "statusDelta": {
+                "Innodb_buffer_pool_wait_free": 0,
+                "Innodb_log_waits": 0,
+                "Innodb_row_lock_time": 34,
+                "Innodb_row_lock_waits": 2,
+                "lock_deadlocks": 0
+              },
+              "selectedStatementTimers": {
+                "maxObservedIntervalMs": 31.44838,
+                "maxLifetimeUpperBoundMs": 31.44838
+              },
+              "innodbAndBinlogFileTimers": {
+                "maxObservedIntervalMs": 11.58868784,
+                "maxLifetimeUpperBoundMs": 21.907048912
+              }
+            }
+          }
+        }
+      ],
+      "medianOfRoundP95Ms": {
+        "10": 720.825,
+        "40": 761.525
+      }
+    }
+  ],
+  "verifiedBacklogSegments": 12800
+}

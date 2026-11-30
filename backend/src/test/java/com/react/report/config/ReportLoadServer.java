@@ -34,6 +34,9 @@ public class ReportLoadServer {
         boolean background = Boolean.parseBoolean(System.getenv("REPORT_LOAD_BACKGROUND"));
         String webhookSecret = background ? System.getenv("REPORT_LOAD_WEBHOOK_SECRET") : "";
         var launcher = new SpringApplicationBuilder(ReActApplication.class, ReportLoadServer.class);
+        if (Boolean.parseBoolean(System.getenv("REPORT_LOAD_STT_REQUEST_TIMING"))) {
+            launcher.sources(SttRequestTiming.class);
+        }
         if (Boolean.parseBoolean(System.getenv("REPORT_LOAD_STT_POOL_TIMING"))) {
             launcher.properties("spring.jpa.properties.hibernate.session.events.auto=com.react.report.config.SttPoolTimingListener");
         }
