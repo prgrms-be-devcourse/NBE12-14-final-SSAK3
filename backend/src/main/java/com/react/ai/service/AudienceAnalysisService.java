@@ -123,7 +123,7 @@ public class AudienceAnalysisService {
         var acquired = analyses.acquire(roomId, windowStartAt, windowEndAt);
         if (!acquired.created()) {
             if (batchCoordinator != null && acquired.analysis().status() == AiAnalysisStatus.PENDING) {
-                return recoverPendingBatchInitialization(roomId, acquired.analysis().id(), windowStartAt, windowEndAt,
+                return recoverPendingAnalysis(roomId, acquired.analysis().id(), windowStartAt, windowEndAt,
                         mayContinue);
             }
             if (batchCoordinator != null && acquired.analysis().status() == AiAnalysisStatus.PROCESSING
@@ -148,18 +148,27 @@ public class AudienceAnalysisService {
         if (batchCoordinator != null && batchCoordinator.needsBatch(preprocessed)) {
             return batchCoordinator.start(roomId, acquired.analysis().id(), preprocessed, mayContinue);
         }
-        if (!analyses.markProcessing(acquired.analysis().id())) {
-            throw new IllegalStateException("분석 처리 상태로 변경할 수 없습니다.");
-        }
+        return processSingleAnalysis(roomId, acquired.analysis().id(), candidates, preprocessed, true);
+    }
 
+    /** 새 분석과 PENDING 복구 분석은 같은 조건부 상태 전이 뒤에만 Gemini를 호출한다. */
+    private AiAnalysisProcessResult processSingleAnalysis(long roomId, long analysisId,
+                                                          List<AudienceMessage> candidates,
+                                                          PreprocessedAudienceMessages preprocessed,
+                                                          boolean created) {
+        if (!analyses.markProcessing(analysisId)) {
+            // 다른 작업자가 먼저 처리 권한을 얻었거나 stale recovery가 먼저 종결했다.
+            // 조건부 UPDATE가 0건인 것은 DB 인프라 오류가 아니라 정상 경쟁 결과다.
+            return currentAnalysis(analysisId);
+        }
         try {
             if (preprocessed.inputMessages().isEmpty()) {
-                if (!completions.completeEmpty(roomId, acquired.analysis().id())) {
+                if (!completions.completeEmpty(roomId, analysisId)) {
                     throw new IllegalStateException("빈 분석 구간을 완료 상태로 변경할 수 없습니다.");
                 }
-                return new AiAnalysisProcessResult(acquired.analysis().id(), AiAnalysisStatus.COMPLETED, true, 0);
+                return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created, 0);
             }
-            AudienceAnalysisLlmResponse response = analyzeWithRetry(acquired.analysis().id(), preprocessed.inputMessages());
+            AudienceAnalysisLlmResponse response = analyzeWithRetry(analysisId, preprocessed.inputMessages());
             if (response == null || response.content() == null || response.modelName() == null
                     || response.modelName().isBlank() || response.modelName().length() > 100) {
                 throw new InvalidAiAnalysisResultException("LLM 응답에 모델 정보 또는 결과가 없습니다.");
@@ -168,14 +177,17 @@ public class AudienceAnalysisService {
             validateSourceMessageIds(preprocessed.originalMessageIdsByRepresentative().keySet(), result);
             AiAnalysisResult expandedResult = preprocessed.expandSourceMessageIds(result);
             validateSourceMessages(candidates, expandedResult);
-            completions.completeWithTopics(roomId, acquired.analysis().id(), expandedResult, response.modelName());
-            return new AiAnalysisProcessResult(acquired.analysis().id(), AiAnalysisStatus.COMPLETED, true,
+            completions.completeWithTopics(roomId, analysisId, expandedResult, response.modelName());
+            return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created,
                     expandedResult.topics().size());
         } catch (Exception e) {
-            if (!analyses.markFailed(acquired.analysis().id(), safeErrorMessage(e))) {
+            if (!analyses.markFailed(analysisId, safeErrorMessage(e))) {
+                if (!created) {
+                    return currentAnalysis(analysisId);
+                }
                 throw new IllegalStateException("분석 실패 상태로 변경할 수 없습니다.", e);
             }
-            return new AiAnalysisProcessResult(acquired.analysis().id(), AiAnalysisStatus.FAILED, true, 0);
+            return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.FAILED, created, 0);
         }
     }
 
@@ -206,22 +218,22 @@ public class AudienceAnalysisService {
     }
 
     /**
-     * batch 초기화 트랜잭션이 롤백되면 부모는 PENDING으로 남는다. batch 대상일 때만 다시
-     * 초기화하고, 상한 이내인 기존 단일 분석은 stale 정책이 종결할 때까지 재호출하지 않는다.
+     * PENDING은 Gemini 호출 전에만 남을 수 있으므로 입력을 다시 읽어 안전하게 처리 권한을 획득한다.
+     * 현재 입력이 batch 대상이면 기존 batch 초기화 복구를 사용한다.
      */
-    private AiAnalysisProcessResult recoverPendingBatchInitialization(long roomId, long analysisId,
-                                                                        LocalDateTime windowStartAt,
-                                                                        LocalDateTime windowEndAt,
-                                                                        BooleanSupplier mayContinue) {
+    private AiAnalysisProcessResult recoverPendingAnalysis(long roomId, long analysisId,
+                                                           LocalDateTime windowStartAt,
+                                                           LocalDateTime windowEndAt,
+                                                           BooleanSupplier mayContinue) {
         List<AudienceMessage> candidates = messages.findAudienceMessages(roomId, windowStartAt, windowEndAt);
         PreprocessedAudienceMessages preprocessed = preprocessor.preprocess(candidates);
-        if (!batchCoordinator.needsBatch(preprocessed)) {
-            return currentPending(analysisId);
+        if (batchCoordinator.needsBatch(preprocessed)) {
+            return batchCoordinator.recoverPending(roomId, analysisId, preprocessed, mayContinue);
         }
-        return batchCoordinator.recoverMissingManifest(roomId, analysisId, preprocessed, mayContinue);
+        return processSingleAnalysis(roomId, analysisId, candidates, preprocessed, false);
     }
 
-    private AiAnalysisProcessResult currentPending(long analysisId) {
+    private AiAnalysisProcessResult currentAnalysis(long analysisId) {
         var analysis = analyses.findById(analysisId).orElseThrow();
         return new AiAnalysisProcessResult(analysis.id(), analysis.status(), false, 0);
     }

@@ -7,9 +7,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.time.Clock;
 import java.time.ZoneId;
+import java.util.concurrent.ThreadPoolExecutor;
 
 @Configuration
 @EnableScheduling
@@ -39,6 +41,21 @@ public class AiAnalysisSchedulingConfiguration {
     @Bean(name = "aiStaleRecoveryTaskScheduler")
     ThreadPoolTaskScheduler aiStaleRecoveryTaskScheduler() {
         return taskScheduler("ai-stale-recovery-");
+    }
+
+    /** LIVE 강연방 단위 병렬 처리용 실행기다. */
+    @Bean(name = "aiLiveRoomAnalysisExecutor")
+    ThreadPoolTaskExecutor aiLiveRoomAnalysisExecutor(AiAnalysisSchedulerProperties properties) {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(properties.liveRoomParallelism());
+        executor.setMaxPoolSize(properties.liveRoomParallelism());
+        executor.setQueueCapacity(6);
+        executor.setThreadNamePrefix("ai-live-room-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        // Gemini 단일 호출의 재시도 포함 드레인 예산은 Compose 종료 유예보다 짧게 유지한다.
+        executor.setAwaitTerminationSeconds(45);
+        return executor;
     }
 
     private ThreadPoolTaskScheduler taskScheduler(String threadNamePrefix) {

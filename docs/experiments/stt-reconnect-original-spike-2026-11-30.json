@@ -1,0 +1,649 @@
+{
+  "title": "Original 40-room STT reconnect outlier, reconstructed from retained measurements",
+  "date": "2026-11-30",
+  "originalRunId": "20261130-124134-79fecda3a9",
+  "sourcePaths": {
+    "rawRunDirectory": "backend/build/reports/stt-reconnect/20261130-124134-79fecda3a9",
+    "roundFiles": [
+      "k6-summary.json",
+      "room-timings.json",
+      "backend.log",
+      "db-verification.json"
+    ],
+    "originalComparison": "docs/experiments/stt-reconnect-batch-2026-11-30.json",
+    "prometheusConfiguration": "infra/monitoring/prometheus.yml",
+    "reportResultsExporter": "infra/monitoring/report_results.py"
+  },
+  "method": {
+    "drainWindow": "Approximate KST timeline. Start is the median of the 40 server-clock-adjusted capture anchors plus the 10-second outage. Estimated finish adds the maximum room drain duration. k6 counted drain only after sleep. Per-room clock offsets and wakeup jitter make wall time approximate.",
+    "scrapeSelection": "Raw sample timestamps from 2.5 s before approximate start through 2.5 s after approximate finish (half the 5 s scrape interval). duringEstimatedDrain marks the strict, unpadded interval. Rank uses the whole 10-minute window, 1 meaning slowest.",
+    "allHttpRequestP95Ms": "Across setup, drain and teardown. waiting measures time from the end of the request send to the first response byte. Each phase has its own distribution.",
+    "newWriteRequestP95Ms": "New backlog writes during drain. Excludes duplicate replays and identity verification."
+  },
+  "historicalPrometheus": {
+    "endpoint": "http://127.0.0.1:9090/api/v1/query",
+    "method": "GET",
+    "time": "2026-11-30T12:50:00+09:00",
+    "queries": [
+      "scrape_duration_seconds{job=~\"re-act-report-results|re-act-backend\"}[10m]",
+      "up{job=~\"re-act-report-results|re-act-backend\"}[10m]"
+    ],
+    "retention": "The local Prometheus configuration retains three days of history.",
+    "jobs": {
+      "re-act-report-results": {
+        "target": "report-results:9108",
+        "meaning": "Read-only exporter for saved room-end report experiments in a separate Docker container. It reads local mounted files independently of the STT application and its MySQL. Scrape duration includes scheduling, network and file metadata reads.",
+        "samples": 120,
+        "allUp": true
+      },
+      "re-act-backend": {
+        "target": "host.docker.internal:8080",
+        "meaning": "Fixed host port used by local Spring monitoring. The connection was refused throughout this window. The experiment used a different random port.",
+        "samples": 120,
+        "allDown": true
+      }
+    }
+  },
+  "historicalHostChecks": {
+    "dockerForwarder": {
+      "source": "Docker Desktop host/monitor.log.20261130-125058.756, gvisor/forwarder component",
+      "scope": "Local 8080 scrape, through the host forwarder. Pair each dial and matching refusal by connection, using the inner component timestamps. No STT or SQL request traverses this particular probe.",
+      "intervalStart": "2026-11-30T12:40:00+09:00",
+      "intervalEndExclusive": "2026-11-30T12:50:00+09:00",
+      "pairedRefusedConnections": 120,
+      "slowestDialStart": "2026-11-30T12:43:28.424+09:00",
+      "slowestRefusal": "2026-11-30T12:43:28.638+09:00",
+      "slowestDurationMs": 214.105,
+      "secondSlowestDurationMs": 5.465
+    },
+    "hostAndVmEvents": {
+      "window": "2026-11-30 12:43:24–12:43:36 Asia/Seoul",
+      "sources": [
+        "Docker Desktop host/monitor.log.20261130-125058.756",
+        "Docker Desktop host/com.docker.backend.exe.log",
+        "Docker Desktop vm/init.log.20261130-124729.717"
+      ],
+      "observed": "Host forwarding and VM monitoring DNS messages. No logged disk error, OOM kill, hung-task, clock-jump or WSL restart in the examined time window. These logs do not report ordinary CPU or disk utilisation."
+    },
+    "gradleWindowsAvailablePhysicalMemory": {
+      "source": "Gradle daemon home/daemon/9.9.1/daemon-105652.out.log (DefaultMemoryManager DEBUG).",
+      "metric": "Available physical memory of the Windows host. Gradle 9.9.1 WindowsOsMemoryInfo reads MemoryInfo.getAvailablePhysicalMemory(). DefaultMemoryManager checks every five seconds and emits its requested/free debug line only below the free-memory target. These threshold-selected samples cannot establish paging, GC or which process used memory.",
+      "semanticsChecked": "Local gradle-process-memory-services-9.9.1.jar: DefaultOsMemoryInfo, WindowsOsMemoryInfo, DefaultMemoryManager. Values are bytes. 1 MiB = 1,048,576 bytes.",
+      "thresholdBytesSeen": [
+        1712116121
+      ],
+      "baseline": {
+        "start": "2026-11-30T12:40:00+09:00",
+        "endExclusive": "2026-11-30T12:50:00+09:00",
+        "recordedBelowThresholdCount": 110,
+        "minMiB": 165.488,
+        "p05MiB": 408.307,
+        "medianMiB": 700.516,
+        "p95MiB": 1411.901,
+        "maxMiB": 1597.934
+      },
+      "perRoundMethod": "Use the same approximate drain windows as rounds. Report all initial requested/free samples inside the window. When none is present, report the nearest logged sample to either edge with a signed offset relative to the start.",
+      "rounds": [
+        {
+          "round": "01-A",
+          "retainedLowMemorySamplesDuringDrain": 1,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:42:27.347+09:00",
+              "availablePhysicalBytes": 388124672,
+              "availableMiB": 370.145,
+              "offsetFromDrainStartMs": 1712,
+              "duringEstimatedDrain": true
+            }
+          ]
+        },
+        {
+          "round": "02-B",
+          "retainedLowMemorySamplesDuringDrain": 2,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:43:27.394+09:00",
+              "availablePhysicalBytes": 363614208,
+              "availableMiB": 346.77,
+              "offsetFromDrainStartMs": 3140,
+              "duringEstimatedDrain": true
+            },
+            {
+              "at": "2026-11-30T12:43:32.346+09:00",
+              "availablePhysicalBytes": 356544512,
+              "availableMiB": 340.027,
+              "offsetFromDrainStartMs": 8092,
+              "duringEstimatedDrain": true
+            }
+          ]
+        },
+        {
+          "round": "03-B",
+          "retainedLowMemorySamplesDuringDrain": 0,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:44:32.319+09:00",
+              "availablePhysicalBytes": 647352320,
+              "availableMiB": 617.363,
+              "offsetFromDrainStartMs": -1000,
+              "duringEstimatedDrain": false
+            }
+          ]
+        },
+        {
+          "round": "04-A",
+          "retainedLowMemorySamplesDuringDrain": 0,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:45:32.329+09:00",
+              "availablePhysicalBytes": 706433024,
+              "availableMiB": 673.707,
+              "offsetFromDrainStartMs": 1994,
+              "duringEstimatedDrain": false
+            }
+          ]
+        },
+        {
+          "round": "05-A",
+          "retainedLowMemorySamplesDuringDrain": 1,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:46:27.368+09:00",
+              "availablePhysicalBytes": 433389568,
+              "availableMiB": 413.312,
+              "offsetFromDrainStartMs": 713,
+              "duringEstimatedDrain": true
+            }
+          ]
+        },
+        {
+          "round": "06-B",
+          "retainedLowMemorySamplesDuringDrain": 0,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:47:27.319+09:00",
+              "availablePhysicalBytes": 502968320,
+              "availableMiB": 479.668,
+              "offsetFromDrainStartMs": -453,
+              "duringEstimatedDrain": false
+            }
+          ]
+        },
+        {
+          "round": "07-B",
+          "retainedLowMemorySamplesDuringDrain": 0,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:48:27.350+09:00",
+              "availablePhysicalBytes": 173527040,
+              "availableMiB": 165.488,
+              "offsetFromDrainStartMs": -459,
+              "duringEstimatedDrain": false
+            }
+          ]
+        },
+        {
+          "round": "08-A",
+          "retainedLowMemorySamplesDuringDrain": 1,
+          "samplesDuringDrainOrNearest": [
+            {
+              "at": "2026-11-30T12:49:32.340+09:00",
+              "availablePhysicalBytes": 824438784,
+              "availableMiB": 786.246,
+              "offsetFromDrainStartMs": 2762,
+              "duringEstimatedDrain": true
+            }
+          ]
+        }
+      ],
+      "outlierGradleMemoryReleases": [
+        {
+          "at": "2026-11-30T12:43:27.395+09:00",
+          "releasedBytes": 0
+        },
+        {
+          "at": "2026-11-30T12:43:32.346+09:00",
+          "releasedBytes": 0
+        }
+      ],
+      "daemonBuildActivity": "This daemon finished the launcher build at 12:42:34 KST, was idle throughout the 02-B drain and began its next build at 12:43:42. Zero releasedBytes means Gradle holders released no memory in that reclamation attempt. There was no GC trace for the original STT JVM.",
+      "interpretation": "The outlier coincided with two low-available-memory observations and a concurrent independent exporter slowdown. One short batch round had an even lower sample shortly before its drain, so available memory alone does not explain the 11.51 s outcome."
+    }
+  },
+  "rounds": [
+    {
+      "round": "01-A",
+      "estimatedDrainStart": "2026-11-30T12:42:25.635+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:42:28.430+09:00",
+      "roomDrainMs": {
+        "min": 2604,
+        "med": 2731,
+        "p(95)": 2776.05,
+        "max": 2795
+      },
+      "reconnectOffsetMaxMs": 2,
+      "newWriteRequestP95Ms": 274.13243499999993,
+      "allHttpRequestP95Ms": {
+        "duration": 264.476939999999,
+        "waiting": 263.8754399999991,
+        "blocked": 0.6779599999999946,
+        "connecting": 0,
+        "sending": 0.5253399999999999,
+        "receiving": 1.0906799999999974
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 5,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:42:26.650+09:00",
+            "durationMs": 27.561565,
+            "up": 1,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 8
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:42:23.335+09:00",
+            "durationMs": 4.206875,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 72
+          },
+          {
+            "at": "2026-11-30T12:42:28.334+09:00",
+            "durationMs": 14.478167,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 7
+          }
+        ]
+      }
+    },
+    {
+      "round": "02-B",
+      "estimatedDrainStart": "2026-11-30T12:43:24.254+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:43:35.874+09:00",
+      "roomDrainMs": {
+        "min": 9929,
+        "med": 11217.5,
+        "p(95)": 11505.65,
+        "max": 11620
+      },
+      "reconnectOffsetMaxMs": 8,
+      "newWriteRequestP95Ms": 5740.8750599999985,
+      "allHttpRequestP95Ms": {
+        "duration": 4970.257835,
+        "waiting": 4970.257835,
+        "blocked": 2.9996,
+        "connecting": 2.639470000000009,
+        "sending": 0.9997550000000001,
+        "receiving": 4.0768900000000015
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 44,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:43:26.701+09:00",
+            "durationMs": 596.425692,
+            "up": 1,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 1
+          },
+          {
+            "at": "2026-11-30T12:43:31.646+09:00",
+            "durationMs": 209.987333,
+            "up": 1,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 2
+          },
+          {
+            "at": "2026-11-30T12:43:36.646+09:00",
+            "durationMs": 15.305536,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 36
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:43:23.330+09:00",
+            "durationMs": 4.28159,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 69
+          },
+          {
+            "at": "2026-11-30T12:43:28.329+09:00",
+            "durationMs": 308.790878,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 1
+          },
+          {
+            "at": "2026-11-30T12:43:33.330+09:00",
+            "durationMs": 8.019441,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 12
+          },
+          {
+            "at": "2026-11-30T12:43:38.329+09:00",
+            "durationMs": 4.395709,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 63
+          }
+        ]
+      },
+      "aiRejectionsGroupedBySecond": {
+        "2026-11-30T12:43:28+09:00": 12,
+        "2026-11-30T12:43:34+09:00": 32
+      },
+      "firstAiRejectionBurstContext": "The freshly started test server first initialized its HTTP dispatcher at 12:43:02.353 KST. All 40 test rooms were started via HTTP. At the 12:43:28.522 burst no room could have reached the 30-second minimum for a completed audience-analysis window (AiAnalysisWindowCalculator.WINDOW_SIZE). The scheduler could still enumerate rooms and submit tasks at that time.",
+      "newWriteRequestMaxMs": 6878.7569,
+      "httpRequests": 290,
+      "httpFailureRate": 0,
+      "database": {
+        "rooms": 40,
+        "backlog": 20,
+        "expectedSegments": 840,
+        "storedSegments": 845,
+        "endRaceSegments": 5,
+        "verified": 40,
+        "failures": []
+      }
+    },
+    {
+      "round": "03-B",
+      "estimatedDrainStart": "2026-11-30T12:44:33.319+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:44:34.489+09:00",
+      "roomDrainMs": {
+        "min": 806,
+        "med": 1075.5,
+        "p(95)": 1166.2,
+        "max": 1170
+      },
+      "reconnectOffsetMaxMs": 7,
+      "newWriteRequestP95Ms": 318.56158,
+      "allHttpRequestP95Ms": {
+        "duration": 288.8292,
+        "waiting": 287.595485,
+        "blocked": 2.00217,
+        "connecting": 1.0019,
+        "sending": 1.0006199999999998,
+        "receiving": 2.001675
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 0,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:44:31.643+09:00",
+            "durationMs": 13.990214,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 58
+          },
+          {
+            "at": "2026-11-30T12:44:36.643+09:00",
+            "durationMs": 17.792133,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 20
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:44:33.327+09:00",
+            "durationMs": 18.043512,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 4
+          }
+        ]
+      }
+    },
+    {
+      "round": "04-A",
+      "estimatedDrainStart": "2026-11-30T12:45:30.335+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:45:32.314+09:00",
+      "roomDrainMs": {
+        "min": 1721,
+        "med": 1926,
+        "p(95)": 1976,
+        "max": 1979
+      },
+      "reconnectOffsetMaxMs": 3,
+      "newWriteRequestP95Ms": 123.14407999999993,
+      "allHttpRequestP95Ms": {
+        "duration": 122.55895999999993,
+        "waiting": 121.8568,
+        "blocked": 0,
+        "connecting": 0,
+        "sending": 0.50646,
+        "receiving": 1.2057399999999978
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 0,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:45:31.640+09:00",
+            "durationMs": 25.619166,
+            "up": 1,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 11
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:45:28.324+09:00",
+            "durationMs": 3.475351,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 97
+          },
+          {
+            "at": "2026-11-30T12:45:33.324+09:00",
+            "durationMs": 3.766766,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 90
+          }
+        ]
+      }
+    },
+    {
+      "round": "05-A",
+      "estimatedDrainStart": "2026-11-30T12:46:26.655+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:46:29.808+09:00",
+      "roomDrainMs": {
+        "min": 2626,
+        "med": 3003.5,
+        "p(95)": 3131.4,
+        "max": 3153
+      },
+      "reconnectOffsetMaxMs": 2,
+      "newWriteRequestP95Ms": 214.70011499999993,
+      "allHttpRequestP95Ms": {
+        "duration": 208.87895999999964,
+        "waiting": 208.3889199999995,
+        "blocked": 0.5217,
+        "connecting": 0,
+        "sending": 0.5224599999999999,
+        "receiving": 2.0003
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 12,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:46:26.637+09:00",
+            "durationMs": 8.114316,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 118
+          },
+          {
+            "at": "2026-11-30T12:46:31.636+09:00",
+            "durationMs": 11.755339,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 86
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:46:28.321+09:00",
+            "durationMs": 7.250694,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 14
+          }
+        ]
+      }
+    },
+    {
+      "round": "06-B",
+      "estimatedDrainStart": "2026-11-30T12:47:27.772+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:47:28.865+09:00",
+      "roomDrainMs": {
+        "min": 818,
+        "med": 1022.5,
+        "p(95)": 1091.05,
+        "max": 1093
+      },
+      "reconnectOffsetMaxMs": 6,
+      "newWriteRequestP95Ms": 275.644955,
+      "allHttpRequestP95Ms": {
+        "duration": 267.30366,
+        "waiting": 267.30366,
+        "blocked": 1.3859250000000003,
+        "connecting": 1.0602,
+        "sending": 0.51792,
+        "receiving": 1.9127250000000007
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 0,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:47:26.633+09:00",
+            "durationMs": 11.717523,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 87
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:47:28.317+09:00",
+            "durationMs": 9.181339,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 10
+          }
+        ]
+      }
+    },
+    {
+      "round": "07-B",
+      "estimatedDrainStart": "2026-11-30T12:48:27.809+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:48:30.109+09:00",
+      "roomDrainMs": {
+        "min": 1931,
+        "med": 2147,
+        "p(95)": 2274.1,
+        "max": 2300
+      },
+      "reconnectOffsetMaxMs": 2,
+      "newWriteRequestP95Ms": 760.59814,
+      "allHttpRequestP95Ms": {
+        "duration": 745.5244250000002,
+        "waiting": 744.6246500000002,
+        "blocked": 1.6083350000000003,
+        "connecting": 1.4846450000000027,
+        "sending": 0.5460350000000003,
+        "receiving": 2.3099000000000007
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 6,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:48:26.630+09:00",
+            "durationMs": 14.257628,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 53
+          },
+          {
+            "at": "2026-11-30T12:48:31.630+09:00",
+            "durationMs": 11.020006,
+            "up": 1,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 97
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:48:28.314+09:00",
+            "durationMs": 12.010216,
+            "up": 0,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 8
+          }
+        ]
+      }
+    },
+    {
+      "round": "08-A",
+      "estimatedDrainStart": "2026-11-30T12:49:29.578+09:00",
+      "estimatedLastRoomCompletion": "2026-11-30T12:49:32.626+09:00",
+      "roomDrainMs": {
+        "min": 2709,
+        "med": 2951,
+        "p(95)": 3037.25,
+        "max": 3048
+      },
+      "reconnectOffsetMaxMs": 2,
+      "newWriteRequestP95Ms": 221.37786999999997,
+      "allHttpRequestP95Ms": {
+        "duration": 220.86135999999996,
+        "waiting": 220.0966199999999,
+        "blocked": 0.5220999999999993,
+        "connecting": 0,
+        "sending": 0.5425599999999987,
+        "receiving": 2.00022
+      },
+      "aiSchedulerRejectedSubmissionsDuringEstimatedDrain": 18,
+      "nearbyMonitoringScrapes": {
+        "re-act-report-results": [
+          {
+            "at": "2026-11-30T12:49:31.627+09:00",
+            "durationMs": 29.415569,
+            "up": 1,
+            "duringEstimatedDrain": true,
+            "rankOf120Descending": 6
+          }
+        ],
+        "re-act-backend": [
+          {
+            "at": "2026-11-30T12:49:28.311+09:00",
+            "durationMs": 3.830092,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 85
+          },
+          {
+            "at": "2026-11-30T12:49:33.312+09:00",
+            "durationMs": 4.290851,
+            "up": 0,
+            "duringEstimatedDrain": false,
+            "rankOf120Descending": 67
+          }
+        ]
+      }
+    }
+  ],
+  "attribution": {
+    "confirmed": "All 40 rooms slowed. First-byte wait rose during the incident. An independent, functioning exporter had its two slowest scrapes of 120 during the same flush. The slowdown extended beyond the STT endpoint.",
+    "unknown": "No timestamped SQL/lock or Hikari acquisition samples, target JVM GC pauses or host per-process CPU/disk counters could be recovered for the original test. Concurrent delays do not identify the bottleneck or direction of causality. The scheduler also rejected submissions during shorter rounds."
+  }
+}

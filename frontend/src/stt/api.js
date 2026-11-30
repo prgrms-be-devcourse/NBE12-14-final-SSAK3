@@ -50,7 +50,8 @@ export async function request(path, { method = 'GET', body, headers: extraHeader
   }
 
   const headers = { ...extraHeaders }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const file = body instanceof Blob
+  if (body !== undefined) headers['Content-Type'] = file ? body.type : 'application/json'
 
   if (needsCsrf) {
     const { headerName, token } = await getCsrfToken(timeout)
@@ -61,7 +62,7 @@ export async function request(path, { method = 'GET', body, headers: extraHeader
     method: normalizedMethod,
     credentials: 'same-origin',
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined || file ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   })
 
@@ -83,6 +84,10 @@ export async function request(path, { method = 'GET', body, headers: extraHeader
   return json?.data
 }
 
+function hasSegmentAck(row, sessionId, segmentKey) {
+  return row?.segmentId > 0 && row.sttSessionId === sessionId && row.segmentKey === segmentKey
+}
+
 export function sttApi(roomId) {
   const base = `/rooms/${encodeURIComponent(roomId)}/stt`
   return {
@@ -95,11 +100,22 @@ export function sttApi(roomId) {
           : item.kind === 'gapOpen' ? `${session}/gaps`
               : `${session}/gaps/${item.gapId}/close`
       const result = await request(path, { method: item.kind === 'gapClose' ? 'PATCH' : 'POST', body: item.body })
-      if (item.kind === 'segment' && !(result?.segmentId > 0 && result.sttSessionId === sessionId
-          && result.segmentKey === item.body.segmentKey)) {
+      if (item.kind === 'segment' && !hasSegmentAck(result, sessionId, item.body.segmentKey)) {
         throw new Error('STT_SEGMENT_ACK_MISSING')
       }
       return result
+    },
+    sendBatch: async (sessionId, items) => {
+      const startKey = items[0].body.startKey
+      const segments = items.map(({ body: { segmentKey, transcript, segmentStartAt, segmentEndAt } }) =>
+        ({ segmentKey, transcript, segmentStartAt, segmentEndAt }))
+      const result = await request(`${base}/sessions/${sessionId}/segments/batch`, {
+        method: 'POST', body: { startKey, segments },
+      })
+      if (!Array.isArray(result?.segments) || result.segments.length !== segments.length
+          || !segments.every((item, i) => hasSegmentAck(result.segments[i], sessionId, item.segmentKey))) {
+        throw new Error('STT_SEGMENT_ACK_MISSING')
+      }
     },
     stop: (sessionId, reason) => request(`${base}/sessions/${sessionId}/stop`, {
       method: 'POST', body: { reason },

@@ -7,7 +7,8 @@ import java.time.Duration;
 
 @ConfigurationProperties("app.ai.audience.scheduler")
 public record AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
-                                            Duration finalizationLeaseDuration, Duration staleAnalysisThreshold) {
+                                            Duration finalizationLeaseDuration, Duration staleAnalysisThreshold,
+                                            int liveRoomParallelism) {
     @ConstructorBinding
     public AiAnalysisSchedulerProperties {
         if (maxWindowsPerRun <= 0) {
@@ -22,11 +23,19 @@ public record AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinaliz
         if (staleAnalysisThreshold == null || staleAnalysisThreshold.toSeconds() < 1) {
             throw new IllegalArgumentException("AI stale 분석 작업 기준 시간은 1초 이상이어야 합니다.");
         }
+        if (liveRoomParallelism < 1) {
+            throw new IllegalArgumentException("AI LIVE 강연방 병렬 처리 수는 1 이상이어야 합니다.");
+        }
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                          Duration finalizationLeaseDuration) {
-        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2));
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2), 2);
+    }
+
+    public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
+                                         Duration finalizationLeaseDuration, Duration staleAnalysisThreshold) {
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold, 2);
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun) {

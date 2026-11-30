@@ -13,7 +13,7 @@ function generalPoll(pollId, question) {
   }
 }
 
-// 브라우저 시계를 멈춰 5초 조회가 돌지 않게 한다. 화면이 바뀌면 WebSocket 이벤트 때문이다.
+// 브라우저 시계를 제어하여 WebSocket 이벤트와 주기 조회를 구분한다.
 async function setup(page, context, { poll }) {
   await page.clock.install()
   const state = { poll, pushers: [], subscriptions: 0, listReads: 0 }
@@ -45,8 +45,8 @@ async function setup(page, context, { poll }) {
   })
   state.push = event => state.pushers.forEach(push => push(event))
   await page.goto('/join/WORKSHOP')
-  // 투표 패널과 이해도 체크가 각각 연결한다.
-  await expect.poll(() => state.subscriptions).toBeGreaterThanOrEqual(2)
+  // 투표 패널과 이해도 체크가 구독 하나를 나눠 쓴다.
+  await expect.poll(() => state.subscriptions).toBeGreaterThanOrEqual(1)
   return state
 }
 
@@ -59,8 +59,11 @@ test('강연자가 투표를 마감하면 청중 화면에서 바로 사라진�
   state.poll = null
   state.push({ type: 'POLL_CLOSED', data: { pollId: 51, roomId, closedAt: new Date().toISOString(), closeReason: 'HOST' } })
 
-  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
+  await expect(panel(page).getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
   await expect(panel(page).getByText('가장 쓰는 언어는?')).toHaveCount(0)
+
+  await page.clock.runFor(5000)
+  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
 })
 
 test('강연자가 투표를 열면 청중 화면에 바로 나타난다', async ({ page, context }) => {
@@ -86,4 +89,24 @@ test('다른 강연방의 이벤트는 무시한다', async ({ page, context }) 
   await expect(panel(page).getByText('다음 투표')).toBeVisible()
   // 조회는 이 방의 이벤트 한 번뿐이다.
   expect(state.listReads - reads).toBe(1)
+})
+
+test('이벤트가 없으면 5초마다 투표 목록을 조회하지 않고 30초 주기 조회로 상태를 다시 맞춘다', async ({ page, context }) => {
+  const state = await setup(page, context, { poll: generalPoll(55, '가장 쓰는 언어는?') })
+  await expect(panel(page).getByText('가장 쓰는 언어는?')).toBeVisible()
+  const reads = state.listReads
+
+  // 5초 조회가 남아 있었다면 15초 동안 세 번 이상 조회한다.
+  await page.clock.runFor(15000)
+  expect(state.listReads).toBe(reads)
+
+  // 이벤트를 놓쳤어도 소켓의 30초 주기 조회가 서버 상태를 다시 가져온다.
+  state.poll = null
+  await page.clock.runFor(16000)
+  await expect(panel(page).getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
+  await expect(panel(page).getByText('가장 쓰는 언어는?')).toHaveCount(0)
+  expect(state.listReads).toBeGreaterThan(reads)
+
+  await page.clock.runFor(5000)
+  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
 })

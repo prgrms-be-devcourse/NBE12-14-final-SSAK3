@@ -1,0 +1,539 @@
+{
+  "date": "2026-11-30",
+  "runId": "20261130-150859-cause-27a16f",
+  "command": "python -B infra/k6/stt_batch_cause.py --table-control",
+  "sourceDirectory": "backend/build/reports/stt-reconnect/20261130-150859-cause-27a16f",
+  "config": {
+    "rooms": 40,
+    "backlog": 20,
+    "batchSize": 5,
+    "offlineSeconds": 10,
+    "rounds": [
+      {
+        "pool": 30,
+        "preopenPhotos": false
+      },
+      {
+        "pool": 30,
+        "preopenPhotos": true
+      },
+      {
+        "pool": 30,
+        "preopenPhotos": true
+      },
+      {
+        "pool": 30,
+        "preopenPhotos": false
+      }
+    ]
+  },
+  "measurement": {
+    "control": "30 distinct fixture MySQL sessions hold HANDLER users OPEN and wait for the other sessions",
+    "intervention": "same barrier and per-session users table handle, also hold HANDLER host_profile_photos OPEN",
+    "scope": "no application/profile request during preopen; all 30 external SQL sessions close before the burst",
+    "poolAndTraffic": "application default 30; 40 room hosts, 20 segments each, same first-batch replay",
+    "percentiles": "linear interpolation over 40 values; aggregate conditions by median of round p95s",
+    "profileStatement": "only the 40 actual profile SELECT statements. MySQL wall, CPU and Opening tables stage timings computed by performance_schema on the server",
+    "measuredWaits": "enabled wait instruments only; match thread, statement Opening tables event and event-ID range. Per-name totals below use exact STAGE parent IDs; before summing across names, verified every captured record is a direct child. Sibling waits are serialized on a thread. The underlying wait and stage absolute clock domains differed; the earlier raw clipped union is therefore not used.",
+    "timeScope": "sum/percentage across all 40 simultaneous queries are workload totals, not the milliseconds of one room. Uncovered stage time can include runnable latency, CPU and uninstrumented code.",
+    "MySqlDocumentation": [
+      "https://dev.mysql.com/doc/refman/8.4/en/performance-schema-wait-tables.html",
+      "https://dev.mysql.com/doc/refman/8.4/en/performance-schema-setup-instruments-table.html"
+    ]
+  },
+  "rounds": [
+    {
+      "round": "01-P30-users",
+      "photoHandles": 0,
+      "tablePreopen": {
+        "sessionsReadyTogether": 30,
+        "sessionsClosed": 30,
+        "overlappingUserTableHandles": 30,
+        "overlappingPhotoTableHandles": 0
+      },
+      "capacityCheck": {
+        "observedMax": 30,
+        "validScrapes": 22,
+        "scrapeErrors": 0
+      },
+      "dbVerifiedRooms": 40,
+      "newSegments": 800,
+      "newWriteRequests": 160,
+      "replayRequests": 40,
+      "k6Exit": 0,
+      "httpFailureRate": 0,
+      "mysqlDeadlocks": 0,
+      "drainP95Ms": 832.9,
+      "drainTailAuthWallMs": 49.8,
+      "drainTailAuthJdbcSqlMs": 2.6095,
+      "drainTailReplayWallMs": 112.3,
+      "profile": {
+        "wallMs": {
+          "count": 40,
+          "medianMs": 0.223805,
+          "p95Ms": 1.346169,
+          "maxMs": 1.586767,
+          "sumMs": 17.439691
+        },
+        "cpuMs": {
+          "count": 40,
+          "medianMs": 0.18855,
+          "p95Ms": 0.523405,
+          "maxMs": 1.5855,
+          "sumMs": 10.9619
+        },
+        "openingTablesMs": {
+          "count": 40,
+          "medianMs": 0.027568,
+          "p95Ms": 0.89401,
+          "maxMs": 1.284039,
+          "sumMs": 9.127096
+        },
+        "executingMs": {
+          "count": 40,
+          "medianMs": 0.002811,
+          "p95Ms": 0.005619,
+          "maxMs": 0.007104,
+          "sumMs": 0.130515
+        },
+        "rowsExaminedEach": [
+          1
+        ],
+        "openingShareOfSqlWallPct": 52.335193,
+        "selectedDirectWaitSumMs": 4.448215,
+        "selectedDirectWaitShareOfOpeningPct": 48.736367,
+        "concurrentShareOpenCondWaitMs": 4.423317,
+        "concurrentShareOpenCondWaitCount": 7,
+        "concurrentShareOpenCondShareOfOpeningPct": 48.463575
+      },
+      "openingStages": 40,
+      "ringCoverage": {
+        "rows": 15935,
+        "capacity": 100000,
+        "coversFirstOpening": true
+      },
+      "waitInstrumentsEnabled": [
+        "wait/io/file/innodb/innodb_data_file",
+        "wait/io/file/sql/binlog",
+        "wait/io/file/sql/binlog_cache",
+        "wait/io/file/sql/binlog_index",
+        "wait/io/file/sql/binlog_index_cache",
+        "wait/lock/metadata/sql/mdl",
+        "wait/synch/cond/sql/COND_open",
+        "wait/synch/cond/sql/MDL_context::COND_wait_status",
+        "wait/synch/mutex/innodb/dict_foreign_err_mutex",
+        "wait/synch/mutex/innodb/dict_persist_dirty_tables_mutex",
+        "wait/synch/mutex/innodb/dict_sys_mutex",
+        "wait/synch/mutex/innodb/dict_table_mutex",
+        "wait/synch/mutex/sql/LOCK_mdl_context_backup_manager",
+        "wait/synch/mutex/sql/LOCK_open",
+        "wait/synch/mutex/sql/LOCK_table_cache",
+        "wait/synch/mutex/sql/MDL_wait::LOCK_wait_status",
+        "wait/synch/mutex/sql/TABLE_SHARE::LOCK_ha_data",
+        "wait/synch/prlock/sql/MDL_context::LOCK_waiting_for",
+        "wait/synch/prlock/sql/MDL_lock::rwlock",
+        "wait/synch/sxlock/innodb/dict_operation_lock",
+        "wait/synch/sxlock/innodb/dict_table_stats"
+      ],
+      "selectedWaitsByName": {
+        "wait/synch/cond/sql/COND_open": {
+          "count": 7,
+          "directStageCount": 7,
+          "sumMs": 4.423317,
+          "maxMs": 1.200638
+        },
+        "wait/synch/mutex/sql/LOCK_table_cache": {
+          "count": 130,
+          "directStageCount": 130,
+          "sumMs": 0.014603,
+          "maxMs": 0.001449
+        },
+        "wait/synch/mutex/innodb/dict_sys_mutex": {
+          "count": 46,
+          "directStageCount": 46,
+          "sumMs": 0.004026,
+          "maxMs": 0.002063
+        },
+        "wait/synch/mutex/innodb/dict_table_mutex": {
+          "count": 44,
+          "directStageCount": 44,
+          "sumMs": 0.002888,
+          "maxMs": 0.000543
+        },
+        "wait/synch/mutex/sql/LOCK_open": {
+          "count": 34,
+          "directStageCount": 34,
+          "sumMs": 0.002325,
+          "maxMs": 0.000332
+        },
+        "wait/synch/sxlock/innodb/dict_table_stats": {
+          "count": 7,
+          "directStageCount": 7,
+          "sumMs": 0.001057,
+          "maxMs": 0.000634
+        }
+      }
+    },
+    {
+      "round": "02-P30-users-photos",
+      "photoHandles": 30,
+      "tablePreopen": {
+        "sessionsReadyTogether": 30,
+        "sessionsClosed": 30,
+        "overlappingUserTableHandles": 30,
+        "overlappingPhotoTableHandles": 30
+      },
+      "capacityCheck": {
+        "observedMax": 30,
+        "validScrapes": 20,
+        "scrapeErrors": 0
+      },
+      "dbVerifiedRooms": 40,
+      "newSegments": 800,
+      "newWriteRequests": 160,
+      "replayRequests": 40,
+      "k6Exit": 0,
+      "httpFailureRate": 0,
+      "mysqlDeadlocks": 0,
+      "drainP95Ms": 582.85,
+      "drainTailAuthWallMs": 37.0,
+      "drainTailAuthJdbcSqlMs": 2.9291,
+      "drainTailReplayWallMs": 60.5,
+      "profile": {
+        "wallMs": {
+          "count": 40,
+          "medianMs": 0.155064,
+          "p95Ms": 0.249771,
+          "maxMs": 0.3006,
+          "sumMs": 6.748266
+        },
+        "cpuMs": {
+          "count": 40,
+          "medianMs": 0.15355,
+          "p95Ms": 0.23933,
+          "maxMs": 0.2991,
+          "sumMs": 6.6137
+        },
+        "openingTablesMs": {
+          "count": 40,
+          "medianMs": 0.020886,
+          "p95Ms": 0.03981,
+          "maxMs": 0.042683,
+          "sumMs": 0.958882
+        },
+        "executingMs": {
+          "count": 40,
+          "medianMs": 0.003121,
+          "p95Ms": 0.00816,
+          "maxMs": 0.009328,
+          "sumMs": 0.164969
+        },
+        "rowsExaminedEach": [
+          1
+        ],
+        "openingShareOfSqlWallPct": 14.209309,
+        "selectedDirectWaitSumMs": 0.014248,
+        "selectedDirectWaitShareOfOpeningPct": 1.485897,
+        "concurrentShareOpenCondWaitMs": 0,
+        "concurrentShareOpenCondWaitCount": 0,
+        "concurrentShareOpenCondShareOfOpeningPct": 0.0
+      },
+      "openingStages": 40,
+      "ringCoverage": {
+        "rows": 14321,
+        "capacity": 100000,
+        "coversFirstOpening": true
+      },
+      "waitInstrumentsEnabled": [
+        "wait/io/file/innodb/innodb_data_file",
+        "wait/io/file/sql/binlog",
+        "wait/io/file/sql/binlog_cache",
+        "wait/io/file/sql/binlog_index",
+        "wait/io/file/sql/binlog_index_cache",
+        "wait/lock/metadata/sql/mdl",
+        "wait/synch/cond/sql/COND_open",
+        "wait/synch/cond/sql/MDL_context::COND_wait_status",
+        "wait/synch/mutex/innodb/dict_foreign_err_mutex",
+        "wait/synch/mutex/innodb/dict_persist_dirty_tables_mutex",
+        "wait/synch/mutex/innodb/dict_sys_mutex",
+        "wait/synch/mutex/innodb/dict_table_mutex",
+        "wait/synch/mutex/sql/LOCK_mdl_context_backup_manager",
+        "wait/synch/mutex/sql/LOCK_open",
+        "wait/synch/mutex/sql/LOCK_table_cache",
+        "wait/synch/mutex/sql/MDL_wait::LOCK_wait_status",
+        "wait/synch/mutex/sql/TABLE_SHARE::LOCK_ha_data",
+        "wait/synch/prlock/sql/MDL_context::LOCK_waiting_for",
+        "wait/synch/prlock/sql/MDL_lock::rwlock",
+        "wait/synch/sxlock/innodb/dict_operation_lock",
+        "wait/synch/sxlock/innodb/dict_table_stats"
+      ],
+      "selectedWaitsByName": {
+        "wait/synch/mutex/sql/LOCK_table_cache": {
+          "count": 80,
+          "directStageCount": 80,
+          "sumMs": 0.014248,
+          "maxMs": 0.000922
+        }
+      }
+    },
+    {
+      "round": "03-P30-users-photos",
+      "photoHandles": 30,
+      "tablePreopen": {
+        "sessionsReadyTogether": 30,
+        "sessionsClosed": 30,
+        "overlappingUserTableHandles": 30,
+        "overlappingPhotoTableHandles": 30
+      },
+      "capacityCheck": {
+        "observedMax": 30,
+        "validScrapes": 21,
+        "scrapeErrors": 0
+      },
+      "dbVerifiedRooms": 40,
+      "newSegments": 800,
+      "newWriteRequests": 160,
+      "replayRequests": 40,
+      "k6Exit": 0,
+      "httpFailureRate": 0,
+      "mysqlDeadlocks": 0,
+      "drainP95Ms": 649.15,
+      "drainTailAuthWallMs": 61.75,
+      "drainTailAuthJdbcSqlMs": 4.8307,
+      "drainTailReplayWallMs": 59.95,
+      "profile": {
+        "wallMs": {
+          "count": 40,
+          "medianMs": 0.153921,
+          "p95Ms": 0.255346,
+          "maxMs": 0.35894,
+          "sumMs": 6.745569
+        },
+        "cpuMs": {
+          "count": 40,
+          "medianMs": 0.1492,
+          "p95Ms": 0.248275,
+          "maxMs": 0.3577,
+          "sumMs": 6.6157
+        },
+        "openingTablesMs": {
+          "count": 40,
+          "medianMs": 0.022458,
+          "p95Ms": 0.044214,
+          "maxMs": 0.058763,
+          "sumMs": 0.986215
+        },
+        "executingMs": {
+          "count": 40,
+          "medianMs": 0.003141,
+          "p95Ms": 0.009494,
+          "maxMs": 0.011422,
+          "sumMs": 0.157893
+        },
+        "rowsExaminedEach": [
+          1
+        ],
+        "openingShareOfSqlWallPct": 14.62019,
+        "selectedDirectWaitSumMs": 0.011892,
+        "selectedDirectWaitShareOfOpeningPct": 1.205822,
+        "concurrentShareOpenCondWaitMs": 0,
+        "concurrentShareOpenCondWaitCount": 0,
+        "concurrentShareOpenCondShareOfOpeningPct": 0.0
+      },
+      "openingStages": 40,
+      "ringCoverage": {
+        "rows": 14370,
+        "capacity": 100000,
+        "coversFirstOpening": true
+      },
+      "waitInstrumentsEnabled": [
+        "wait/io/file/innodb/innodb_data_file",
+        "wait/io/file/sql/binlog",
+        "wait/io/file/sql/binlog_cache",
+        "wait/io/file/sql/binlog_index",
+        "wait/io/file/sql/binlog_index_cache",
+        "wait/lock/metadata/sql/mdl",
+        "wait/synch/cond/sql/COND_open",
+        "wait/synch/cond/sql/MDL_context::COND_wait_status",
+        "wait/synch/mutex/innodb/dict_foreign_err_mutex",
+        "wait/synch/mutex/innodb/dict_persist_dirty_tables_mutex",
+        "wait/synch/mutex/innodb/dict_sys_mutex",
+        "wait/synch/mutex/innodb/dict_table_mutex",
+        "wait/synch/mutex/sql/LOCK_mdl_context_backup_manager",
+        "wait/synch/mutex/sql/LOCK_open",
+        "wait/synch/mutex/sql/LOCK_table_cache",
+        "wait/synch/mutex/sql/MDL_wait::LOCK_wait_status",
+        "wait/synch/mutex/sql/TABLE_SHARE::LOCK_ha_data",
+        "wait/synch/prlock/sql/MDL_context::LOCK_waiting_for",
+        "wait/synch/prlock/sql/MDL_lock::rwlock",
+        "wait/synch/sxlock/innodb/dict_operation_lock",
+        "wait/synch/sxlock/innodb/dict_table_stats"
+      ],
+      "selectedWaitsByName": {
+        "wait/synch/mutex/sql/LOCK_table_cache": {
+          "count": 80,
+          "directStageCount": 80,
+          "sumMs": 0.011892,
+          "maxMs": 0.001193
+        }
+      }
+    },
+    {
+      "round": "04-P30-users",
+      "photoHandles": 0,
+      "tablePreopen": {
+        "sessionsReadyTogether": 30,
+        "sessionsClosed": 30,
+        "overlappingUserTableHandles": 30,
+        "overlappingPhotoTableHandles": 0
+      },
+      "capacityCheck": {
+        "observedMax": 30,
+        "validScrapes": 21,
+        "scrapeErrors": 0
+      },
+      "dbVerifiedRooms": 40,
+      "newSegments": 800,
+      "newWriteRequests": 160,
+      "replayRequests": 40,
+      "k6Exit": 0,
+      "httpFailureRate": 0,
+      "mysqlDeadlocks": 0,
+      "drainP95Ms": 502.1,
+      "drainTailAuthWallMs": 57.65,
+      "drainTailAuthJdbcSqlMs": 2.9404,
+      "drainTailReplayWallMs": 84.5,
+      "profile": {
+        "wallMs": {
+          "count": 40,
+          "medianMs": 0.18467,
+          "p95Ms": 1.587633,
+          "maxMs": 1.754814,
+          "sumMs": 17.375638
+        },
+        "cpuMs": {
+          "count": 40,
+          "medianMs": 0.1801,
+          "p95Ms": 0.32188,
+          "maxMs": 1.7534,
+          "sumMs": 8.9991
+        },
+        "openingTablesMs": {
+          "count": 40,
+          "medianMs": 0.028334,
+          "p95Ms": 1.482666,
+          "maxMs": 1.591369,
+          "sumMs": 12.18652
+        },
+        "executingMs": {
+          "count": 40,
+          "medianMs": 0.002896,
+          "p95Ms": 0.006933,
+          "maxMs": 0.007615,
+          "sumMs": 0.147159
+        },
+        "rowsExaminedEach": [
+          1
+        ],
+        "openingShareOfSqlWallPct": 70.135669,
+        "selectedDirectWaitSumMs": 8.384447,
+        "selectedDirectWaitShareOfOpeningPct": 68.800995,
+        "concurrentShareOpenCondWaitMs": 8.225203,
+        "concurrentShareOpenCondWaitCount": 9,
+        "concurrentShareOpenCondShareOfOpeningPct": 67.494271
+      },
+      "openingStages": 40,
+      "ringCoverage": {
+        "rows": 14557,
+        "capacity": 100000,
+        "coversFirstOpening": true
+      },
+      "waitInstrumentsEnabled": [
+        "wait/io/file/innodb/innodb_data_file",
+        "wait/io/file/sql/binlog",
+        "wait/io/file/sql/binlog_cache",
+        "wait/io/file/sql/binlog_index",
+        "wait/io/file/sql/binlog_index_cache",
+        "wait/lock/metadata/sql/mdl",
+        "wait/synch/cond/sql/COND_open",
+        "wait/synch/cond/sql/MDL_context::COND_wait_status",
+        "wait/synch/mutex/innodb/dict_foreign_err_mutex",
+        "wait/synch/mutex/innodb/dict_persist_dirty_tables_mutex",
+        "wait/synch/mutex/innodb/dict_sys_mutex",
+        "wait/synch/mutex/innodb/dict_table_mutex",
+        "wait/synch/mutex/sql/LOCK_mdl_context_backup_manager",
+        "wait/synch/mutex/sql/LOCK_open",
+        "wait/synch/mutex/sql/LOCK_table_cache",
+        "wait/synch/mutex/sql/MDL_wait::LOCK_wait_status",
+        "wait/synch/mutex/sql/TABLE_SHARE::LOCK_ha_data",
+        "wait/synch/prlock/sql/MDL_context::LOCK_waiting_for",
+        "wait/synch/prlock/sql/MDL_lock::rwlock",
+        "wait/synch/sxlock/innodb/dict_operation_lock",
+        "wait/synch/sxlock/innodb/dict_table_stats"
+      ],
+      "selectedWaitsByName": {
+        "wait/synch/cond/sql/COND_open": {
+          "count": 9,
+          "directStageCount": 9,
+          "sumMs": 8.225203,
+          "maxMs": 1.286925
+        },
+        "wait/synch/mutex/sql/LOCK_open": {
+          "count": 68,
+          "directStageCount": 68,
+          "sumMs": 0.123989,
+          "maxMs": 0.076431
+        },
+        "wait/synch/mutex/sql/LOCK_table_cache": {
+          "count": 147,
+          "directStageCount": 147,
+          "sumMs": 0.01841,
+          "maxMs": 0.000642
+        },
+        "wait/synch/mutex/innodb/dict_sys_mutex": {
+          "count": 76,
+          "directStageCount": 76,
+          "sumMs": 0.008944,
+          "maxMs": 0.004983
+        },
+        "wait/synch/mutex/innodb/dict_table_mutex": {
+          "count": 53,
+          "directStageCount": 53,
+          "sumMs": 0.007029,
+          "maxMs": 0.000742
+        },
+        "wait/synch/sxlock/innodb/dict_table_stats": {
+          "count": 5,
+          "directStageCount": 5,
+          "sumMs": 0.000872,
+          "maxMs": 0.000481
+        }
+      }
+    }
+  ],
+  "conditions": {
+    "photoHandles0": {
+      "drainP95Ms": 667.5,
+      "tailAuthWallMs": 53.725,
+      "wallP95Ms": 1.466901,
+      "openingTablesP95Ms": 1.188338,
+      "cpuP95Ms": 0.422643,
+      "medianRoundSumCondWaitMs": 6.32426
+    },
+    "photoHandles30": {
+      "drainP95Ms": 616.0,
+      "tailAuthWallMs": 49.375,
+      "wallP95Ms": 0.252559,
+      "openingTablesP95Ms": 0.042012,
+      "cpuP95Ms": 0.243802,
+      "medianRoundSumCondWaitMs": 0.0
+    }
+  },
+  "verified": {
+    "rounds": 4,
+    "roomRecoveries": 160,
+    "backlogSegments": 3200,
+    "profileSelects": 160,
+    "profileStatementHistoryComplete": true
+  }
+}

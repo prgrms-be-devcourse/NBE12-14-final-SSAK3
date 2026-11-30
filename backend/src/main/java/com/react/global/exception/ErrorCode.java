@@ -6,6 +6,7 @@ public enum ErrorCode {
 
     // 공통 요청 오류: 400
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
+    INVALID_PASSWORD(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
     INVALID_NICKNAME(HttpStatus.BAD_REQUEST, "닉네임이 올바르지 않습니다."),
     INVALID_POLL_OPTION(HttpStatus.BAD_REQUEST, "유효하지 않은 투표 선택지입니다."),
 
@@ -25,6 +26,9 @@ public enum ErrorCode {
 
     // 중복 및 상태 충돌: 409
     CONFLICT(HttpStatus.CONFLICT, "현재 상태와 충돌하는 요청입니다."),
+    WITHDRAWAL_CHANGED(HttpStatus.CONFLICT, "삭제 대상이 변경되었습니다. 최신 내역을 확인해 주세요."),
+    PROFILE_ACCOUNT_CHANGED(HttpStatus.CONFLICT, "로그인한 계정이 변경되었습니다. 프로필을 다시 확인해 주세요."),
+    LIVE_ROOM_EXISTS(HttpStatus.CONFLICT, "진행 중인 강연을 먼저 종료해 주세요."),
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     INVALID_ROOM_STATUS(HttpStatus.CONFLICT, "현재 강연 상태에서는 요청을 처리할 수 없습니다."),
     ROOM_NOT_LIVE(HttpStatus.CONFLICT, "진행 중인 강연이 아닙니다."),
@@ -35,6 +39,15 @@ public enum ErrorCode {
     ALREADY_VOTED(HttpStatus.CONFLICT, "이미 응답한 투표입니다."),
     ROOM_NOT_ENDED(HttpStatus.CONFLICT, "강연이 끝나면 회고 보고서가 자동으로 생성됩니다."),
     REPORT_INPUT_NOT_READY(HttpStatus.CONFLICT, "회고 보고서 생성에 필요한 데이터가 준비되지 않았습니다."),
+    REPORT_EXPORT_BUSY(HttpStatus.CONFLICT, "진행 중인 PDF 신청을 마친 뒤 다시 신청해 주세요."),
+    REPORT_EXPORT_NOT_READY(HttpStatus.CONFLICT, "내려받을 PDF가 아직 준비되지 않았습니다."),
+    REPORT_EXPORT_EXPIRED(HttpStatus.GONE, "PDF 보관 기간이 끝났습니다. 새로 신청해 주세요."),
+    REPORT_EXPORT_STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "PDF 저장 공간을 사용할 수 없습니다."),
+
+    // 서비스 운영 제한: 409
+    LIVE_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "동시에 진행할 수 있는 강연방 수를 초과했습니다."),
+    HOST_LIVE_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이미 진행 중인 강연이 있습니다."),
+    ROOM_PARTICIPANT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "강연방의 최대 청중 인원을 초과했습니다."),
 
     // 요청 제한: 429
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청 횟수가 초과되었습니다."),

@@ -26,6 +26,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.support.StaticApplicationContext;
+import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
@@ -105,6 +108,80 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
     }
 
     @Test
+    void 종료_gate는_완료된_첫_batch를_보존하고_다음_실행에서_남은_batch만_재개한다() {
+        insertDistinctMessages(101);
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        FakeLlm llm = new FakeLlm();
+        llm.afterFirstResponse = () -> stop(gate);
+
+        runLive(service(llm), gate);
+
+        long id = analysisId();
+        assertStatus("PROCESSING");
+        assertThat(llm.calls()).isEqualTo(1);
+        assertThat(batches.findByAnalysis(id)).extracting(AiAnalysisBatchRepository.Batch::status)
+                .containsExactly(AiAnalysisBatchStatus.COMPLETED, AiAnalysisBatchStatus.PENDING);
+        assertThat(count("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?", id)).isZero();
+
+        runLive(service(llm), new AiAnalysisShutdownGate());
+
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(2);
+        assertThat(batches.findByAnalysis(id)).extracting(AiAnalysisBatchRepository.Batch::status)
+                .containsExactly(AiAnalysisBatchStatus.COMPLETED, AiAnalysisBatchStatus.COMPLETED);
+    }
+
+    @Test
+    void 종료_gate는_Finalization의_신규_claim을_막고_다음_실행에서_기존_복구_경로로_처리한다() {
+        LocalDateTime endedAt = START.plusSeconds(30);
+        insertMessage("종료 직전 질문", START.plusSeconds(1));
+        jdbc.sql("UPDATE lecture_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?")
+                .params(endedAt, room.id()).update();
+        var endedRoom = new AiAnalysisFinalizationRepository.EndedRoom(room.id(), START, endedAt);
+        FakeLlm llm = new FakeLlm();
+        AiAnalysisShutdownGate stopped = new AiAnalysisShutdownGate();
+        stop(stopped);
+
+        new AiAnalysisFinalizationService(finalizations, analyses, service(llm), new AiAnalysisWindowCalculator(),
+                events, stopped).processRoom(endedRoom, 3, Duration.ofSeconds(90));
+
+        assertThat(count("SELECT COUNT(*) FROM ai_analysis_finalizations WHERE lecture_room_id = ?", room.id())).isZero();
+        assertThat(llm.calls()).isZero();
+
+        new AiAnalysisFinalizationService(finalizations, analyses, service(llm), new AiAnalysisWindowCalculator(),
+                events, new AiAnalysisShutdownGate()).processRoom(endedRoom, 3, Duration.ofSeconds(90));
+
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+        assertThat(finalizations.find(room.id()).status().name()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void 종료_gate가_Finalization의_현재_window_완료_후_활성화되면_lease를_해제하고_다음_실행에서_종결한다() {
+        LocalDateTime endedAt = START.plusSeconds(30);
+        insertMessage("종료 드레인 중 질문", START.plusSeconds(1));
+        jdbc.sql("UPDATE lecture_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?")
+                .params(endedAt, room.id()).update();
+        var endedRoom = new AiAnalysisFinalizationRepository.EndedRoom(room.id(), START, endedAt);
+        AiAnalysisShutdownGate gate = new AiAnalysisShutdownGate();
+        FakeLlm llm = new FakeLlm();
+        llm.afterFirstResponse = () -> stop(gate);
+
+        new AiAnalysisFinalizationService(finalizations, analyses, service(llm), new AiAnalysisWindowCalculator(),
+                events, gate).processRoom(endedRoom, 3, Duration.ofSeconds(90));
+
+        assertStatus("COMPLETED");
+        assertThat(finalizations.find(room.id()).status().name()).isEqualTo("PENDING");
+        assertThat(llm.calls()).isEqualTo(1);
+
+        new AiAnalysisFinalizationService(finalizations, analyses, service(llm), new AiAnalysisWindowCalculator(),
+                events, new AiAnalysisShutdownGate()).processRoom(endedRoom, 3, Duration.ofSeconds(90));
+
+        assertThat(finalizations.find(room.id()).status().name()).isEqualTo("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+    }
+
+    @Test
     void 본문_32001자는_분할하고_100개_이하와_빈_구간은_기존_경로를_유지한다() {
         insertMessage("A".repeat(31_999), START.plusSeconds(1));
         insertMessage("AB", START.plusSeconds(2));
@@ -143,6 +220,27 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM ai_llm_call_usages WHERE analysis_id = ?", id)).isEqualTo(3);
         service(llm).process(room.id(), START, START.plusSeconds(30));
         assertThat(llm.calls()).isEqualTo(3);
+    }
+
+    @Test
+    void 저장된_manifest_불일치는_Gemini_호출_없이_부모를_FAILED로_종결한다() {
+        insertDistinctMessages(101);
+        var acquired = analyses.acquire(room.id(), START, START.plusSeconds(30));
+        assertThat(analyses.markProcessing(acquired.analysis().id())).isTrue();
+        var input = preprocessor.preprocess(messages.findAudienceMessages(room.id(), START, START.plusSeconds(30)));
+        batches.initializeForProcessing(acquired.analysis().id(), splitter.split(input, 100, 32_000));
+        long representativeId = batches.findByAnalysis(acquired.analysis().id()).getFirst().inputManifest().messages()
+                .getFirst().representativeMessageId();
+        jdbc.sql("UPDATE chat_messages SET content = '변조된 질문' WHERE id = ?").param(representativeId).update();
+        FakeLlm llm = new FakeLlm();
+
+        var result = service(llm).process(room.id(), START, START.plusSeconds(30));
+
+        assertThat(result.status().name()).isEqualTo("FAILED");
+        assertThat(llm.calls()).isZero();
+        assertThat(jdbc.sql("SELECT error_message FROM ai_analyses WHERE id = ?").param(acquired.analysis().id())
+                .query(String.class).single()).isEqualTo("INPUT_MANIFEST_MISMATCH");
+        assertThat(count("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?", acquired.analysis().id())).isZero();
     }
 
     @Test
@@ -203,16 +301,185 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
     }
 
     @Test
-    void PENDING_단일_분석은_재개_확인만하고_Gemini를_자동_재호출하지_않는다() {
+    void PENDING_단일_분석은_기존_행을_재사용해_Gemini를_한번만_호출하고_완료한다() {
         insertMessage("짧은 질문", START.plusSeconds(1));
-        analyses.acquire(room.id(), START, START.plusSeconds(30));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
         FakeLlm llm = new FakeLlm();
 
         runLive(service(llm));
 
-        assertStatus("PENDING");
-        assertThat(batches.findByAnalysis(analysisId())).isEmpty();
+        assertStatus("COMPLETED");
+        assertThat(analysisId()).isEqualTo(pendingId);
+        assertThat(count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ?", room.id())).isEqualTo(1);
+        assertThat(batches.findByAnalysis(pendingId)).isEmpty();
+        assertThat(llm.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void 동일한_PENDING_단일_분석을_동시에_재개해도_Gemini는_한번만_호출한다() throws Exception {
+        insertMessage("동시 재개 질문", START.plusSeconds(1));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        FakeLlm llm = new FakeLlm();
+        llm.blockFirst = true;
+        AudienceAnalysisService audience = service(llm);
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> audience.process(room.id(), START, START.plusSeconds(30)));
+            assertThat(llm.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            var second = pool.submit(() -> audience.process(room.id(), START, START.plusSeconds(30)));
+            assertThat(second.get(5, TimeUnit.SECONDS).status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.PROCESSING);
+            assertThat(llm.calls()).isEqualTo(1);
+
+            llm.release.countDown();
+            assertThat(first.get(10, TimeUnit.SECONDS).status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.COMPLETED);
+        } finally {
+            llm.release.countDown();
+        }
+
+        assertThat(analysisId()).isEqualTo(pendingId);
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ?", room.id())).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?", pendingId)).isEqualTo(1);
+    }
+
+    @Test
+    void 신규_생성_작업자가_전처리중이어도_PENDING_복구_작업자가_먼저_권한을_얻으면_예외없이_수렴한다()
+            throws Exception {
+        insertMessage("신규 생성 경쟁 질문", START.plusSeconds(1));
+        BlockingPreprocessor slowPreprocessor = new BlockingPreprocessor();
+        FakeLlm llm = new FakeLlm();
+        llm.blockFirst = true;
+        AudienceAnalysisService creator = service(llm, batches, slowPreprocessor);
+        AudienceAnalysisService recoverer = service(llm);
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var created = pool.submit(() -> creator.process(room.id(), START, START.plusSeconds(30)));
+            assertThat(slowPreprocessor.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            var resumed = pool.submit(() -> recoverer.process(room.id(), START, START.plusSeconds(30)));
+            assertThat(llm.entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            slowPreprocessor.release.countDown();
+            assertThat(created.get(5, TimeUnit.SECONDS).status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.PROCESSING);
+            assertThat(llm.calls()).isEqualTo(1);
+
+            llm.release.countDown();
+            assertThat(resumed.get(10, TimeUnit.SECONDS).status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.COMPLETED);
+        } finally {
+            slowPreprocessor.release.countDown();
+            llm.release.countDown();
+        }
+
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ?", room.id())).isEqualTo(1);
+    }
+
+    @Test
+    void stale_recovery가_먼저_PENDING을_종결하면_단일_분석을_재개하지_않는다() {
+        insertMessage("stale 우선 질문", START.plusSeconds(1));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        makeCreatedAtStale(pendingId);
+        FakeLlm llm = new FakeLlm();
+
+        assertThat(analyses.abortStaleInFlight(Duration.ofMinutes(2))).isEqualTo(1);
+        var result = service(llm).process(room.id(), START, START.plusSeconds(30));
+
+        assertThat(result.status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.FAILED);
         assertThat(llm.calls()).isZero();
+        assertStatus("FAILED");
+        assertThat(count("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?", pendingId)).isZero();
+    }
+
+    @Test
+    void PENDING_재개가_먼저_PROCESSING을_획득하면_stale_recovery는_종결하지_않는다() throws Exception {
+        insertMessage("재개 우선 질문", START.plusSeconds(1));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        makeCreatedAtStale(pendingId);
+        FakeLlm llm = new FakeLlm();
+        llm.blockFirst = true;
+
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var resumed = pool.submit(() -> service(llm).process(room.id(), START, START.plusSeconds(30)));
+            assertThat(llm.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(analyses.abortStaleInFlight(Duration.ofMinutes(2))).isZero();
+            llm.release.countDown();
+            assertThat(resumed.get(10, TimeUnit.SECONDS).status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.COMPLETED);
+        } finally {
+            llm.release.countDown();
+        }
+
+        assertThat(analysisId()).isEqualTo(pendingId);
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void 기존_PROCESSING_단일_분석은_Gemini를_자동_재호출하지_않는다() {
+        insertMessage("처리 중 질문", START.plusSeconds(1));
+        long analysisId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        assertThat(analyses.markProcessing(analysisId)).isTrue();
+        FakeLlm llm = new FakeLlm();
+
+        var result = service(llm).process(room.id(), START, START.plusSeconds(30));
+
+        assertThat(result.status()).isEqualTo(com.react.ai.domain.AiAnalysisStatus.PROCESSING);
+        assertThat(llm.calls()).isZero();
+        assertStatus("PROCESSING");
+    }
+
+    @Test
+    void PENDING_복구시_현재_메시지수가_상한을_넘으면_배치_경로로_한번만_완료한다() {
+        long firstId = insertMessage("초기 질문", START.plusSeconds(1));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        List<Long> laterIds = insertDistinctMessages(100);
+        FakeLlm llm = new FakeLlm();
+
+        runLive(service(llm));
+
+        assertThat(analysisId()).isEqualTo(pendingId);
+        assertStatus("COMPLETED");
+        assertThat(batches.findByAnalysis(pendingId)).hasSize(2);
+        assertThat(llm.calls()).isEqualTo(2);
+        assertThat(linkedIds(pendingId)).containsExactlyInAnyOrderElementsOf(
+                java.util.stream.Stream.concat(java.util.stream.Stream.of(firstId), laterIds.stream()).toList());
+        assertThat(count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ?", room.id())).isEqualTo(1);
+    }
+
+    @Test
+    void PENDING_단일_분석을_LIVE와_Finalization이_동시에_재개해도_Gemini는_한번만_호출한다() throws Exception {
+        insertMessage("LIVE 종료 경합 질문", START.plusSeconds(1));
+        long pendingId = analyses.acquire(room.id(), START, START.plusSeconds(30)).analysis().id();
+        FakeLlm llm = new FakeLlm();
+        llm.blockFirst = true;
+        AudienceAnalysisService audience = service(llm);
+        var finalizer = new AiAnalysisFinalizationService(finalizations, analyses, audience,
+                new AiAnalysisWindowCalculator(), events);
+
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var live = pool.submit(() -> runLive(audience));
+            assertThat(llm.entered.await(5, TimeUnit.SECONDS)).isTrue();
+            jdbc.sql("UPDATE lecture_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?")
+                    .params(START.plusSeconds(30), room.id()).update();
+
+            var finalization = pool.submit(() -> finalizer.processPendingRooms(5, 3, Duration.ofSeconds(90)));
+            finalization.get(5, TimeUnit.SECONDS);
+            assertThat(llm.calls()).isEqualTo(1);
+
+            llm.release.countDown();
+            live.get(10, TimeUnit.SECONDS);
+            finalizer.processPendingRooms(5, 3, Duration.ofSeconds(90));
+        } finally {
+            llm.release.countDown();
+        }
+
+        assertThat(analysisId()).isEqualTo(pendingId);
+        assertStatus("COMPLETED");
+        assertThat(llm.calls()).isEqualTo(1);
+        assertThat(finalizations.find(room.id()).status().name()).isEqualTo("COMPLETED");
+        assertThat(count("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?", pendingId)).isEqualTo(1);
     }
 
     @Test
@@ -369,6 +636,11 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
     }
 
     private AudienceAnalysisService service(FakeLlm llm, AiAnalysisBatchRepository batchRepository) {
+        return service(llm, batchRepository, preprocessor);
+    }
+
+    private AudienceAnalysisService service(FakeLlm llm, AiAnalysisBatchRepository batchRepository,
+                                            AudienceMessagePreprocessor messagePreprocessor) {
         var batchService = new AudienceAnalysisBatchService(analyses, batchRepository, attempts, restorer, llm,
                 parser, usages, RETRY, COST);
         var props = new GeminiAudienceAnalysisProperties("", "fake-model", "", null, null,
@@ -376,18 +648,27 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
         var coordinator = new AudienceAnalysisBatchCoordinator(analyses, batchRepository, splitter, batchService,
                 restorer, parser, completions, props, SCHEDULER);
         return new AudienceAnalysisService(analyses, messages, llm, parser, RETRY, usages,
-                COST, completions, preprocessor, coordinator);
+                COST, completions, messagePreprocessor, coordinator);
     }
 
     private void runLive(AudienceAnalysisService service) {
+        runLive(service, new AiAnalysisShutdownGate());
+    }
+
+    private void runLive(AudienceAnalysisService service, AiAnalysisShutdownGate gate) {
         Clock clock = Clock.fixed(START.plusSeconds(31).atZone(ZoneId.of("Asia/Seoul")).toInstant(),
                 ZoneId.of("Asia/Seoul"));
         AiAnalysisTargetRoomRepository selectedRoom = mock(AiAnalysisTargetRoomRepository.class);
         when(selectedRoom.findLiveRoomsWithStartedAt())
                 .thenReturn(List.of(new AiAnalysisTargetRoomRepository.LiveRoom(room.id(), START)));
         new AudienceAnalysisScheduler(selectedRoom, analyses, service, new AiAnalysisWindowCalculator(), clock,
-                SCHEDULER, new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()))
+                SCHEDULER, new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()),
+                new ConcurrentTaskExecutor(Runnable::run), gate)
                 .processCompletedRegularWindows();
+    }
+
+    private void stop(AiAnalysisShutdownGate gate) {
+        gate.onContextClosed(new ContextClosedEvent(new StaticApplicationContext()));
     }
 
     private Room insertRoom() {
@@ -433,6 +714,11 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
                 .query(String.class).single()).isEqualTo(status);
     }
 
+    private void makeCreatedAtStale(long analysisId) {
+        jdbc.sql("UPDATE ai_analyses SET created_at = DATE_SUB(CURRENT_TIMESTAMP, INTERVAL 3 MINUTE) WHERE id = ?")
+                .param(analysisId).update();
+    }
+
     private long count(String sql, long id) {
         return jdbc.sql(sql).param(id).query(Long.class).single();
     }
@@ -462,6 +748,38 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
             }
             return delegate.initializeForProcessing(analysisId, pending);
         }
+
+        @Override
+        public Initialization initializePendingForProcessing(long analysisId,
+                                                              List<com.react.ai.dto.AudienceAnalysisBatch> pending) {
+            if (fail.compareAndSet(true, false)) {
+                throw new DataAccessResourceFailureException("temporary initialization failure");
+            }
+            return delegate.initializePendingForProcessing(analysisId, pending);
+        }
+    }
+
+    private static final class BlockingPreprocessor extends AudienceMessagePreprocessor {
+        private final CountDownLatch entered = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicBoolean first = new AtomicBoolean(true);
+
+        @Override
+        public com.react.ai.dto.PreprocessedAudienceMessages preprocess(
+                List<com.react.ai.dto.AudienceMessage> messages) {
+            if (first.compareAndSet(true, false)) {
+                entered.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("전처리 경쟁 테스트 대기 시간이 초과되었습니다.");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("전처리 경쟁 테스트가 인터럽트되었습니다.", e);
+                }
+            }
+            return super.preprocess(messages);
+        }
     }
 
     private static class FakeLlm implements AudienceAnalysisLlmClient {
@@ -470,6 +788,7 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
         private final CountDownLatch release = new CountDownLatch(1);
         private volatile boolean failAfterFirst;
         private volatile boolean blockFirst;
+        private volatile Runnable afterFirstResponse;
 
         @Override
         public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> input) {
@@ -489,9 +808,13 @@ class AudienceAnalysisBatchEndToEndIntegrationTest {
             }
             String ids = input.stream().map(message -> Long.toString(message.messageId()))
                     .collect(java.util.stream.Collectors.joining(","));
-            return new AudienceAnalysisLlmResponse("{\"topics\":[{\"topic\":\"질문\","
+            AudienceAnalysisLlmResponse response = new AudienceAnalysisLlmResponse("{\"topics\":[{\"topic\":\"질문\","
                     + "\"summary\":\"청중 질문이 나왔습니다.\",\"category\":\"QUESTION\","
                     + "\"sourceMessageIds\":[" + ids + "]}]}", "fake-model");
+            if (number == 1 && afterFirstResponse != null) {
+                afterFirstResponse.run();
+            }
+            return response;
         }
 
         int calls() { return calls.get(); }

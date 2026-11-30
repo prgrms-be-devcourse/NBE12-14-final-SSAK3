@@ -1,0 +1,753 @@
+{
+  "uid": "stt-report-contention",
+  "title": "STT 저장 지연과 보고서 생성",
+  "description": "동일한 방 수와 청중 수에서 보고서 생성을 0건(A), 2건(B) 시작했을 때의 STT 저장 지연과 DB 커넥션 풀을 비교합니다. 규모 확장 실험의 B에서는 측정 도중 백그라운드 보고서를 시작합니다. 규모별 방 수와 실제 보고서 처리 구간은 해당 실험의 comparison.json에서 확인할 수 있습니다.",
+  "tags": [
+    "k6",
+    "STT",
+    "report"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "experiment",
+        "label": "실험",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "react-prometheus"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(hikaricp_connections_max, experiment)",
+          "label": "experiment",
+          "metric": "hikaricp_connections_max",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": []
+      },
+      {
+        "name": "variant",
+        "label": "조건",
+        "description": "A는 보고서 0건, B는 보고서 2건입니다.",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "react-prometheus"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(hikaricp_connections_max{experiment=~\"${experiment:regex}\"}, variant)",
+          "label": "variant",
+          "metric": "hikaricp_connections_max{experiment=~\"${experiment:regex}\"}",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": []
+      },
+      {
+        "name": "round_id",
+        "label": "A/B 비교 번호",
+        "description": "같은 번호의 A와 B에는 동일한 방 수와 청중 수를 적용합니다. 규모 확장 실험의 comparison.json에서 round에 대응하는 rooms를 확인할 수 있습니다.",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "react-prometheus"
+        },
+        "query": {
+          "qryType": 1,
+          "query": "label_values(hikaricp_connections_max{experiment=~\"${experiment:regex}\"}, round_id)",
+          "label": "round_id",
+          "metric": "hikaricp_connections_max{experiment=~\"${experiment:regex}\"}",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all",
+          "selected": true
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "STT 저장 응답 시간",
+      "description": "k6가 전송한 p95와 최대 지연입니다. 회차 전체 p95는 실행 폴더의 k6 요약에서 확인합니다. 확장 실험에서는 성공한 STT 요청의 JDBC 커넥션 획득 시간도 비교합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * k6_stt_mixed_save_ms_p95{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * k6_stt_mixed_save_ms_max{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "최대 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "C",
+          "expr": "1000 * k6_stt_mixed_stt_acquire_ms_p95{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "STT JDBC 획득 p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "투표 응답이 몰린 5초의 STT",
+      "description": "투표를 시작한 15초부터 20초 전까지 전송한 STT 요청을 따로 집계합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * k6_stt_mixed_burst_ms_p95{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * k6_stt_mixed_burst_ms_max{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "최대 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "DB 커넥션 사용량",
+      "description": "같은 회차에 연결된 일회용 백엔드의 Hikari 사용량과 최대치입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "사용 중 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_max{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "최대 풀 크기 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "DB 커넥션 대기 요청",
+      "description": "1초마다 샘플링한 Hikari 획득 대기 요청 수입니다. 짧게 끝난 대기는 샘플 사이에서 발생할 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_pending{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "대기 중 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "DB 커넥션 획득 시간",
+      "description": "평균은 최근 10초의 타이머 증가량으로 계산합니다. 최대는 Micrometer 시간 창 값으로, 측정 직전의 지연이 일부 남을 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * rate(hikaricp_connections_acquire_seconds_sum{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s]) / rate(hikaricp_connections_acquire_seconds_count{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s])",
+          "legendFormat": "10초 평균 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * hikaricp_connections_acquire_seconds_max{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "시간 창 최대 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "C",
+          "expr": "1000 * histogram_quantile(0.95, rate(hikaricp_connections_acquire_seconds_bucket{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s]))",
+          "legendFormat": "10초 히스토그램 추정 p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Prometheus 수집 상태",
+      "description": "1이면 해당 백엔드에서 Actuator 지표 수집에 성공한 시점입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"stt-mixed-backend\",experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "수집 성공 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "STT 저장 요청과 성공",
+      "description": "같은 시간대의 시도·성공 누적 건수를 비교합니다. 성공 지연 표본이 없더라도 시도 건수를 볼 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "k6_stt_mixed_save_attempts_total{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "요청 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "k6_stt_mixed_save_success_total{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "성공 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "투표·이해도 응답 시점",
+      "description": "방마다 일반 투표 또는 이해도 체크에 응답합니다. 두 유형을 합산한 누적 요청과 성공 건수입니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "k6_stt_mixed_vote_attempts_total{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "요청 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "k6_stt_mixed_votes_success_total{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "성공 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "커넥션을 빌린 시간",
+      "description": "반납된 커넥션의 사용 시간입니다. 최근 10초간 평균과 Micrometer 시간 창 최대값을 표시합니다. 요청이 진행 중인 동안은 사용량 패널에서 확인합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * rate(hikaricp_connections_usage_seconds_sum{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s]) / rate(hikaricp_connections_usage_seconds_count{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s])",
+          "legendFormat": "10초 평균 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * hikaricp_connections_usage_seconds_max{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "시간 창 최대 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "커넥션 획득 지연과 타임아웃",
+      "description": "10ms·100ms를 넘긴 성공 획득과 Hikari 타임아웃의 초당 건수입니다. 임계값 초과 건수는 테스트 프로필의 버킷으로 계산합니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(hikaricp_connections_acquire_seconds_count{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s]) - ignoring(le) rate(hikaricp_connections_acquire_seconds_bucket{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\",le=\"0.01\"}[10s])",
+          "legendFormat": "10ms 초과 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(hikaricp_connections_acquire_seconds_count{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s]) - ignoring(le) rate(hikaricp_connections_acquire_seconds_bucket{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\",le=\"0.1\"}[10s])",
+          "legendFormat": "100ms 초과 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "C",
+          "expr": "rate(hikaricp_connections_timeout_total{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}[10s])",
+          "legendFormat": "타임아웃 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "STT 요청 발행 지연",
+      "description": "예정한 발언 시각에서 요청을 발행할 때까지의 지연과 저장 응답까지 걸린 시간을 비교합니다. 채팅·투표가 몰리는 동안 부하 발생기의 타이머 지연도 확인할 수 있습니다.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "react-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "interval": "1s",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "showPoints": "auto",
+            "spanNulls": false,
+            "pointSize": 3
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * k6_stt_mixed_stt_dispatch_lag_ms_p95{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "발행 지연 p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * k6_stt_mixed_stt_scheduled_to_ack_ms_p95{experiment=~\"${experiment:regex}\",variant=~\"${variant:regex}\",round_id=~\"${round_id:regex}\"}",
+          "legendFormat": "예정 시각부터 저장 완료 p95 · {{variant}} / {{round_id}}",
+          "range": true,
+          "instant": false,
+          "interval": "1s"
+        }
+      ]
+    }
+  ]
+}

@@ -29,6 +29,7 @@ function fixture(saved) {
       return { sttSessionId: 7, status: 'RECORDING', canRecord: true, startedAt: instant, serverTime: clock.serverTime }
     },
     send: async (id, item) => { calls.push(['send', structuredClone(item)]); return { gapId: 9 } },
+    sendBatch: async (id, items) => { calls.push(['batch', structuredClone(items)]) },
     stop: async (id, reason) => { calls.push(['stop', reason]); return { sttSessionId: id, status: reason === 'ERROR' ? 'ERROR' : 'STOPPED', canRecord: false } },
   }
   const store = { load: async () => structuredClone(snapshot), save: async value => {
@@ -145,6 +146,142 @@ test('lost segment response retries unchanged payload and does not confuse netwo
   await f.recorder.retry()
   assert.deepEqual(requests[0], requests[1])
   assert.equal(f.recorder.getSnapshot().pending, 0)
+  await f.recorder.dispose()
+})
+
+function utterances(count, prefix) {
+  return { finals: Array.from({ length: count }, (_, i) => ({ ...segment, transcript: `${prefix} ${i + 1}` })), interim: '' }
+}
+
+test('automatic recovery drains only the captured backlog in groups of five and keeps live finals single', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  f.emit(utterances(2, 'live before'))
+  await f.recorder.draining
+  const single = f.api.send
+  f.api.send = async () => { throw new TypeError('offline') }
+  f.emit(utterances(12, 'backlog'))
+  await f.recorder.draining
+  f.api.send = single
+
+  const batch = f.api.sendBatch
+  const firstBatch = gate()
+  f.api.sendBatch = async (id, items) => {
+    await batch(id, items)
+    await firstBatch.promise
+  }
+  f.timers.get(f.recorder.retryTimer).fn()
+  await tick()
+  f.emit(utterances(2, 'live after'))
+  assert.deepEqual(f.calls.filter(([kind]) => kind === 'batch').map(([, items]) => items.length), [5])
+  firstBatch.release()
+  await f.recorder.draining
+  const batches = f.calls.filter(([kind]) => kind === 'batch').map(([, items]) => items)
+  assert.deepEqual(batches.map(items => items.length), [5, 5, 2])
+  assert.deepEqual(batches.flat().map(x => x.body.transcript), utterances(12, 'backlog').finals.map(x => x.transcript))
+  assert.deepEqual(f.calls.filter(([kind]) => kind === 'send').map(([, item]) => item.body.transcript),
+    ['live before 1', 'live before 2', 'live after 1', 'live after 2'])
+  assert.equal(f.recorder.getSnapshot().pending, 0)
+  await f.recorder.dispose()
+})
+
+test('hard reload replays a lost short batch unchanged when new live finals reached disk during recovery authentication', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  f.api.send = async () => { throw new TypeError('offline') }
+  f.emit(utterances(2, 'first'))
+  await f.recorder.draining
+  const auth = gate()
+  const lost = gate()
+  f.api.me = async () => { await auth.promise; return { userId: 1 } }
+  let original
+  f.api.sendBatch = async (id, items) => {
+    original = structuredClone(items)
+    await lost.promise
+    throw new TypeError('lost acknowledgement')
+  }
+  const retry = f.recorder.retry()
+  f.emit(utterances(3, 'later'))
+  await f.recorder.saving
+  auth.release()
+  await tick()
+  assert.equal(original.length, 2)
+  // Freeze the last actual IndexedDB snapshot while the server response is still in flight.
+  // No dispose or additional persist is possible in a hard reload.
+  const restored = fixture(structuredClone(f.snapshot()))
+  await restored.recorder.init()
+  await restored.recorder.draining
+  const batches = restored.calls.filter(([kind]) => kind === 'batch').map(([, items]) => items)
+  assert.deepEqual(batches.map(items => items.length), [2, 3])
+  assert.deepEqual(batches[0], original)
+  assert.equal(restored.recorder.getSnapshot().pending, 0)
+  await restored.recorder.dispose()
+  lost.release()
+  await retry
+  await f.recorder.dispose()
+})
+
+test('an IndexedDB stall during recovery does not prevent batch acknowledgements from securing the finals', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  const disk = gate()
+  f.store.save = () => disk.promise
+  f.api.send = async () => { throw new TypeError('offline') }
+  f.emit(utterances(3, 'uncopied'))
+  await f.recorder.draining
+  assert.equal(f.recorder.getSnapshot().unsecuredSegmentCount, 3)
+  const retry = f.recorder.retry()
+  await tick()
+  assert.deepEqual(f.calls.filter(([kind]) => kind === 'batch').map(([, items]) => items.length), [3])
+  assert.equal(f.recorder.getSnapshot().unsecuredSegmentCount, 0)
+  disk.release()
+  await retry
+  await f.recorder.dispose()
+})
+
+test('recovered batches never cross a queued gap and finish before a pending stop', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  f.api.send = async () => { throw new TypeError('offline') }
+  f.emit(utterances(3, 'before gap'))
+  await f.recorder.draining
+  await f.end('not-allowed')
+  await f.recorder.start()
+  f.emit(utterances(4, 'after gap'))
+  const saved = structuredClone(f.recorder.data)
+  saved.stopReason = 'MANUAL_STOP'
+  await f.recorder.dispose()
+  const restored = fixture(saved)
+  await restored.recorder.init()
+  await restored.recorder.draining
+  assert.deepEqual(restored.calls.map(([type, value]) => type === 'batch' ? value.length : type === 'send' ? value.kind : type),
+    ['start', 3, 'gapOpen', 'gapClose', 4, 'stop'])
+  assert.equal(restored.calls.find(([, item]) => item?.kind === 'gapClose')[1].gapId, 9)
+  await restored.recorder.dispose()
+})
+
+test('a rejected batch is retried from its head; only the rejected item and unconfirmed suffix are archived', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  f.api.send = async () => { throw new TypeError('offline') }
+  f.emit(utterances(5, 'line'))
+  await f.recorder.draining
+  const attempted = []
+  f.api.sendBatch = async () => { attempted.push('batch'); throw new ApiError(409, 'CONFLICT') }
+  f.api.send = async (id, item) => {
+    attempted.push(item.body.transcript)
+    if (item.body.transcript === 'line 3') throw new ApiError(409, 'CONFLICT')
+  }
+  await f.recorder.retry()
+  assert.deepEqual(attempted, ['batch', 'line 1', 'line 2', 'line 3'])
+  assert.deepEqual(f.recorder.data.archived.filter(x => x.kind === 'segment').map(x => x.body.transcript),
+    ['line 3', 'line 4', 'line 5'])
+  assert.equal(f.recorder.data.queue.length, 0)
   await f.recorder.dispose()
 })
 

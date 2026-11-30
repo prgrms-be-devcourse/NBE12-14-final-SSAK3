@@ -1,0 +1,37 @@
+@page {
+    size: A4;
+    margin: 17mm 19mm 19mm;
+    @bottom-left {
+        content: "RE:ACT   /   강연 회고 보고서";
+        font-family: NanumGothic;
+        font-size: 8pt;
+        color: #596669;
+    }
+    @bottom-right {
+        content: counter(page) " / " counter(pages);
+        font-family: NanumGothic;
+        font-size: 8pt;
+        color: #596669;
+    }
+}
+body {
+    font-family: NanumGothic;
+    font-size: 10pt;
+    color: #172a30;
+    line-height: 1.55;
+    margin: 0;
+    word-wrap: break-word;
+}
+h1, h2, h3, h4 { page-break-after: avoid; line-height: 1.35; }
+h1 { margin: 0 0 4pt; font-size: 24pt; color: #132f34; }
+h2 { border-top: 1.5pt solid #23665d; padding-top: 7pt; margin: 15pt 0 6pt; font-size: 16pt; }
+h3 { color: #17584f; font-size: 12pt; margin: 10pt 0 3pt; }
+h4 { font-size: 10pt; margin: 6pt 0 2pt; }
+p { margin: 2pt 0 5pt; orphans: 2; widows: 2; white-space: pre-wrap; }
+.kicker { font-size: 9pt; color: #17584f; font-weight: bold; }
+.meta, .ref { font-size: 8.5pt; color: #506269; }
+.ref { margin: 2pt 0; }
+a { color: #17584f; text-decoration: underline; }
+.note { border-left: 2pt solid #ad7433; padding-left: 6pt; color: #69471e; }
+.source { border-left: 1pt solid #b2c8c2; padding-left: 6pt; }
+.poll { page-break-inside: avoid; }

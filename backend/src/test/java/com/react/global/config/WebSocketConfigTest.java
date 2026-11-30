@@ -9,6 +9,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.simp.config.ChannelRegistration;
+import org.springframework.messaging.simp.config.TaskExecutorRegistration;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
@@ -22,8 +23,11 @@ import static org.mockito.Mockito.*;
 
 class WebSocketConfigTest {
 
+    private static final int INBOUND_THREADS = 16;
+
     private ChannelInterceptor interceptor;
     private MessageChannel channel;
+    private TaskExecutorRegistration inboundExecutor;
 
     @BeforeEach
     void setUp() {
@@ -31,10 +35,13 @@ class WebSocketConfigTest {
                 mock(StompSessionAuthInterceptor.class);
 
         WebSocketConfig config =
-                new WebSocketConfig("http://localhost:5173", authInterceptor);
+                new WebSocketConfig("http://localhost:5173", authInterceptor, INBOUND_THREADS);
 
         ChannelRegistration registration =
                 mock(ChannelRegistration.class);
+
+        inboundExecutor = mock(TaskExecutorRegistration.class, RETURNS_SELF);
+        when(registration.taskExecutor()).thenReturn(inboundExecutor);
 
         config.configureClientInboundChannel(registration);
 
@@ -50,6 +57,12 @@ class WebSocketConfigTest {
 
         interceptor = registered.get(1);
         channel = mock(MessageChannel.class);
+    }
+
+    @Test
+    void 수신_스레드_수를_설정값으로_고정한다() {
+        verify(inboundExecutor).corePoolSize(INBOUND_THREADS);
+        verify(inboundExecutor).maxPoolSize(INBOUND_THREADS);
     }
 
     @ParameterizedTest

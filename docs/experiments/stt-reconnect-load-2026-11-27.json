@@ -1,0 +1,59 @@
+{
+  "date": "2026-11-27",
+  "timeZone": "Asia/Seoul",
+  "target": "local",
+  "runId": "20261127-141126-3544dc204a",
+  "command": "python infra/k6/stt_load.py 40",
+  "parameters": {
+    "rooms": 40,
+    "backlog": 20,
+    "offlineSeconds": 10
+  },
+  "latencyMs": {
+    "stt_live_save_ms": {
+      "min": 7.726,
+      "med": 9.005,
+      "p(95)": 10.857,
+      "p(99)": 16.677,
+      "max": 20.169
+    },
+    "stt_segment_save_ms": {
+      "min": 9.36,
+      "med": 60.395,
+      "p(95)": 116.728,
+      "p(99)": 126.631,
+      "max": 158.623
+    },
+    "stt_backlog_drain_ms": {
+      "min": 1318,
+      "med": 1423,
+      "p(95)": 1450,
+      "p(99)": 1450,
+      "max": 1450
+    },
+    "stt_reconnect_offset_ms": {
+      "min": 0,
+      "med": 1,
+      "p(95)": 2,
+      "p(99)": 2,
+      "max": 2
+    }
+  },
+  "counts": {
+    "stt_segments_created": 840,
+    "stt_backlog_replays": 40,
+    "stt_rooms_drained": 40,
+    "stt_end_race_verified": 1
+  },
+  "httpFailureRate": 0,
+  "failedChecks": 0,
+  "dbVerification": {
+    "rooms": 40,
+    "backlog": 20,
+    "expectedSegments": 840,
+    "storedSegments": 841,
+    "endRaceSegments": 1,
+    "verified": 40,
+    "failures": []
+  }
+}
