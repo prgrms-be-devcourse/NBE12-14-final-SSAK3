@@ -23,7 +23,7 @@ import {
 
 import './ui/theme.css'
 
-createRoot(document.getElementById('root')).render(
+const render = () => createRoot(document.getElementById('root')).render(
     <React.StrictMode>
       <BrowserRouter>
         <Routes>
@@ -112,3 +112,7 @@ createRoot(document.getElementById('root')).render(
       </BrowserRouter>
     </React.StrictMode>,
 )
+
+// 개발 서버에서는 /host/rooms/9999 로 가짜 데이터의 종료된 강연을 볼 수 있다. 운영 빌드에서는 이 분기가 빠진다.
+if (import.meta.env.DEV) import('./dev/demoApi.js').then(render, render)
+else render()
