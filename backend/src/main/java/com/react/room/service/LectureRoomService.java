@@ -2,6 +2,7 @@ package com.react.room.service;
 
 import com.react.auth.entity.User;
 import com.react.auth.repository.UserRepository;
+import com.react.auth.security.HostPrincipal;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
 import com.react.poll.service.PollService;
@@ -98,7 +99,9 @@ public class LectureRoomService {
             CreateRoomRequest request,
             Authentication authentication
     ) {
-        User host = requireHost(authentication);
+        // 탈퇴 확정과 새 방 생성은 같은 계정 행을 먼저 잠근다.
+        User host = userRepository.findForUpdate(requireHost(authentication).getId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHENTICATED));
         String joinCode = generateUniqueJoinCode();
 
         LectureRoom room = new LectureRoom(
@@ -482,7 +485,10 @@ public class LectureRoomService {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
 
-        return userRepository.findByEmail(authentication.getName())
+        var currentUser = authentication.getPrincipal() instanceof HostPrincipal host
+                ? userRepository.findById(host.userId())
+                : userRepository.findByEmail(authentication.getName());
+        return currentUser
                 .orElseThrow(() ->
                         new BusinessException(ErrorCode.UNAUTHENTICATED)
                 );

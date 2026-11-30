@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -65,7 +66,14 @@ public class ReportAttemptRepository {
     /** The provider metadata must be verified before attaching an ID discovered via webhook. */
     @Transactional
     public Optional<Attempt> attach(UUID attemptKey, String responseId) {
-        if (!lockReport(attemptKey)) return Optional.empty();
+        if (!lockReport(attemptKey)) {
+            // POST 응답이나 검증된 웹훅보다 강연자 탈퇴가 먼저 커밋된 경우다.
+            jdbc.sql("""
+                    UPDATE withdrawn_report_attempts SET response_id=?, next_action_at=UTC_TIMESTAMP(6)
+                    WHERE attempt_key=? AND response_id IS NULL
+                    """).params(responseId, attemptKey.toString()).update();
+            return Optional.empty();
+        }
         // The retention deadline applies even if the periodic cleanup has not run yet.
         expireIfDue(attemptKey);
         try {
@@ -255,10 +263,12 @@ public class ReportAttemptRepository {
         jdbc.sql("""
                 UPDATE report_generation_attempts SET state='FINISHED' WHERE response_id=? AND state='DELETE_PENDING'
                 """).param(responseId).update();
+        jdbc.sql("DELETE FROM withdrawn_report_attempts WHERE response_id=?").param(responseId).update();
     }
 
     public void deferDelete(String responseId) {
         defer("report_generation_attempts", "state='DELETE_PENDING'", responseId);
+        defer("withdrawn_report_attempts", "TRUE", responseId);
     }
 
     public void deferResponse(String responseId) {
@@ -277,7 +287,11 @@ public class ReportAttemptRepository {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<String> dueDeletes(int limit) {
-        return claim("report_generation_attempts", "state='DELETE_PENDING'", limit);
+        var ids = new ArrayList<>(claim("withdrawn_report_attempts", "response_id IS NOT NULL", limit));
+        if (ids.size() < limit) {
+            ids.addAll(claim("report_generation_attempts", "state='DELETE_PENDING'", limit - ids.size()));
+        }
+        return ids;
     }
 
     // Only fixed internal table names and predicates enter these queries. Commit a fresh due time

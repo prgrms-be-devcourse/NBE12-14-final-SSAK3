@@ -7,6 +7,8 @@ import { PollCreatePanel } from '../poll/PollCreatePanel.jsx'
 import { UnderstandingRounds } from '../poll/UnderstandingRounds.jsx'
 import { UnderstandingSummary } from '../poll/UnderstandingSummary.jsx'
 import { PollResults } from '../poll/PollResults.jsx'
+import { LiveRoomWorkspace } from './live/LiveRoomWorkspace.jsx'
+import { EndedQuestionManagement } from './EndedQuestionManagement.jsx'
 
 const compactLayout = '(max-width: 960px)'
 const tabs = [{ id: 'ai', label: 'AI 요약' }, { id: 'chat', label: '채팅' }]
@@ -21,11 +23,20 @@ function isCompact() {
   return window.matchMedia(compactLayout).matches
 }
 
-export function RoomWorkspace({ room, userId, onRecorder, ending, onAccessError }) {
+export function RoomWorkspace(props) {
+  if (props.room.status === 'LIVE') {
+    return <LiveRoomWorkspace {...props} />
+  }
+
+  return <LegacyRoomWorkspace {...props} />
+}
+
+function LegacyRoomWorkspace({ room, userId, onRecorder, ending, onAccessError }) {
   const compact = useSyncExternalStore(watchLayout, isCompact)
   const [activeTab, setActiveTab] = useState('ai')
   const rememberChatPosition = useRef(null)
   const live = room.status === 'LIVE'
+  const ended = room.status === 'ENDED'
 
   function selectTab(target) {
     if (activeTab === 'chat' && target !== 'chat') rememberChatPosition.current?.()
@@ -69,7 +80,19 @@ export function RoomWorkspace({ room, userId, onRecorder, ending, onAccessError 
     </div>}
 
     <div className="room-insights" {...panelProps('ai')}>
-      <AudienceRoomPanel roomId={room.roomId} onAccessError={onAccessError} />
+      <AudienceRoomPanel
+          roomId={room.roomId}
+          onAccessError={onAccessError}
+          renderPanel={ended
+              ? ({ state, actions }) => (
+                  <EndedQuestionManagement
+                      roomId={room.roomId}
+                      state={state}
+                      actions={actions}
+                  />
+              )
+              : undefined}
+      />
     </div>
 
     <div className="room-chat" {...panelProps('chat')}>

@@ -9,7 +9,7 @@ export async function setupHostRoom(context, status = 'LIVE') {
     })
   })
   await context.route(url => url.pathname === '/api/v1/rooms/home', route =>
-    route.fulfill({ json: { data: { liveRooms: [], readyRooms: { rooms: [], nextCursor: null } } } }))
+      route.fulfill({ json: { data: { liveRooms: [], readyRooms: { rooms: [], nextCursor: null } } } }))
   const room = { status, endedAt: '2026-11-19T02:00:00Z', failDetail: false, start: 'ok', end: 'ok', events: [], records: null, messages: [] }
   await context.route('**/api/v1/rooms/10{,/**}', async route => {
     const req = route.request()
@@ -35,6 +35,7 @@ export async function setupHostRoom(context, status = 'LIVE') {
     if (path === '/invitation') return ok({ joinCode: 'ABC123', joinUrl: 'https://example.test/join/ABC123',
       qrText: 'https://example.test/join/ABC123' })
     if (path === '/ai/analyses') return ok({ roomId: 10, analyses: [] })
+    if (path === '/ai/question-groups') return ok({ roomId: 10, questionGroups: [], nextCursor: null })
     if (path === '/messages') return ok({ messages: room.messages, nextCursor: null, hasNext: false })
     if (path === '/stt/segments' && room.records) return ok(room.records)
     return route.fallback()

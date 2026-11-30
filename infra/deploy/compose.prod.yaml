@@ -73,6 +73,7 @@ services:
 
       # Redis
       REDIS_HOST: redis
+      APP_REPORT_EXPORT_DIRECTORY: /var/lib/react/report-exports
 
       # CORS 및 세션 쿠키
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}
@@ -102,6 +103,8 @@ services:
     # Docker 내부 네트워크에서 접근
     expose:
       - "8080"
+    volumes:
+      - report-exports:/var/lib/react/report-exports
 
     # EC2 내부에서만 Health Check 접근 허용
     # 외부 인터넷에는 공개하지 않는다.
@@ -148,5 +151,6 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  report-exports:
   npm-data:
   npm-letsencrypt:

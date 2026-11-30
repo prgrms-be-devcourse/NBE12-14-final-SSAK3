@@ -130,6 +130,10 @@ public class StompHandshakeInterceptor implements HandshakeInterceptor {
     }
 
     public static String currentHostName(HttpSession session) {
+        return hostName(currentHostAuthentication(session));
+    }
+
+    static Authentication currentHostAuthentication(HttpSession session) {
         Object stored = session.getAttribute(
                 HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY
         );
@@ -138,7 +142,8 @@ public class StompHandshakeInterceptor implements HandshakeInterceptor {
             return null;
         }
 
-        return hostName(context.getAuthentication());
+        Authentication authentication = context.getAuthentication();
+        return hostName(authentication) == null ? null : authentication;
     }
 
     private static String hostName(Principal principal) {

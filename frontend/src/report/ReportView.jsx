@@ -73,24 +73,24 @@ function RecordBody({ record, start, optionIds = [] }) {
 }
 
 function Evidence({ item, recordIndex, timeline, room, jump }) {
-    return <details className="report-evidence"><summary>근거 보기 <span>{item.evidence.length}건</span></summary>
-      <div className="report-evidence-list">{item.evidence.map(ref => {
-        const matches = recordIndex.get(keyOf(ref.type, ref.id)) || []
-        // A segment can overlap multiple windows. Keep each valid destination available.
-        const related = matches.filter(m => item.relatedWindows.some(w => Date.parse(w.startAt) === Date.parse(timeline[m.index].startAt)))
-        const found = related[0]
-        return <div className="report-evidence-record" key={keyOf(ref.type, ref.id)}>
-          <span className="report-tag">실제 기록 · {labels[ref.type] || ref.type}</span>
-          {found ? <><RecordBody record={found.record} start={room.startedAt} optionIds={ref.optionIds} />
-            {related.map(({ record, index }) => <button className="report-text-button" key={index}
-              onClick={() => jump(index, record, ref.optionIds)}>해당 시간대 기록 보기 · {elapsed(timeline[index].startAt, room.startedAt)} ↗</button>)}
-          </> : <p>연결된 근거 기록을 확인할 수 없습니다.</p>}
-        </div>
-      })}</div>
-    </details>
-  }
+  return <details className="report-evidence"><summary>근거 보기 <span>{item.evidence.length}건</span></summary>
+    <div className="report-evidence-list">{item.evidence.map(ref => {
+      const matches = recordIndex.get(keyOf(ref.type, ref.id)) || []
+      // A segment can overlap multiple windows. Keep each valid destination available.
+      const related = matches.filter(m => item.relatedWindows.some(w => Date.parse(w.startAt) === Date.parse(timeline[m.index].startAt)))
+      const found = related[0]
+      return <div className="report-evidence-record" key={keyOf(ref.type, ref.id)}>
+        <span className="report-tag">실제 기록 · {labels[ref.type] || ref.type}</span>
+        {found ? <><RecordBody record={found.record} start={room.startedAt} optionIds={ref.optionIds} />
+          {related.map(({ record, index }) => <button className="report-text-button" key={index}
+                                                      onClick={() => jump(index, record, ref.optionIds)}>해당 시간대 기록 보기 · {elapsed(timeline[index].startAt, room.startedAt)} ↗</button>)}
+        </> : <p>연결된 근거 기록을 확인할 수 없습니다.</p>}
+      </div>
+    })}</div>
+  </details>
+}
 
-export function ReportView({ content, room }) {
+export function ReportView({ content, room, understandingChart }) {
   const [opened, setOpened] = useState(new Set())
   const [highlight, setHighlight] = useState(null)
   const highlightTimer = useRef(null)
@@ -119,6 +119,7 @@ export function ReportView({ content, room }) {
   return <>
     <nav className="report-contents" aria-label="보고서 목차">
       <a href="#report-overview-title"><Icon name="chart" size={16} />강연 요약</a>
+      {understandingChart && <a href="#report-understanding-section"><Icon name="activity" size={16} />이해도 변화</a>}
       {content.followUp && <a href="#report-follow-up-title"><Icon name="message" size={16} />후속 답변</a>}
       <a href="#report-timeline-title"><Icon name="clock" size={16} />시간대별 기록</a>
     </nav>
@@ -142,8 +143,11 @@ export function ReportView({ content, room }) {
         </article>)}
       </section>)}</div>
     </section>
+    {understandingChart && <div id="report-understanding-section" className="report-understanding-section" tabIndex={-1}>
+      {understandingChart}
+    </div>}
     {content.followUp && <ReportFollowUp followUp={content.followUp}
-      findRecord={(type, id) => recordIndex.get(keyOf(type, id))?.[0]?.record.data} />}
+                                         findRecord={(type, id) => recordIndex.get(keyOf(type, id))?.[0]?.record.data} />}
     <section className="report-timeline" aria-labelledby="report-timeline-title">
       <div className="report-section-heading"><h2 id="report-timeline-title" tabIndex={-1}>시간대별 상세 기록</h2><span className="report-muted">강연 시작 기준 · 1분 단위</span></div>
       {!hasRecords ? <p className="report-empty">표시할 시간대별 기록이 없습니다.</p> : timeline.map((row, index) => {

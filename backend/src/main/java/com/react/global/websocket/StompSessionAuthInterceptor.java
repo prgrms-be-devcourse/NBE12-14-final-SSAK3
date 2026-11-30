@@ -96,7 +96,8 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
             );
         }
 
-        String currentHost = currentHost(session);
+        Authentication hostAuthentication = StompHandshakeInterceptor.currentHostAuthentication(session);
+        String currentHost = hostAuthentication == null ? null : hostAuthentication.getName();
         String handshakeHost = (String) attributes.get(
                 StompHandshakeInterceptor.HTTP_HOST_NAME
         );
@@ -138,7 +139,7 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
                 );
             }
 
-            authentication = hostAuthentication(currentHost);
+            authentication = hostAuthentication;
 
         } else if (PARTICIPANT.equals(connectedRole)) {
             if (participantExpiry == null) {
@@ -150,7 +151,7 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
             authentication = participantAuthentication(accessor);
 
         } else if (currentHost != null) {
-            authentication = hostAuthentication(currentHost);
+            authentication = hostAuthentication;
 
         } else if (participantExpiry != null) {
             authentication = participantAuthentication(accessor);
@@ -265,14 +266,6 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
                 );
             }
         }
-    }
-
-    private Authentication hostAuthentication(String hostName) {
-        return UsernamePasswordAuthenticationToken.authenticated(
-                hostName,
-                null,
-                List.of(new SimpleGrantedAuthority("ROLE_HOST"))
-        );
     }
 
     private Authentication participantAuthentication(

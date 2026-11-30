@@ -9,7 +9,7 @@ const transcript = '연산에 사용한 가스의 양을 먼저 계산합니다.
 const group = {
   title: '실패한 거래의 수수료', kind: 'DRAFT', text: '사용한 가스의 양을 기준으로 예시를 정리해 보세요.',
   questions: [{ requests: [{ messageId: 14, quote, reexplanation: false },
-    { messageId: 15, quote: '실패한 예시를 다시 보여 주세요.', reexplanation: true }] }],
+      { messageId: 15, quote: '실패한 예시를 다시 보여 주세요.', reexplanation: true }] }],
   segmentIds: [31],
 }
 const otherGroups = ['한도 설정', '배포 비용', '환불 조건'].map((title, i) => ({
@@ -31,6 +31,9 @@ async function openReport(page, followUp) {
   await page.route('**/api/v1/rooms/10/reports', route => route.fulfill({
     json: { data: { roomId: 10, status: 'COMPLETED', content } },
   }))
+  await page.route('**/api/v1/rooms/10/polls/understanding-rounds', route => route.fulfill({
+    json: { data: { roomId: 10, ratio: 40, minCount: 3, rounds: [] } },
+  }))
   await page.goto(reportPath)
   return page.getByRole('region', { name: '후속 답변 후보', exact: true })
 }
@@ -42,7 +45,7 @@ for (const [device, options] of [['PC', { viewport: { width: 1280, height: 900 }
       const section = await openReport(page, { status: 'CANDIDATES', groups: [group, ...otherGroups] })
       await expect(section.getByRole('article')).toHaveCount(3)
       const sections = page.getByRole('heading', { level: 2 })
-      await expect(sections).toHaveText(['강연을 돌아보는 세 가지 관점', '후속 답변 후보', '시간대별 상세 기록'])
+      await expect(sections).toHaveText(['강연을 돌아보는 세 가지 관점', '이해도 변화', '후속 답변 후보', '시간대별 상세 기록'])
       const card = section.getByRole('article').first()
       await expect(card).toContainText('답변 확인 필요')
       await expect(card).toContainText('보충 설명 초안')

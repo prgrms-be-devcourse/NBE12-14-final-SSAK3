@@ -1,6 +1,6 @@
 .host-history {
-  max-width: 960px;
   margin: 0 auto;
+  max-width: 1160px;
 }
 
 .history-heading {
@@ -92,8 +92,82 @@
 .history-more { margin-top: 20px; text-align: center; }
 .history-more p { color: #865315; }
 
+.report-exports { margin-bottom: 16px; }
+.export-selecting {
+  position: sticky; top: var(--host-bar-size); z-index: 2; padding-block: 6px;
+  background: var(--host-surface);
+}
+.export-toolbar, .export-actions, .export-pages {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.export-toolbar { justify-content: space-between; gap: 12px; }
+.export-toolbar p { margin: 0; font-size: .94rem; }
+.export-toolbar p span, .export-job-info div, .export-job-result small {
+  color: var(--host-muted); font-size: .82rem;
+}
+.export-toolbar p span { margin-left: 5px; white-space: nowrap; }
+.host-history .report-exports button, .host-history .export-download {
+  padding: 8px 12px; min-height: 40px; font-size: .875rem;
+}
+.host-history .export-submit, .host-history .export-download {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--host-green); color: white; border-radius: 8px; font-weight: 600;
+}
+.host-history .export-submit:enabled:hover, .host-history .export-download:hover { background: #0e3b2c; }
+.export-history { margin-top: 12px; padding: 18px 20px; border: 1px solid var(--host-line); border-radius: 12px; background: #fff; }
+.export-history h2 { margin: 0; font-size: 1rem; }
+.export-history > p { margin: 8px 0 0; font-size: .875rem; }
+.export-error { color: #865315; font-size: .875rem; }
+.export-jobs { list-style: none; margin: 8px 0 0; padding: 0; }
+.export-jobs > li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--host-line);
+  font-size: .9rem; overflow-wrap: anywhere;
+}
+.export-jobs > li:last-child { padding-bottom: 0; }
+.export-job-result summary { cursor: pointer; color: #865315; }
+.export-job-result ul { margin: 4px 0; padding-left: 20px; }
+.export-pages { margin-top: 14px; }
+.history-room-entry { display: flex; align-items: center; min-width: 0; gap: 4px; }
+.host-history label.history-select {
+  display: grid; place-items: center; flex: none; margin: 0; width: 42px; min-height: 44px; cursor: pointer;
+}
+.host-history .history-select input { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--host-green); }
+.history-room-entry:not(:has(.history-select)) { padding-left: 46px; }
+
 @media (max-width: 650px) {
   .history-rows li { align-items: flex-start; flex-direction: column; padding: 17px 0; }
   .history-row-actions { display: flex; flex-wrap: wrap; }
   .history-report-status { padding: 0 8px; }
+  .export-jobs > li { grid-template-columns: 1fr; gap: 6px; }
+  .export-history { padding: 14px; }
+  .history-room-entry:not(:has(.history-select)) { padding-left: 0; }
+}
+
+.host-shell .history-heading h1 {
+    color: var(--react-ink);
+    font-size: clamp(26px, 2.3vw, 34px);
+}
+
+.host-shell .history-rows {
+    border-color: var(--react-line);
+    border-radius: var(--react-card-radius);
+    box-shadow: none;
+}
+
+.host-shell .history-row-actions .history-report-link {
+    color: var(--react-primary-hover);
+    background: var(--react-primary-soft);
+    border-color: var(--react-primary-soft);
+}
+
+.host-shell .history-row-actions a:hover {
+    color: var(--react-primary);
+    border-color: var(--react-primary);
+    background: var(--react-primary-soft);
+}
+
+.host-shell .history-empty {
+    background: var(--react-white);
+    border-color: var(--react-line);
 }

@@ -374,3 +374,17 @@ LLM은 전체 요약 `overview`와 후속 답변 분석 `followUp`을 작성한�
 서버는 참조의 종류·ID·선택지·시간대를 입력과 대조하고 검증된 결과를 타임라인·데이터 한계와 함께 `lecture_reports`에 저장한다. 채팅과 체크의 주제 일치 여부 등 문맥에 대한 판단은 프롬프트와 요약 품질 평가에서 다룬다.
 
 실험 시 사용한 입력과 생성 결과는 [실험 실행 방법](../../scripts/report_experiment/README.md)과 [기존 4개 샘플 결과](../experiments/report-results.json)에서 확인할 수 있다.
+
+## [REPORT-12] 완료 보고서 PDF 일괄 다운로드
+
+강연자는 ‘내 강연 기록’에서 본인의 완료 보고서 1~20개를 선택한다. 서버가 변환한 PDF는 신청 시각부터 24시간 보관한다. 진행 중인 신청은 강연자당 1건이다. 신청·재시도는 세션과 CSRF 토큰을 사용하며, 조회·다운로드도 소유자만 가능하다.
+
+| 경로 (`/api/v1/report-exports` 기준) | 요청과 응답 |
+| --- | --- |
+| `POST` | 본문 `{"requestKey":"<UUID>","roomIds":[11,12]}` → `202`와 신청 상세. 같은 키와 같은 선택으로 재전송하면 기존 신청을 돌려준다. |
+| `GET ?page=0` | 최근 신청부터 페이지당 10건. `data.exports`와 `data.hasNext`를 반환한다. |
+| `GET /{id}` | `data`에 `id, createdAt, expiresAt, totalCount, readyCount, failedCount, processing, expired, downloadable, retryable, items`를 담는다. `items[]`는 `roomId, title, status`이며 상태는 `PENDING, PROCESSING, READY, FAILED`다. |
+| `POST /{id}/retry` | 본문 `{"requestKey":"<새 UUID>"}` → 실패 항목만 접수하고 `202`와 신청 상세를 반환한다. 같은 재시도를 전송할 때는 같은 키를 사용한다. |
+| `GET /{id}/download` | `200 application/zip` 첨부 파일. 최초 처리가 끝나면 성공한 PDF부터 받을 수 있고, 재시도 중에도 기존 성공 항목을 받을 수 있다. |
+
+권한·입력 오류는 공통 오류 응답을 따른다. 다른 진행 중 신청, 준비되지 않은 파일, 요청 키와 선택 불일치는 `409`, 만료 후 다운로드·재시도는 `410`, 저장 공간 부족은 `503`이다. 항목별 변환 실패는 신청 상세에서 확인한다. [설계와 장애 복구](../report-pdf-export-design.md)

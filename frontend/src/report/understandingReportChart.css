@@ -1,0 +1,276 @@
+.report-understanding-chart {
+    min-width: 0;
+    margin: 28px 0;
+    padding: 24px;
+    border: 1px solid var(--report-line, #dde3e8);
+    border-radius: 16px;
+    background: #fff;
+}
+
+.report-uc-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 14px;
+}
+
+.report-uc-heading h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -.035em;
+    color: var(--report-ink, #172721);
+}
+
+.report-uc-heading > span {
+    color: var(--report-muted, #526170);
+    font-size: 13px;
+}
+
+.report-uc-note {
+    margin: 12px 0;
+    color: var(--report-muted, #526170);
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.report-uc-scroll {
+    width: 100%;
+    overflow-x: auto;
+    margin: 12px 0;
+    padding-bottom: 6px;
+}
+
+.report-uc-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.report-uc-grid line {
+    stroke: #dde3e8;
+    stroke-width: 1;
+}
+
+.report-uc-axis text {
+    fill: #526170;
+    font-size: 11px;
+}
+
+.report-uc-label {
+    fill: #172721;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.report-uc-time {
+    fill: #526170;
+    font-size: 11px;
+}
+
+/* 이해도 항목별 색상 */
+
+.report-uc-understood {
+    fill: #184d3b;
+    background: #184d3b;
+}
+
+.report-uc-confused {
+    fill: #e8b84a;
+    background: #e8b84a;
+}
+
+.report-uc-not_understood {
+    fill: #b3412f;
+    background: #b3412f;
+}
+
+/* 응답이 없는 회차 */
+
+.report-uc-empty-bar {
+    fill: #f3f5f2;
+    stroke: #d4ddd5;
+    stroke-width: 1;
+    stroke-dasharray: 4 3;
+}
+
+.report-uc-no-response {
+    fill: #718077;
+    font-size: 10px;
+}
+
+/* 이해 부족 기준선 */
+
+.report-uc-threshold {
+    stroke: #172721;
+    stroke-width: 1.5;
+    stroke-dasharray: 5 4;
+}
+
+.report-uc-flag rect {
+    fill: #963a32;
+}
+
+.report-uc-flag text {
+    fill: #fff;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+/* 범례 */
+
+.report-uc-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin: 12px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    color: #354a3e;
+}
+
+.report-uc-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.report-uc-swatch {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    border-radius: 2px;
+}
+
+.report-uc-dash {
+    display: inline-block;
+    width: 22px;
+    height: 0;
+    border-top: 2px dashed #172721;
+}
+
+/* 회차별 상세 결과 */
+
+.report-uc-table {
+    width: 100%;
+    margin-top: 22px;
+    overflow-x: auto;
+}
+
+.report-uc-table table {
+    width: 100%;
+    min-width: 680px;
+    border-collapse: collapse;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+}
+
+.report-uc-table caption {
+    padding-bottom: 12px;
+    color: var(--report-muted, #526170);
+    text-align: left;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.report-uc-table th,
+.report-uc-table td {
+    padding: 12px;
+    border-bottom: 1px solid #dde3e8;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.report-uc-table thead th {
+    background: #f0f4ec;
+    color: #354a3e;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.report-uc-table th:first-child {
+    text-align: left;
+}
+
+.report-uc-table tbody th {
+    font-weight: 700;
+    color: #172721;
+}
+
+.report-uc-table tbody tr:hover {
+    background: #f8faf7;
+}
+
+.report-uc-table time {
+    display: inline-block;
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 400;
+    color: #526170;
+}
+
+.report-uc-badge {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: #963a32;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+/* 빈 결과 및 오류 */
+
+.report-uc-empty {
+    padding: 22px;
+    margin: 16px 0 0;
+    border: 1px dashed #cad5c7;
+    border-radius: 10px;
+    background: #f4f7f2;
+    color: #526170;
+    text-align: center;
+    font-size: 14px;
+}
+
+.report-uc-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid #e4c6b4;
+    background: #fff1e9;
+    color: #8a2a22;
+    font-size: 14px;
+}
+
+.report-uc-error p {
+    margin: 0;
+}
+
+/* 모바일 대응 */
+
+@media (max-width: 600px) {
+    .report-understanding-chart {
+        padding: 16px;
+        margin: 20px 0;
+    }
+
+    .report-uc-heading h2 {
+        font-size: 19px;
+    }
+
+    .report-uc-table th,
+    .report-uc-table td {
+        padding: 10px;
+    }
+
+    .report-uc-legend {
+        gap: 8px 14px;
+        font-size: 12px;
+    }
+}
