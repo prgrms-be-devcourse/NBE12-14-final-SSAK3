@@ -21,7 +21,7 @@ REPORT_START_MS = 8000
 PROVIDER_DELAY_MS = 15000
 
 
-def traffic(env, fixture, manifest, folder, monitor, experiment, variant, round_id):
+def traffic(env, fixture, manifest, folder, monitor, experiment, variant, round_id, *, during_burst=None):
     rooms, audience = manifest["rooms"], manifest["audiencePerRoom"]
     with barrier_server(rooms, audience, grouped=True) as barrier:
         command = ["k6", "run", "--quiet", "--summary-export", str(folder / "k6-summary.json"),
@@ -31,8 +31,9 @@ def traffic(env, fixture, manifest, folder, monitor, experiment, variant, round_
                    "--tag", f"experiment={experiment}", "--tag", f"variant={variant}",
                    "--tag", f"round_id={round_id}"]
         k6_env = env.copy()
-        configure_remote_write(command, k6_env)
-        k6_env["K6_PROMETHEUS_RW_SERVER_URL"] = monitor.write_url
+        if monitor is not None:
+            configure_remote_write(command, k6_env)
+            k6_env["K6_PROMETHEUS_RW_SERVER_URL"] = monitor.write_url
         command.append(str(HERE / "stt-mixed.js"))
         with (folder / "k6.log").open("wb") as log:
             process = subprocess.Popen(command, env=k6_env, stdout=log, stderr=subprocess.STDOUT)
@@ -47,7 +48,10 @@ def traffic(env, fixture, manifest, folder, monitor, experiment, variant, round_
                 if variant == "B":
                     time.sleep(max(0, (start + REPORT_START_MS - now_ms()) / 1000))
                     triggered = now_ms()
-                    fixture_command("start-reports", fixture, env)
+                    if during_burst is None:
+                        fixture_command("start-reports", fixture, env)
+                    else:
+                        during_burst()
                 code = process.wait(timeout=max(0, (start + WINDOW_MS - now_ms()) / 1000) + 45)
             finally:
                 stop_process(process)

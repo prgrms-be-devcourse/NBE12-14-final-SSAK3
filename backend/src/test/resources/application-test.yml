@@ -30,6 +30,8 @@ spring:
 # 기존 기능 테스트에서는 운영 제한의 영향을 받지 않도록 한다.
 # 운영 제한 전용 테스트에서는 실제 제한값을 별도로 설정한다.
 app:
+  report-export:
+    worker-enabled: false
   limits:
     max-live-rooms: 2147483647
     max-live-rooms-per-host: 2147483647
