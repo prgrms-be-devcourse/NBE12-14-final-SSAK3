@@ -1,0 +1,838 @@
+{
+  "runId": "20261130-143130-7c5ff39173",
+  "date": "2026-11-30",
+  "command": "python -B infra/k6/stt_load.py 40 --compare-default-pool",
+  "sources": {
+    "localDirectory": "backend/build/reports/stt-reconnect/20261130-143130-7c5ff39173",
+    "perRoundFiles": [
+      "k6.log",
+      "diagnostics.json",
+      "backend-diagnostics.json",
+      "backend.log",
+      "db-verification.json",
+      "k6-summary.json"
+    ],
+    "publishedComparison": "stt-reconnect-pool30-2026-11-30.json",
+    "profileSql": "backend/src/main/java/com/react/auth/service/ProfileService.java, me()"
+  },
+  "method": {
+    "cohort": "40 rooms send one auth call, four novel five-segment writes and a single retry of the first write each. Incoming room ID is synthetic. All times in milliseconds.",
+    "tail": "Rooms sorted by wall time with synthetic ID as tiebreaker. For 40 rooms the linearly interpolated p95 gives rank 38 weight 0.95 and rank 39 weight 0.05. Step contributions use the same single pair within each round; the rooms may differ between rounds. The phaseWallP95 independently ranks that phase across all rooms.",
+    "checkout": "The original response has JDBC checkout timing for writes/replay. Auth checkout is unobserved. wallMinusJdbcAcquireMs also contains client/transport/service time, not solely SQL. First-byte wait contains the measured acquisition and can overlap JVM pauses.",
+    "mysql": "The two MySQL snapshots bracket k6 setup, burst and teardown. The profile lookup SQL exists only on GET /auth/me, which this scenario calls once per room during the burst. Observed digest counts can be below 40, so averages describe the recorded statements; there is no per-room SQL correlation. Other statement and lock totals include the full k6 interval.",
+    "hikari": "Delta between last wholly pre-drain and first wholly post-drain scrape. The reported span contains nearby setup/teardown or scheduler work; count ~252 includes 240 burst HTTP requests, not an exact per-request transaction mapping. Connection hold is the time from checkout until return; acquisition is measured separately.",
+    "jvm": "Safepoint overlaps are wall-clock intersection of the HTTP request window with a JVM safepoint. Time stamps are millisecond resolution; intersection is not a measure of additional request latency. Exactly one in-window actuator scrape per reversal round; CPU, I/O or JVM scheduling cannot be assigned per HTTP request."
+  },
+  "matchedBatches": [
+    {
+      "block": 1,
+      "conditions": [
+        {
+          "run": "02-B-P10",
+          "poolMaximum": 10,
+          "drainP95Ms": 840.0,
+          "meanDrainMs": 769.2,
+          "authWallMeanMs": 98.125,
+          "replayWallMeanMs": 114.85,
+          "mysqlProfileSelect": {
+            "observations": 37,
+            "meanMs": 9.0453,
+            "sumMs": 334.6773,
+            "maxMsWithinCounterInterval": 33.17713,
+            "lifetimeMaxMs": 33.17713
+          },
+          "mysqlAllCommits": {
+            "observations": 324,
+            "meanMs": 5.6605,
+            "sumMs": 1834.0039,
+            "maxMsWithinCounterInterval": 32.803283,
+            "lifetimeMaxMs": 32.803283
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -419,
+              -308
+            ],
+            "afterStartEndOffsetsMs": [
+              1018,
+              1173
+            ],
+            "acquire": {
+              "count": 253,
+              "sumMs": 20605.435,
+              "meanMs": 81.4444
+            },
+            "hold": {
+              "count": 253,
+              "sumMs": 8107.0,
+              "meanMs": 32.0435
+            }
+          }
+        },
+        {
+          "run": "04-B-default",
+          "poolMaximum": 30,
+          "drainP95Ms": 826.2,
+          "meanDrainMs": 793.225,
+          "authWallMeanMs": 76.775,
+          "replayWallMeanMs": 89.725,
+          "mysqlProfileSelect": {
+            "observations": 39,
+            "meanMs": 23.109,
+            "sumMs": 901.2515,
+            "maxMsWithinCounterInterval": 33.182492,
+            "lifetimeMaxMs": 33.182492
+          },
+          "mysqlAllCommits": {
+            "observations": 326,
+            "meanMs": 14.7818,
+            "sumMs": 4818.8567,
+            "maxMsWithinCounterInterval": 88.199393,
+            "lifetimeMaxMs": 88.199393
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -271,
+              -165
+            ],
+            "afterStartEndOffsetsMs": [
+              1183,
+              1297
+            ],
+            "acquire": {
+              "count": 253,
+              "sumMs": 5566.0769,
+              "meanMs": 22.0003
+            },
+            "hold": {
+              "count": 253,
+              "sumMs": 23148.0,
+              "meanMs": 91.4941
+            }
+          }
+        }
+      ],
+      "drainP95Difference30Minus10Ms": -13.8
+    },
+    {
+      "block": 2,
+      "conditions": [
+        {
+          "run": "07-B-P10",
+          "poolMaximum": 10,
+          "drainP95Ms": 820.2,
+          "meanDrainMs": 750.275,
+          "authWallMeanMs": 83.575,
+          "replayWallMeanMs": 114.625,
+          "mysqlProfileSelect": {
+            "observations": 39,
+            "meanMs": 7.9216,
+            "sumMs": 308.9438,
+            "maxMsWithinCounterInterval": 30.817248,
+            "lifetimeMaxMs": 30.817248
+          },
+          "mysqlAllCommits": {
+            "observations": 323,
+            "meanMs": 6.6826,
+            "sumMs": 2158.4638,
+            "maxMsWithinCounterInterval": 31.535451,
+            "lifetimeMaxMs": 31.535451
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -437,
+              -328
+            ],
+            "afterStartEndOffsetsMs": [
+              1007,
+              1112
+            ],
+            "acquire": {
+              "count": 252,
+              "sumMs": 20273.0158,
+              "meanMs": 80.4485
+            },
+            "hold": {
+              "count": 252,
+              "sumMs": 7968.0,
+              "meanMs": 31.619
+            }
+          }
+        },
+        {
+          "run": "05-B-default",
+          "poolMaximum": 30,
+          "drainP95Ms": 574.05,
+          "meanDrainMs": 527.75,
+          "authWallMeanMs": 62.825,
+          "replayWallMeanMs": 66.65,
+          "mysqlProfileSelect": {
+            "observations": 40,
+            "meanMs": 12.336,
+            "sumMs": 493.4393,
+            "maxMsWithinCounterInterval": 29.291535,
+            "lifetimeMaxMs": 29.291535
+          },
+          "mysqlAllCommits": {
+            "observations": 328,
+            "meanMs": 8.8565,
+            "sumMs": 2904.9374,
+            "maxMsWithinCounterInterval": 38.358778,
+            "lifetimeMaxMs": 38.358778
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -152,
+              -81
+            ],
+            "afterStartEndOffsetsMs": [
+              940,
+              1008
+            ],
+            "acquire": {
+              "count": 252,
+              "sumMs": 3757.2749,
+              "meanMs": 14.9098
+            },
+            "hold": {
+              "count": 252,
+              "sumMs": 15376.0,
+              "meanMs": 61.0159
+            }
+          }
+        }
+      ],
+      "drainP95Difference30Minus10Ms": -246.15
+    },
+    {
+      "block": 3,
+      "conditions": [
+        {
+          "run": "12-B-P10",
+          "poolMaximum": 10,
+          "drainP95Ms": 625.1,
+          "meanDrainMs": 582.45,
+          "authWallMeanMs": 53.85,
+          "replayWallMeanMs": 84.425,
+          "mysqlProfileSelect": {
+            "observations": 37,
+            "meanMs": 5.7116,
+            "sumMs": 211.3291,
+            "maxMsWithinCounterInterval": 21.203896,
+            "lifetimeMaxMs": 21.203896
+          },
+          "mysqlAllCommits": {
+            "observations": 321,
+            "meanMs": 4.7326,
+            "sumMs": 1519.1751,
+            "maxMsWithinCounterInterval": null,
+            "lifetimeMaxMs": 32.735167
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -163,
+              -100
+            ],
+            "afterStartEndOffsetsMs": [
+              1011,
+              1084
+            ],
+            "acquire": {
+              "count": 252,
+              "sumMs": 15659.5396,
+              "meanMs": 62.141
+            },
+            "hold": {
+              "count": 252,
+              "sumMs": 6105.0,
+              "meanMs": 24.2262
+            }
+          }
+        },
+        {
+          "run": "10-B-default",
+          "poolMaximum": 30,
+          "drainP95Ms": 699.25,
+          "meanDrainMs": 666.325,
+          "authWallMeanMs": 66.725,
+          "replayWallMeanMs": 62.2,
+          "mysqlProfileSelect": {
+            "observations": 40,
+            "meanMs": 21.9901,
+            "sumMs": 879.6037,
+            "maxMsWithinCounterInterval": 33.422108,
+            "lifetimeMaxMs": 33.422108
+          },
+          "mysqlAllCommits": {
+            "observations": 327,
+            "meanMs": 14.471,
+            "sumMs": 4732.0285,
+            "maxMsWithinCounterInterval": 79.176958,
+            "lifetimeMaxMs": 79.176958
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -237,
+              -152
+            ],
+            "afterStartEndOffsetsMs": [
+              1073,
+              1193
+            ],
+            "acquire": {
+              "count": 252,
+              "sumMs": 5410.9591,
+              "meanMs": 21.4721
+            },
+            "hold": {
+              "count": 252,
+              "sumMs": 19632.0,
+              "meanMs": 77.9048
+            }
+          }
+        }
+      ],
+      "drainP95Difference30Minus10Ms": 74.15
+    },
+    {
+      "block": 4,
+      "conditions": [
+        {
+          "run": "13-B-P10",
+          "poolMaximum": 10,
+          "drainP95Ms": 1489.1,
+          "meanDrainMs": 1405.925,
+          "authWallMeanMs": 83.1,
+          "replayWallMeanMs": 299.325,
+          "mysqlProfileSelect": {
+            "observations": 35,
+            "meanMs": 10.3118,
+            "sumMs": 360.9132,
+            "maxMsWithinCounterInterval": 35.922273,
+            "lifetimeMaxMs": 35.922273
+          },
+          "mysqlAllCommits": {
+            "observations": 330,
+            "meanMs": 7.0625,
+            "sumMs": 2330.6148,
+            "maxMsWithinCounterInterval": null,
+            "lifetimeMaxMs": 211.474334
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -231,
+              -115
+            ],
+            "afterStartEndOffsetsMs": [
+              1932,
+              2030
+            ],
+            "acquire": {
+              "count": 260,
+              "sumMs": 41770.8748,
+              "meanMs": 160.6572
+            },
+            "hold": {
+              "count": 260,
+              "sumMs": 14564.0,
+              "meanMs": 56.0154
+            }
+          }
+        },
+        {
+          "run": "15-B-default",
+          "poolMaximum": 30,
+          "drainP95Ms": 1023.05,
+          "meanDrainMs": 929.45,
+          "authWallMeanMs": 107.625,
+          "replayWallMeanMs": 78.4,
+          "mysqlProfileSelect": {
+            "observations": 39,
+            "meanMs": 33.5166,
+            "sumMs": 1307.1462,
+            "maxMsWithinCounterInterval": 56.746157,
+            "lifetimeMaxMs": 56.746157
+          },
+          "mysqlAllCommits": {
+            "observations": 318,
+            "meanMs": 17.28,
+            "sumMs": 5495.0316,
+            "maxMsWithinCounterInterval": 87.783171,
+            "lifetimeMaxMs": 87.783171
+          },
+          "hikariBracketingScrapes": {
+            "beforeStartEndOffsetsMs": [
+              -531,
+              -412
+            ],
+            "afterStartEndOffsetsMs": [
+              1485,
+              1586
+            ],
+            "acquire": {
+              "count": 255,
+              "sumMs": 6915.1652,
+              "meanMs": 27.1183
+            },
+            "hold": {
+              "count": 255,
+              "sumMs": 27233.0,
+              "meanMs": 106.7961
+            }
+          }
+        }
+      ],
+      "drainP95Difference30Minus10Ms": -466.05
+    }
+  ],
+  "thirdBlockReversal": [
+    {
+      "run": "12-B-P10",
+      "localStart": "2026-11-30T14:41:29.743+09:00",
+      "windowMs": 634,
+      "boundingRooms": [
+        {
+          "rankOf40": 38,
+          "syntheticRoomId": 8,
+          "drainMs": 625
+        },
+        {
+          "rankOf40": 39,
+          "syntheticRoomId": 30,
+          "drainMs": 627
+        }
+      ],
+      "allRequestedPhases": {
+        "auth": {
+          "drainP95Contribution": {
+            "wallMs": 57.0,
+            "firstByteWaitMs": 55.5462,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": null,
+            "wallMinusJdbcAcquireMs": null
+          },
+          "roomMean": {
+            "wallMs": 53.85,
+            "firstByteWaitMs": 52.1279,
+            "tcpConnectMs": 0.6995,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": null,
+            "wallMinusJdbcAcquireMs": null
+          },
+          "phaseWallP95MsAcrossAllRooms": 67.05
+        },
+        "write1": {
+          "drainP95Contribution": {
+            "wallMs": 126.6,
+            "firstByteWaitMs": 126.3607,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 19.2695,
+            "jdbcAcquireMs": 95.274,
+            "wallMinusJdbcAcquireMs": 31.326
+          },
+          "roomMean": {
+            "wallMs": 111.85,
+            "firstByteWaitMs": 110.9392,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 14.4521,
+            "jdbcAcquireMs": 69.6948,
+            "wallMinusJdbcAcquireMs": 42.1552
+          },
+          "phaseWallP95MsAcrossAllRooms": 154.05
+        },
+        "replay": {
+          "drainP95Contribution": {
+            "wallMs": 65.25,
+            "firstByteWaitMs": 64.2816,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 49.9129,
+            "wallMinusJdbcAcquireMs": 15.3371
+          },
+          "roomMean": {
+            "wallMs": 84.425,
+            "firstByteWaitMs": 83.9719,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 4.8106,
+            "jdbcAcquireMs": 64.1415,
+            "wallMinusJdbcAcquireMs": 20.2835
+          },
+          "phaseWallP95MsAcrossAllRooms": 131.05
+        },
+        "write2": {
+          "drainP95Contribution": {
+            "wallMs": 194.9,
+            "firstByteWaitMs": 194.9187,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 161.4441,
+            "wallMinusJdbcAcquireMs": 33.4559
+          },
+          "roomMean": {
+            "wallMs": 107.25,
+            "firstByteWaitMs": 106.7859,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": 70.6686,
+            "wallMinusJdbcAcquireMs": 36.5814
+          },
+          "phaseWallP95MsAcrossAllRooms": 133.05
+        },
+        "write3": {
+          "drainP95Contribution": {
+            "wallMs": 124.7,
+            "firstByteWaitMs": 123.9383,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 95.9304,
+            "wallMinusJdbcAcquireMs": 28.7696
+          },
+          "roomMean": {
+            "wallMs": 122.95,
+            "firstByteWaitMs": 122.0799,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": 88.6499,
+            "wallMinusJdbcAcquireMs": 34.3001
+          },
+          "phaseWallP95MsAcrossAllRooms": 131.0
+        },
+        "write4": {
+          "drainP95Contribution": {
+            "wallMs": 54.65,
+            "firstByteWaitMs": 54.6495,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 31.046,
+            "wallMinusJdbcAcquireMs": 23.604
+          },
+          "roomMean": {
+            "wallMs": 99.075,
+            "firstByteWaitMs": 98.2114,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": 70.9709,
+            "wallMinusJdbcAcquireMs": 28.1041
+          },
+          "phaseWallP95MsAcrossAllRooms": 120.0
+        },
+        "allFourWrites": {
+          "drainP95Contribution": {
+            "wallMs": 500.85,
+            "firstByteWaitMs": 499.8672,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 19.2695,
+            "jdbcAcquireMs": 383.6945,
+            "wallMinusJdbcAcquireMs": 117.1555
+          },
+          "roomMean": {
+            "wallMs": 441.125,
+            "firstByteWaitMs": 438.0164,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 14.4521,
+            "jdbcAcquireMs": 299.9842,
+            "wallMinusJdbcAcquireMs": 141.1408
+          },
+          "phaseWallP95MsAcrossAllRooms": 491.35
+        }
+      },
+      "outsideHttpMs": {
+        "drainP95Contribution": 2.0,
+        "roomMean": 3.05
+      },
+      "individualAuthRequestStartOffsetRangeMs": [
+        0,
+        1
+      ],
+      "onlyWhollyInsideScrapes": 1,
+      "jvmSafepoints": {
+        "startEndOffsetsMs": [
+          [
+            97.7305,
+            117
+          ]
+        ],
+        "overlapWithDrainMs": 19.269
+      },
+      "mysqlWholeK6": {
+        "statusDelta": {
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_log_waits": 0,
+          "Innodb_row_lock_time": 23,
+          "Innodb_row_lock_waits": 2,
+          "lock_deadlocks": 0
+        },
+        "segmentInsert": {
+          "observations": 841,
+          "meanMs": 0.2844,
+          "sumMs": 239.1571,
+          "maxMsWithinCounterInterval": 9.47716,
+          "lifetimeMaxMs": 9.47716
+        },
+        "segmentLookup": {
+          "observations": 1893,
+          "meanMs": 0.1359,
+          "sumMs": 257.2509,
+          "maxMsWithinCounterInterval": 9.365917,
+          "lifetimeMaxMs": 9.365917
+        }
+      },
+      "successfulRoomsInDb": 40,
+      "httpFailureRate": 0,
+      "externalPrometheus": {
+        "query": "scrape_duration_seconds{job=~\"re-act-report-results|re-act-backend\"}[10m]",
+        "instant": "30 seconds after this drain ended",
+        "series": [
+          {
+            "job": "re-act-backend",
+            "sampleCount": 120,
+            "nearestSampleOffsetFromStartMs": -1793,
+            "nearestSampleDurationMs": 2.3747,
+            "samplesStrictlyInsideDrain": 0,
+            "tenMinuteMedianMs": 3.0417
+          },
+          {
+            "job": "re-act-report-results",
+            "sampleCount": 120,
+            "nearestSampleOffsetFromStartMs": 1522,
+            "nearestSampleDurationMs": 8.8667,
+            "samplesStrictlyInsideDrain": 0,
+            "tenMinuteMedianMs": 8.9652
+          }
+        ],
+        "coverage": "Both targets sampled every five seconds independently of the isolated STT backend. The report-results job is a healthy independent Docker exporter, the backend job points at a different port (8080). Their sampled durations are not the duration of an STT HTTP request."
+      }
+    },
+    {
+      "run": "10-B-default",
+      "localStart": "2026-11-30T14:39:52.452+09:00",
+      "windowMs": 706,
+      "boundingRooms": [
+        {
+          "rankOf40": 38,
+          "syntheticRoomId": 3,
+          "drainMs": 699
+        },
+        {
+          "rankOf40": 39,
+          "syntheticRoomId": 20,
+          "drainMs": 704
+        }
+      ],
+      "allRequestedPhases": {
+        "auth": {
+          "drainP95Contribution": {
+            "wallMs": 95.65,
+            "firstByteWaitMs": 93.5227,
+            "tcpConnectMs": 1.9495,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": null,
+            "wallMinusJdbcAcquireMs": null
+          },
+          "roomMean": {
+            "wallMs": 66.725,
+            "firstByteWaitMs": 64.668,
+            "tcpConnectMs": 1.0257,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": null,
+            "wallMinusJdbcAcquireMs": null
+          },
+          "phaseWallP95MsAcrossAllRooms": 90.25
+        },
+        "write1": {
+          "drainP95Contribution": {
+            "wallMs": 234.4,
+            "firstByteWaitMs": 232.9271,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 92.8021,
+            "wallMinusJdbcAcquireMs": 141.5979
+          },
+          "roomMean": {
+            "wallMs": 158.625,
+            "firstByteWaitMs": 158.0121,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 0,
+            "jdbcAcquireMs": 24.5306,
+            "wallMinusJdbcAcquireMs": 134.0944
+          },
+          "phaseWallP95MsAcrossAllRooms": 233.05
+        },
+        "replay": {
+          "drainP95Contribution": {
+            "wallMs": 99.0,
+            "firstByteWaitMs": 98.7221,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 10.8799,
+            "jdbcAcquireMs": 28.164,
+            "wallMinusJdbcAcquireMs": 70.836
+          },
+          "roomMean": {
+            "wallMs": 62.2,
+            "firstByteWaitMs": 61.9503,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 0.816,
+            "jdbcAcquireMs": 24.0915,
+            "wallMinusJdbcAcquireMs": 38.1085
+          },
+          "phaseWallP95MsAcrossAllRooms": 99.0
+        },
+        "write2": {
+          "drainP95Contribution": {
+            "wallMs": 169.55,
+            "firstByteWaitMs": 168.1567,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 26.7334,
+            "jdbcAcquireMs": 52.4213,
+            "wallMinusJdbcAcquireMs": 117.1287
+          },
+          "roomMean": {
+            "wallMs": 124.2,
+            "firstByteWaitMs": 123.1342,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 5.541,
+            "jdbcAcquireMs": 17.8062,
+            "wallMinusJdbcAcquireMs": 106.3938
+          },
+          "phaseWallP95MsAcrossAllRooms": 169.0
+        },
+        "write3": {
+          "drainP95Contribution": {
+            "wallMs": 72.2,
+            "firstByteWaitMs": 70.9304,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 12.0201,
+            "wallMinusJdbcAcquireMs": 60.1799
+          },
+          "roomMean": {
+            "wallMs": 158.175,
+            "firstByteWaitMs": 157.6707,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 25.1551,
+            "jdbcAcquireMs": 29.1384,
+            "wallMinusJdbcAcquireMs": 129.0366
+          },
+          "phaseWallP95MsAcrossAllRooms": 198.05
+        },
+        "write4": {
+          "drainP95Contribution": {
+            "wallMs": 27.4,
+            "firstByteWaitMs": 26.4496,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 0.0,
+            "jdbcAcquireMs": 0.0175,
+            "wallMinusJdbcAcquireMs": 27.3825
+          },
+          "roomMean": {
+            "wallMs": 92.25,
+            "firstByteWaitMs": 92.4297,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 6.1012,
+            "jdbcAcquireMs": 26.4386,
+            "wallMinusJdbcAcquireMs": 65.8114
+          },
+          "phaseWallP95MsAcrossAllRooms": 156.05
+        },
+        "allFourWrites": {
+          "drainP95Contribution": {
+            "wallMs": 503.55,
+            "firstByteWaitMs": 498.4638,
+            "tcpConnectMs": 0.0,
+            "jvmSafepointOverlapMs": 26.7334,
+            "jdbcAcquireMs": 157.261,
+            "wallMinusJdbcAcquireMs": 346.289
+          },
+          "roomMean": {
+            "wallMs": 533.25,
+            "firstByteWaitMs": 531.2467,
+            "tcpConnectMs": 0,
+            "jvmSafepointOverlapMs": 36.7973,
+            "jdbcAcquireMs": 97.9138,
+            "wallMinusJdbcAcquireMs": 435.3362
+          },
+          "phaseWallP95MsAcrossAllRooms": 566.25
+        }
+      },
+      "outsideHttpMs": {
+        "drainP95Contribution": 1.05,
+        "roomMean": 4.15
+      },
+      "individualAuthRequestStartOffsetRangeMs": [
+        0,
+        2
+      ],
+      "onlyWhollyInsideScrapes": 1,
+      "jvmSafepoints": {
+        "startEndOffsetsMs": [
+          [
+            385.1201,
+            396
+          ],
+          [
+            528.4822,
+            555
+          ],
+          [
+            595.7844,
+            596
+          ]
+        ],
+        "overlapWithDrainMs": 37.613
+      },
+      "mysqlWholeK6": {
+        "statusDelta": {
+          "Innodb_buffer_pool_wait_free": 0,
+          "Innodb_log_waits": 0,
+          "Innodb_row_lock_time": 19,
+          "Innodb_row_lock_waits": 2,
+          "lock_deadlocks": 0
+        },
+        "segmentInsert": {
+          "observations": 843,
+          "meanMs": 1.3601,
+          "sumMs": 1146.6044,
+          "maxMsWithinCounterInterval": 22.06622,
+          "lifetimeMaxMs": 22.06622
+        },
+        "segmentLookup": {
+          "observations": 1894,
+          "meanMs": 0.429,
+          "sumMs": 812.5949,
+          "maxMsWithinCounterInterval": 19.619614,
+          "lifetimeMaxMs": 19.619614
+        }
+      },
+      "successfulRoomsInDb": 40,
+      "httpFailureRate": 0,
+      "externalPrometheus": {
+        "query": "scrape_duration_seconds{job=~\"re-act-report-results|re-act-backend\"}[10m]",
+        "instant": "30 seconds after this drain ended",
+        "series": [
+          {
+            "job": "re-act-backend",
+            "sampleCount": 120,
+            "nearestSampleOffsetFromStartMs": 501,
+            "nearestSampleDurationMs": 9.9212,
+            "samplesStrictlyInsideDrain": 1,
+            "tenMinuteMedianMs": 3.0112
+          },
+          {
+            "job": "re-act-report-results",
+            "sampleCount": 120,
+            "nearestSampleOffsetFromStartMs": -1183,
+            "nearestSampleDurationMs": 6.8785,
+            "samplesStrictlyInsideDrain": 0,
+            "tenMinuteMedianMs": 8.8793
+          }
+        ],
+        "coverage": "Both targets sampled every five seconds independently of the isolated STT backend. The report-results job is a healthy independent Docker exporter, the backend job points at a different port (8080). Their sampled durations are not the duration of an STT HTTP request."
+      }
+    }
+  ],
+  "interpretation": {
+    "observed": "Across 40 rooms, pool 30 slowed the four new writes on average and shortened replay on average. In the rooms defining drain p95, the first new batch slowed substantially, later writes recovered time, and auth plus replay had the largest net increase. Profile SELECT and connection-holding times increased in all four matched blocks; acquisition times decreased. No DB deadlock or pool timeout indicated in the third block.",
+    "unknown": "This original run did not retain a per-request server/SQL timeline. It cannot apportion the +74.15 ms to individual SQL statements, commits, a specific CPU/disk wait, or GC. A short-lived concurrency effect or run-to-run scheduling variability can coexist."
+  }
+}

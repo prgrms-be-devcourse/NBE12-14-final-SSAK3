@@ -19,6 +19,7 @@ export async function installTestSpeech(context) {
 export async function setup(context) {
   const state = {
     sends: [],
+    batches: [],
     keys: [],
     stopped: false,
     offline: false,
@@ -71,6 +72,13 @@ export async function setup(context) {
       state.sends.push(body)
       if (state.offline) return route.abort()
       return ok({ segmentId: state.sends.length, sttSessionId: 7, segmentKey: body.segmentKey })
+    }
+    if (path.endsWith('/segments/batch')) {
+      state.batches.push(body)
+      if (state.offline) return route.abort()
+      return ok({ segments: body.segments.map(({ segmentKey }, i) => ({
+        segmentId: (state.batches.length - 1) * 5 + i + 1, sttSessionId: 7, segmentKey,
+      })) })
     }
     if (path.endsWith('/gaps')) {
       state.gaps = [{ gapId: 9, sessionId: 7, startedAt: body.startedAt, endedAt: null }]

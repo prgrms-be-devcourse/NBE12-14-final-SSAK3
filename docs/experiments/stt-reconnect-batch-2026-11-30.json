@@ -1,0 +1,566 @@
+{
+  "date": "2026-11-30",
+  "baseCommit": "84ce05dd758d94eb33f9bf941e6e04ba7a548881",
+  "environment": {
+    "host": "local Windows; Docker Desktop",
+    "k6": "2.2.0",
+    "jvmMajor": 25,
+    "activeProcessors": 2,
+    "maxHeapMiB": 512,
+    "dbPoolMax": 10,
+    "mysql": "8.4",
+    "redis": "7.4",
+    "traffic": "one host per room, synthetic finalized text, no audience"
+  },
+  "method": {
+    "command": "python -B infra/k6/stt_load.py <rooms> --compare",
+    "roundOrder": "ABBAABBA",
+    "batchSizes": {
+      "A": 1,
+      "B": 5
+    },
+    "offlineSeconds": 10,
+    "backlogPerRoom": 20,
+    "replay": "first whole HTTP write per host once",
+    "drainMs": "actual reconnect through account verification, first request replay and last acknowledgement, excluding simulated outage",
+    "summary": "median of the four per-round p95 values for each variant; max is the slowest individual room across the four runs"
+  },
+  "experiments": [
+    {
+      "rooms": 6,
+      "runId": "20261130-123458-7352fb51a9",
+      "rounds": [
+        {
+          "round": "01-A",
+          "batchSize": 1,
+          "newRequests": 120,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 574.5,
+            "p95": 583.25,
+            "max": 585
+          },
+          "liveSingleP95Ms": 30.703,
+          "newWriteRequestP95Ms": 34.319,
+          "reconnectOffsetMaxMs": 0,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 127,
+            "endRaceSegments": 1,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 578,
+            "2": 578,
+            "3": 571,
+            "4": 585,
+            "5": 568,
+            "6": 571
+          }
+        },
+        {
+          "round": "02-B",
+          "batchSize": 5,
+          "newRequests": 24,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 286.0,
+            "p95": 290.5,
+            "max": 292
+          },
+          "liveSingleP95Ms": 29.438,
+          "newWriteRequestP95Ms": 93.321,
+          "reconnectOffsetMaxMs": 1,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 131,
+            "endRaceSegments": 5,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 286,
+            "2": 286,
+            "3": 286,
+            "4": 286,
+            "5": 292,
+            "6": 285
+          }
+        },
+        {
+          "round": "03-B",
+          "batchSize": 5,
+          "newRequests": 24,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 194.0,
+            "p95": 194.0,
+            "max": 194
+          },
+          "liveSingleP95Ms": 30.994,
+          "newWriteRequestP95Ms": 46.283,
+          "reconnectOffsetMaxMs": 2,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 131,
+            "endRaceSegments": 5,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 193,
+            "2": 194,
+            "3": 194,
+            "4": 192,
+            "5": 194,
+            "6": 194
+          }
+        },
+        {
+          "round": "04-A",
+          "batchSize": 1,
+          "newRequests": 120,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 538.0,
+            "p95": 538.0,
+            "max": 538
+          },
+          "liveSingleP95Ms": 32.031,
+          "newWriteRequestP95Ms": 33.481,
+          "reconnectOffsetMaxMs": 1,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 127,
+            "endRaceSegments": 1,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 538,
+            "2": 538,
+            "3": 538,
+            "4": 538,
+            "5": 537,
+            "6": 538
+          }
+        },
+        {
+          "round": "05-A",
+          "batchSize": 1,
+          "newRequests": 120,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 652.0,
+            "p95": 653.0,
+            "max": 653
+          },
+          "liveSingleP95Ms": 31.321,
+          "newWriteRequestP95Ms": 52.11,
+          "reconnectOffsetMaxMs": 1,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 127,
+            "endRaceSegments": 1,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 652,
+            "2": 653,
+            "3": 653,
+            "4": 652,
+            "5": 652,
+            "6": 652
+          }
+        },
+        {
+          "round": "06-B",
+          "batchSize": 5,
+          "newRequests": 24,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 333.0,
+            "p95": 344.25,
+            "max": 348
+          },
+          "liveSingleP95Ms": 31.654,
+          "newWriteRequestP95Ms": 83.445,
+          "reconnectOffsetMaxMs": 1,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 131,
+            "endRaceSegments": 5,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 333,
+            "2": 348,
+            "3": 333,
+            "4": 333,
+            "5": 331,
+            "6": 333
+          }
+        },
+        {
+          "round": "07-B",
+          "batchSize": 5,
+          "newRequests": 24,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 210.0,
+            "p95": 212.75,
+            "max": 213
+          },
+          "liveSingleP95Ms": 30.17,
+          "newWriteRequestP95Ms": 43.496,
+          "reconnectOffsetMaxMs": 1,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 131,
+            "endRaceSegments": 5,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 213,
+            "2": 210,
+            "3": 212,
+            "4": 210,
+            "5": 210,
+            "6": 210
+          }
+        },
+        {
+          "round": "08-A",
+          "batchSize": 1,
+          "newRequests": 120,
+          "replayRequests": 6,
+          "drainMs": {
+            "median": 585.0,
+            "p95": 585.75,
+            "max": 586
+          },
+          "liveSingleP95Ms": 30.421,
+          "newWriteRequestP95Ms": 36.737,
+          "reconnectOffsetMaxMs": 0,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 6,
+            "backlog": 20,
+            "expectedSegments": 126,
+            "storedSegments": 127,
+            "endRaceSegments": 1,
+            "verified": 6,
+            "failures": []
+          },
+          "roomDrainMs": {
+            "1": 586,
+            "2": 585,
+            "3": 585,
+            "4": 585,
+            "5": 585,
+            "6": 585
+          }
+        }
+      ],
+      "summary": {
+        "A": {
+          "drainP95MsAcrossRounds": {
+            "median": 584.5,
+            "min": 538.0,
+            "max": 653.0
+          },
+          "slowestRoomMs": 653,
+          "liveSingleP95MsAcrossRounds": {
+            "median": 31.012,
+            "min": 30.421,
+            "max": 32.031
+          },
+          "requestsPerRoundIncludingReplay": 126
+        },
+        "B": {
+          "drainP95MsAcrossRounds": {
+            "median": 251.625,
+            "min": 194.0,
+            "max": 344.25
+          },
+          "slowestRoomMs": 348,
+          "liveSingleP95MsAcrossRounds": {
+            "median": 30.582,
+            "min": 29.438,
+            "max": 31.654
+          },
+          "requestsPerRoundIncludingReplay": 30
+        }
+      }
+    },
+    {
+      "rooms": 40,
+      "runId": "20261130-124134-79fecda3a9",
+      "rounds": [
+        {
+          "round": "01-A",
+          "batchSize": 1,
+          "newRequests": 800,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 2731.0,
+            "p95": 2776.05,
+            "max": 2795
+          },
+          "liveSingleP95Ms": 19.253,
+          "newWriteRequestP95Ms": 274.132,
+          "reconnectOffsetMaxMs": 2,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "02-B",
+          "batchSize": 5,
+          "newRequests": 160,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 11217.5,
+            "p95": 11505.65,
+            "max": 11620
+          },
+          "liveSingleP95Ms": 26.877,
+          "newWriteRequestP95Ms": 5740.875,
+          "reconnectOffsetMaxMs": 8,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "03-B",
+          "batchSize": 5,
+          "newRequests": 160,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 1075.5,
+            "p95": 1166.2,
+            "max": 1170
+          },
+          "liveSingleP95Ms": 18.849,
+          "newWriteRequestP95Ms": 318.562,
+          "reconnectOffsetMaxMs": 7,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "04-A",
+          "batchSize": 1,
+          "newRequests": 800,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 1926.0,
+            "p95": 1976.0,
+            "max": 1979
+          },
+          "liveSingleP95Ms": 18.005,
+          "newWriteRequestP95Ms": 123.144,
+          "reconnectOffsetMaxMs": 3,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "05-A",
+          "batchSize": 1,
+          "newRequests": 800,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 3003.5,
+            "p95": 3131.4,
+            "max": 3153
+          },
+          "liveSingleP95Ms": 49.252,
+          "newWriteRequestP95Ms": 214.7,
+          "reconnectOffsetMaxMs": 2,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "06-B",
+          "batchSize": 5,
+          "newRequests": 160,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 1022.5,
+            "p95": 1091.05,
+            "max": 1093
+          },
+          "liveSingleP95Ms": 19.008,
+          "newWriteRequestP95Ms": 275.645,
+          "reconnectOffsetMaxMs": 6,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "07-B",
+          "batchSize": 5,
+          "newRequests": 160,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 2147.0,
+            "p95": 2274.1,
+            "max": 2300
+          },
+          "liveSingleP95Ms": 22.103,
+          "newWriteRequestP95Ms": 760.598,
+          "reconnectOffsetMaxMs": 2,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 845,
+            "endRaceSegments": 5,
+            "verified": 40,
+            "failures": []
+          }
+        },
+        {
+          "round": "08-A",
+          "batchSize": 1,
+          "newRequests": 800,
+          "replayRequests": 40,
+          "drainMs": {
+            "median": 2951.0,
+            "p95": 3037.25,
+            "max": 3048
+          },
+          "liveSingleP95Ms": 24.275,
+          "newWriteRequestP95Ms": 221.378,
+          "reconnectOffsetMaxMs": 2,
+          "k6Exit": 0,
+          "unexpectedHttpFailureRate": 0,
+          "db": {
+            "rooms": 40,
+            "backlog": 20,
+            "expectedSegments": 840,
+            "storedSegments": 841,
+            "endRaceSegments": 1,
+            "verified": 40,
+            "failures": []
+          }
+        }
+      ],
+      "summary": {
+        "A": {
+          "drainP95MsAcrossRounds": {
+            "median": 2906.65,
+            "min": 1976.0,
+            "max": 3131.4
+          },
+          "slowestRoomMs": 3153,
+          "liveSingleP95MsAcrossRounds": {
+            "median": 21.764,
+            "min": 18.005,
+            "max": 49.252
+          },
+          "requestsPerRoundIncludingReplay": 840
+        },
+        "B": {
+          "drainP95MsAcrossRounds": {
+            "median": 1720.15,
+            "min": 1091.05,
+            "max": 11505.65
+          },
+          "slowestRoomMs": 11620,
+          "liveSingleP95MsAcrossRounds": {
+            "median": 20.556,
+            "min": 18.849,
+            "max": 26.877
+          },
+          "requestsPerRoundIncludingReplay": 200
+        }
+      }
+    }
+  ]
+}

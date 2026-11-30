@@ -2,6 +2,7 @@ package com.react.stt;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.react.stt.dto.SttGap;
+import com.react.stt.dto.SttSegmentBatch;
 import com.react.stt.dto.SttSegmentRequest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import javax.sql.DataSource;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -43,7 +45,7 @@ class SttAuthenticationTest {
     private final UUID key = UUID.randomUUID();
     private long room;
 
-    enum Endpoint { START, STOP, SEGMENT, OPEN_GAP, CLOSE_GAP, QUERY }
+    enum Endpoint { START, STOP, SEGMENT, SEGMENT_BATCH, OPEN_GAP, CLOSE_GAP, QUERY }
 
     @BeforeEach
     void prepareRoom() {
@@ -139,6 +141,9 @@ class SttAuthenticationTest {
             case STOP -> post(path + "/stop").with(csrf()).contentType("application/json").content("{\"reason\":\"MANUAL_STOP\"}");
             case SEGMENT -> post(path + "/segments").with(csrf()).contentType("application/json")
                     .content(json.writeValueAsBytes(new SttSegmentRequest(key, "one", "발언", time, time)));
+            case SEGMENT_BATCH -> post(path + "/segments/batch").with(csrf()).contentType("application/json")
+                    .content(json.writeValueAsBytes(new SttSegmentBatch.Request(key,
+                            List.of(new SttSegmentBatch.Item("one", "발언", time, time)))));
             case OPEN_GAP -> post(path + "/gaps").with(csrf()).contentType("application/json")
                     .content(json.writeValueAsBytes(new SttGap.OpenRequest(key, "gap", SttGap.Reason.ERROR, time)));
             case CLOSE_GAP -> patch(path + "/gaps/1/close").with(csrf()).contentType("application/json")

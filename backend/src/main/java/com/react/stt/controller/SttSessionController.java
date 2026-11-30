@@ -7,6 +7,7 @@ import com.react.global.response.ApiResponse;
 import com.react.stt.dto.SttSessionView;
 import com.react.stt.dto.SttGap;
 import com.react.stt.dto.SttRecordsView;
+import com.react.stt.dto.SttSegmentBatch;
 import com.react.stt.dto.SttSegmentRequest;
 import com.react.stt.dto.SttSegmentView;
 import com.react.stt.service.SttSessionService;
@@ -50,6 +51,12 @@ public class SttSessionController {
             @PathVariable long sessionId, @Valid @RequestBody SttSegmentRequest request, Authentication authentication) {
         var result = sessions.saveSegment(roomId, sessionId, email(authentication), request);
         return ResponseEntity.status(result.created() ? 201 : 200).body(ApiResponse.of(result.segment()));
+    }
+
+    @PostMapping("/sessions/{sessionId}/segments/batch")
+    public ApiResponse<SttSegmentBatch.View> saveSegments(@PathVariable long roomId, @PathVariable long sessionId,
+            @Valid @RequestBody SttSegmentBatch.Request request, Authentication authentication) {
+        return ApiResponse.of(sessions.saveSegments(roomId, sessionId, email(authentication), request));
     }
 
     @PostMapping("/sessions/{sessionId}/gaps")

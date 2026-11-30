@@ -1,0 +1,3508 @@
+{
+  "date": "2026-11-30",
+  "runId": "20261130-145409-cause-2a205a",
+  "baseCommit": "52c02d2dd523525ee166fa0a3e2a0ae1a78aee46",
+  "reproduce": "python -B infra/k6/stt_batch_cause.py",
+  "rawReports": "backend/build/reports/stt-reconnect/20261130-145409-cause-2a205a",
+  "configuration": {
+    "rooms": 40,
+    "backlog": 20,
+    "batchSize": 5,
+    "offlineSeconds": 10,
+    "rounds": [
+      {
+        "pool": 10,
+        "warmProfile": false
+      },
+      {
+        "pool": 30,
+        "warmProfile": false
+      },
+      {
+        "pool": 10,
+        "warmProfile": true
+      },
+      {
+        "pool": 30,
+        "warmProfile": true
+      },
+      {
+        "pool": 30,
+        "warmProfile": true
+      },
+      {
+        "pool": 10,
+        "warmProfile": true
+      },
+      {
+        "pool": 30,
+        "warmProfile": false
+      },
+      {
+        "pool": 10,
+        "warmProfile": false
+      },
+      {
+        "pool": 10,
+        "warmProfile": true
+      },
+      {
+        "pool": 30,
+        "warmProfile": true
+      },
+      {
+        "pool": 10,
+        "warmProfile": false
+      },
+      {
+        "pool": 30,
+        "warmProfile": false
+      },
+      {
+        "pool": 30,
+        "warmProfile": false
+      },
+      {
+        "pool": 10,
+        "warmProfile": false
+      },
+      {
+        "pool": 30,
+        "warmProfile": true
+      },
+      {
+        "pool": 10,
+        "warmProfile": true
+      }
+    ]
+  },
+  "definitions": {
+    "control": "k6 simulates 10 seconds offline; one host in each of 40 rooms, four 5-segment writes and one replay after GET /auth/me. Fresh Spring/MySQL/Redis each round, JDK active processors 2, 512 MiB heap. Only the warm arms add one untimed GET /auth/me before the outage.",
+    "p95Recovery": "40 independent room drains ranked by duration, breaking ties by synthetic room ID. Rank 38 has weight .95; rank 39 weight .05. Components use those weights, not separate component p95 values. Pooled cells use median of four round estimates.",
+    "meanRecovery": "Arithmetic mean across room traces. Writes aggregate all four writes per room; firstWrite is part of write, not an additional interval. Compare blocks within the same experiment; client- and server-side measurements have no per-request join to MySQL events.",
+    "servletTimings": "Each request wall = beforeServlet + afterServletProbe + JDBC acquisition + SQL (roomLockSql, segmentLookupSql, otherSql) + commit/rollback + other JDBC + pre-MVC non-JDBC + remaining MVC/non-JDBC. Windows millisecond clock and timer resolution can yield slightly negative residuals at servlet boundaries. Before servlet includes client/network, thread dispatch and filter entry. Other SQL during auth is the profile SELECT.",
+    "mysqlTiming": "Per-profile SELECT from performance_schema statement history joined to its stages via thread and nesting IDs. Warm-up SELECT removed by start order and verified event count. Opening tables and executing are stage intervals of that statement. CPU time and reported table lock time overlap wall/stage times. Each statement is anonymous, so stage times identify the server workload, not a particular app trace.",
+    "comparison": "Every four runs contain the four conditions once; each condition occupies each ordinal position once. All contrast differences are (to minus from), positive latency is slower. Additional tracing is enabled throughout; compare these runs within this series."
+  },
+  "verification": {
+    "rounds": 16,
+    "rooms": 640,
+    "timedRequests": 3840,
+    "tracedRequests": 3840,
+    "firstTimeBacklogSegments": 12800,
+    "successfulPoolMaximumScrapes": 337,
+    "scrapeErrors": 0,
+    "profileEventsInRecovery": 640,
+    "warmUpQueries": 8,
+    "httpFailures": 0,
+    "k6FailedRounds": 0,
+    "dbFailedRooms": 0,
+    "deadlocksAcrossWholeK6": 0
+  },
+  "rounds": [
+    {
+      "run": "01-P10-cold",
+      "pool": 10,
+      "warmProfile": false,
+      "hikariMaxScrapes": 22,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 21,
+      "gcPauseMsInDrain": 43.584,
+      "safepointMsInDrain": 43.847,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 10,
+        "openingAtLeast10msAndCpuAtMost1ms": 8,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 8.57083,
+          "cpuMs": 1.14623,
+          "tableLockMs": 0.0026,
+          "openingTablesMs": 8.35716,
+          "executingMs": 0.00509
+        },
+        "p95Ms": {
+          "wallMs": 33.602,
+          "cpuMs": 0.856,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 33.445,
+          "executingMs": 0.01
+        },
+        "maxMs": {
+          "wallMs": 33.74294,
+          "cpuMs": 32.9096,
+          "tableLockMs": 0.01,
+          "openingTablesMs": 33.59047,
+          "executingMs": 0.02119
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 21,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 29,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 758.0,
+        "outsideRequestsMs": 1.35,
+        "phases": {
+          "auth": {
+            "wallMs": 88.85,
+            "beforeServletMs": 1.5,
+            "afterServletProbeMs": -0.0916,
+            "acquireMs": 59.8978,
+            "commitMs": 1.0903,
+            "jdbcOtherMs": 8.7407,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 1.8593,
+            "preMvcOtherMs": 14.6159,
+            "mvcAndLaterOtherMs": 1.2377
+          },
+          "write": {
+            "wallMs": 597.1,
+            "beforeServletMs": 2.9,
+            "afterServletProbeMs": 5.1148,
+            "acquireMs": 448.3522,
+            "commitMs": 51.146,
+            "jdbcOtherMs": 10.3551,
+            "roomLockSqlMs": 3.7373,
+            "segmentLookupSqlMs": 35.3767,
+            "otherSqlMs": 25.7404,
+            "preMvcOtherMs": 2.4669,
+            "mvcAndLaterOtherMs": 11.9107
+          },
+          "replay": {
+            "wallMs": 70.7,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": -0.02,
+            "acquireMs": 52.1628,
+            "commitMs": 1.0642,
+            "jdbcOtherMs": 3.3354,
+            "roomLockSqlMs": 1.1226,
+            "segmentLookupSqlMs": 7.327,
+            "otherSqlMs": 1.1823,
+            "preMvcOtherMs": 1.3234,
+            "mvcAndLaterOtherMs": 3.1523
+          }
+        },
+        "firstWrite": {
+          "wallMs": 131.1,
+          "beforeServletMs": 0.95,
+          "afterServletProbeMs": 1.9234,
+          "acquireMs": 96.1912,
+          "commitMs": 8.5748,
+          "jdbcOtherMs": 2.4522,
+          "roomLockSqlMs": 0.9233,
+          "segmentLookupSqlMs": 9.526,
+          "otherSqlMs": 5.1151,
+          "preMvcOtherMs": 0.9201,
+          "mvcAndLaterOtherMs": 4.5238
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 702.65,
+        "outsideRequestsMs": 3.775,
+        "phases": {
+          "auth": {
+            "wallMs": 73.05,
+            "beforeServletMs": 8.975,
+            "afterServletProbeMs": 1.0148,
+            "acquireMs": 38.6631,
+            "commitMs": 0.8925,
+            "jdbcOtherMs": 9.3979,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 9.8359,
+            "preMvcOtherMs": 1.0418,
+            "mvcAndLaterOtherMs": 3.229
+          },
+          "write": {
+            "wallMs": 543.875,
+            "beforeServletMs": 2.425,
+            "afterServletProbeMs": 2.9963,
+            "acquireMs": 375.8683,
+            "commitMs": 44.4215,
+            "jdbcOtherMs": 14.9377,
+            "roomLockSqlMs": 5.9368,
+            "segmentLookupSqlMs": 46.1283,
+            "otherSqlMs": 33.588,
+            "preMvcOtherMs": 3.4417,
+            "mvcAndLaterOtherMs": 14.1314
+          },
+          "replay": {
+            "wallMs": 81.95,
+            "beforeServletMs": 0.675,
+            "afterServletProbeMs": 0.6109,
+            "acquireMs": 63.4018,
+            "commitMs": 1.0837,
+            "jdbcOtherMs": 2.926,
+            "roomLockSqlMs": 1.377,
+            "segmentLookupSqlMs": 6.7276,
+            "otherSqlMs": 1.2848,
+            "preMvcOtherMs": 0.7843,
+            "mvcAndLaterOtherMs": 3.0789
+          }
+        },
+        "firstWrite": {
+          "wallMs": 109.175,
+          "beforeServletMs": 0.725,
+          "afterServletProbeMs": 1.0764,
+          "acquireMs": 70.6711,
+          "commitMs": 9.5921,
+          "jdbcOtherMs": 5.1097,
+          "roomLockSqlMs": 1.4404,
+          "segmentLookupSqlMs": 9.7532,
+          "otherSqlMs": 6.1283,
+          "preMvcOtherMs": 0.8673,
+          "mvcAndLaterOtherMs": 3.8115
+        }
+      }
+    },
+    {
+      "run": "02-P30-cold",
+      "pool": 30,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 22,
+      "gcPauseMsInDrain": 25.222,
+      "safepointMsInDrain": 25.494,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 18,
+        "openingAtLeast10msAndCpuAtMost1ms": 15,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 19.41912,
+          "cpuMs": 1.52853,
+          "tableLockMs": 0.0019,
+          "openingTablesMs": 18.96276,
+          "executingMs": 0.00743
+        },
+        "p95Ms": {
+          "wallMs": 46.964,
+          "cpuMs": 1.944,
+          "tableLockMs": 0.003,
+          "openingTablesMs": 46.819,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 47.57322,
+          "cpuMs": 45.1565,
+          "tableLockMs": 0.011,
+          "openingTablesMs": 46.88004,
+          "executingMs": 0.1253
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 30,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 36,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 466.0,
+        "outsideRequestsMs": 8.7,
+        "phases": {
+          "auth": {
+            "wallMs": 68.85,
+            "beforeServletMs": 12.6,
+            "afterServletProbeMs": 2.3214,
+            "acquireMs": 2.3627,
+            "commitMs": 1.2275,
+            "jdbcOtherMs": 7.7843,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 40.5076,
+            "preMvcOtherMs": 0.7055,
+            "mvcAndLaterOtherMs": 1.341
+          },
+          "write": {
+            "wallMs": 323.5,
+            "beforeServletMs": 6.65,
+            "afterServletProbeMs": 3.7146,
+            "acquireMs": 62.7514,
+            "commitMs": 61.3201,
+            "jdbcOtherMs": 23.2904,
+            "roomLockSqlMs": 16.6417,
+            "segmentLookupSqlMs": 70.6323,
+            "otherSqlMs": 64.4374,
+            "preMvcOtherMs": 3.4312,
+            "mvcAndLaterOtherMs": 10.6308
+          },
+          "replay": {
+            "wallMs": 64.95,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": 1.6443,
+            "acquireMs": 19.6388,
+            "commitMs": 2.0064,
+            "jdbcOtherMs": 6.6784,
+            "roomLockSqlMs": 3.7637,
+            "segmentLookupSqlMs": 26.3172,
+            "otherSqlMs": 2.4898,
+            "preMvcOtherMs": 0.5077,
+            "mvcAndLaterOtherMs": 1.8537
+          }
+        },
+        "firstWrite": {
+          "wallMs": 76.25,
+          "beforeServletMs": 0.95,
+          "afterServletProbeMs": 0.8727,
+          "acquireMs": 5.7845,
+          "commitMs": 14.3842,
+          "jdbcOtherMs": 7.7251,
+          "roomLockSqlMs": 4.6396,
+          "segmentLookupSqlMs": 18.1771,
+          "otherSqlMs": 20.4808,
+          "preMvcOtherMs": 0.3816,
+          "mvcAndLaterOtherMs": 2.8544
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 446.075,
+        "outsideRequestsMs": 3.7,
+        "phases": {
+          "auth": {
+            "wallMs": 47.225,
+            "beforeServletMs": 9.05,
+            "afterServletProbeMs": 1.0641,
+            "acquireMs": 2.0518,
+            "commitMs": 1.3,
+            "jdbcOtherMs": 8.2771,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 21.1756,
+            "preMvcOtherMs": 1.5483,
+            "mvcAndLaterOtherMs": 2.7581
+          },
+          "write": {
+            "wallMs": 349.5,
+            "beforeServletMs": 5.2,
+            "afterServletProbeMs": 5.4826,
+            "acquireMs": 57.3109,
+            "commitMs": 70.7907,
+            "jdbcOtherMs": 29.5747,
+            "roomLockSqlMs": 12.0362,
+            "segmentLookupSqlMs": 85.6022,
+            "otherSqlMs": 66.3425,
+            "preMvcOtherMs": 4.2754,
+            "mvcAndLaterOtherMs": 12.8847
+          },
+          "replay": {
+            "wallMs": 45.65,
+            "beforeServletMs": 0.8,
+            "afterServletProbeMs": 0.5179,
+            "acquireMs": 13.9883,
+            "commitMs": 2.0143,
+            "jdbcOtherMs": 6.4354,
+            "roomLockSqlMs": 2.1832,
+            "segmentLookupSqlMs": 14.4017,
+            "otherSqlMs": 1.8558,
+            "preMvcOtherMs": 0.6714,
+            "mvcAndLaterOtherMs": 2.7819
+          }
+        },
+        "firstWrite": {
+          "wallMs": 76.45,
+          "beforeServletMs": 0.725,
+          "afterServletProbeMs": 0.8147,
+          "acquireMs": 9.8563,
+          "commitMs": 15.6472,
+          "jdbcOtherMs": 6.3724,
+          "roomLockSqlMs": 3.8547,
+          "segmentLookupSqlMs": 20.2924,
+          "otherSqlMs": 14.4312,
+          "preMvcOtherMs": 0.9107,
+          "mvcAndLaterOtherMs": 3.5454
+        }
+      }
+    },
+    {
+      "run": "03-P10-warm",
+      "pool": 10,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 21,
+      "gcPauseMsInDrain": 34.261,
+      "safepointMsInDrain": 34.65,
+      "warmUpQuery": {
+        "wallMs": 0.749803,
+        "cpuMs": 0.7486,
+        "tableLockMs": 0.009,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.578083,
+        "executingMs": 0.007695,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 0,
+        "openingAtLeast10msAndCpuAtMost1ms": 0,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 0.23001,
+          "cpuMs": 0.19125,
+          "tableLockMs": 0.00195,
+          "openingTablesMs": 0.08129,
+          "executingMs": 0.00404
+        },
+        "p95Ms": {
+          "wallMs": 0.577,
+          "cpuMs": 0.35,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 0.332,
+          "executingMs": 0.009
+        },
+        "maxMs": {
+          "wallMs": 0.61407,
+          "cpuMs": 0.3936,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 0.49655,
+          "executingMs": 0.0179
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 12,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 21,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 627.0,
+        "outsideRequestsMs": 4.0,
+        "phases": {
+          "auth": {
+            "wallMs": 46.9,
+            "beforeServletMs": 11.05,
+            "afterServletProbeMs": 1.3312,
+            "acquireMs": 23.6899,
+            "commitMs": 0.6375,
+            "jdbcOtherMs": 7.3122,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 0.7976,
+            "preMvcOtherMs": 0.8296,
+            "mvcAndLaterOtherMs": 1.2519
+          },
+          "write": {
+            "wallMs": 513.8,
+            "beforeServletMs": 2.2,
+            "afterServletProbeMs": 1.0024,
+            "acquireMs": 373.6153,
+            "commitMs": 33.599,
+            "jdbcOtherMs": 13.0507,
+            "roomLockSqlMs": 4.3626,
+            "segmentLookupSqlMs": 49.4631,
+            "otherSqlMs": 19.743,
+            "preMvcOtherMs": 4.3153,
+            "mvcAndLaterOtherMs": 12.4484
+          },
+          "replay": {
+            "wallMs": 62.3,
+            "beforeServletMs": 0.95,
+            "afterServletProbeMs": 0.357,
+            "acquireMs": 45.8495,
+            "commitMs": 0.6985,
+            "jdbcOtherMs": 2.4056,
+            "roomLockSqlMs": 1.0249,
+            "segmentLookupSqlMs": 5.2163,
+            "otherSqlMs": 1.6808,
+            "preMvcOtherMs": 1.0817,
+            "mvcAndLaterOtherMs": 3.0357
+          }
+        },
+        "firstWrite": {
+          "wallMs": 166.45,
+          "beforeServletMs": 0.0,
+          "afterServletProbeMs": 0.8881,
+          "acquireMs": 111.4909,
+          "commitMs": 12.1004,
+          "jdbcOtherMs": 4.3594,
+          "roomLockSqlMs": 1.8471,
+          "segmentLookupSqlMs": 25.5016,
+          "otherSqlMs": 5.8617,
+          "preMvcOtherMs": 0.793,
+          "mvcAndLaterOtherMs": 3.6077
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 574.425,
+        "outsideRequestsMs": 3.575,
+        "phases": {
+          "auth": {
+            "wallMs": 32.125,
+            "beforeServletMs": 7.45,
+            "afterServletProbeMs": 0.7671,
+            "acquireMs": 12.5984,
+            "commitMs": 1.0575,
+            "jdbcOtherMs": 6.6157,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 1.5147,
+            "preMvcOtherMs": 0.8248,
+            "mvcAndLaterOtherMs": 1.2968
+          },
+          "write": {
+            "wallMs": 438.025,
+            "beforeServletMs": 2.775,
+            "afterServletProbeMs": 2.0654,
+            "acquireMs": 292.3241,
+            "commitMs": 31.6757,
+            "jdbcOtherMs": 15.549,
+            "roomLockSqlMs": 7.1161,
+            "segmentLookupSqlMs": 38.4003,
+            "otherSqlMs": 28.8613,
+            "preMvcOtherMs": 3.4202,
+            "mvcAndLaterOtherMs": 15.8379
+          },
+          "replay": {
+            "wallMs": 100.7,
+            "beforeServletMs": 0.8,
+            "afterServletProbeMs": 0.6836,
+            "acquireMs": 82.0615,
+            "commitMs": 0.8795,
+            "jdbcOtherMs": 3.0028,
+            "roomLockSqlMs": 1.6728,
+            "segmentLookupSqlMs": 6.6287,
+            "otherSqlMs": 1.0517,
+            "preMvcOtherMs": 0.7245,
+            "mvcAndLaterOtherMs": 3.1949
+          }
+        },
+        "firstWrite": {
+          "wallMs": 117.075,
+          "beforeServletMs": 0.8,
+          "afterServletProbeMs": 0.969,
+          "acquireMs": 69.5524,
+          "commitMs": 8.4095,
+          "jdbcOtherMs": 5.0278,
+          "roomLockSqlMs": 3.7334,
+          "segmentLookupSqlMs": 12.2813,
+          "otherSqlMs": 9.7088,
+          "preMvcOtherMs": 0.7692,
+          "mvcAndLaterOtherMs": 5.8235
+        }
+      }
+    },
+    {
+      "run": "04-P30-warm",
+      "pool": 30,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 21,
+      "gcPauseMsInDrain": 8.973,
+      "safepointMsInDrain": 9.068,
+      "warmUpQuery": {
+        "wallMs": 0.627275,
+        "cpuMs": 0.6262,
+        "tableLockMs": 0.006,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.483889,
+        "executingMs": 0.004879,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 18,
+        "openingAtLeast10msAndCpuAtMost1ms": 13,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 21.45258,
+          "cpuMs": 1.90199,
+          "tableLockMs": 0.0028,
+          "openingTablesMs": 20.69427,
+          "executingMs": 0.02869
+        },
+        "p95Ms": {
+          "wallMs": 54.548,
+          "cpuMs": 2.11,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 53.85,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 54.89992,
+          "cpuMs": 51.6409,
+          "tableLockMs": 0.029,
+          "openingTablesMs": 54.18283,
+          "executingMs": 0.98237
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 3,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 4,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 492.0,
+        "outsideRequestsMs": 1.1,
+        "phases": {
+          "auth": {
+            "wallMs": 46.65,
+            "beforeServletMs": 21.6,
+            "afterServletProbeMs": 1.4324,
+            "acquireMs": 2.0267,
+            "commitMs": 2.1197,
+            "jdbcOtherMs": 12.0757,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 5.9871,
+            "preMvcOtherMs": 0.4139,
+            "mvcAndLaterOtherMs": 0.9945
+          },
+          "write": {
+            "wallMs": 400.1,
+            "beforeServletMs": 0.3,
+            "afterServletProbeMs": 6.3393,
+            "acquireMs": 107.3463,
+            "commitMs": 68.7575,
+            "jdbcOtherMs": 22.0703,
+            "roomLockSqlMs": 8.0744,
+            "segmentLookupSqlMs": 97.3335,
+            "otherSqlMs": 76.2766,
+            "preMvcOtherMs": 2.8695,
+            "mvcAndLaterOtherMs": 10.7326
+          },
+          "replay": {
+            "wallMs": 44.15,
+            "beforeServletMs": 0.95,
+            "afterServletProbeMs": 1.1332,
+            "acquireMs": 7.159,
+            "commitMs": 2.2463,
+            "jdbcOtherMs": 5.3026,
+            "roomLockSqlMs": 2.8905,
+            "segmentLookupSqlMs": 19.9003,
+            "otherSqlMs": 2.0184,
+            "preMvcOtherMs": 0.4715,
+            "mvcAndLaterOtherMs": 2.0782
+          }
+        },
+        "firstWrite": {
+          "wallMs": 107.85,
+          "beforeServletMs": 0.25,
+          "afterServletProbeMs": 1.357,
+          "acquireMs": 25.8986,
+          "commitMs": 17.6044,
+          "jdbcOtherMs": 5.4249,
+          "roomLockSqlMs": 2.4065,
+          "segmentLookupSqlMs": 28.2715,
+          "otherSqlMs": 22.9986,
+          "preMvcOtherMs": 0.638,
+          "mvcAndLaterOtherMs": 3.0004
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 468.275,
+        "outsideRequestsMs": 2.775,
+        "phases": {
+          "auth": {
+            "wallMs": 54.125,
+            "beforeServletMs": 10.175,
+            "afterServletProbeMs": 1.5365,
+            "acquireMs": 2.9537,
+            "commitMs": 1.8639,
+            "jdbcOtherMs": 11.86,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 23.7419,
+            "preMvcOtherMs": 0.8154,
+            "mvcAndLaterOtherMs": 1.1786
+          },
+          "write": {
+            "wallMs": 368.5,
+            "beforeServletMs": 2.225,
+            "afterServletProbeMs": 3.3441,
+            "acquireMs": 69.4729,
+            "commitMs": 74.6549,
+            "jdbcOtherMs": 23.3609,
+            "roomLockSqlMs": 11.0542,
+            "segmentLookupSqlMs": 101.2535,
+            "otherSqlMs": 67.8584,
+            "preMvcOtherMs": 3.1254,
+            "mvcAndLaterOtherMs": 12.1507
+          },
+          "replay": {
+            "wallMs": 42.875,
+            "beforeServletMs": 0.525,
+            "afterServletProbeMs": 0.3632,
+            "acquireMs": 13.1005,
+            "commitMs": 2.4981,
+            "jdbcOtherMs": 5.697,
+            "roomLockSqlMs": 2.7213,
+            "segmentLookupSqlMs": 12.8025,
+            "otherSqlMs": 2.1966,
+            "preMvcOtherMs": 0.6404,
+            "mvcAndLaterOtherMs": 2.3305
+          }
+        },
+        "firstWrite": {
+          "wallMs": 86.475,
+          "beforeServletMs": 0.825,
+          "afterServletProbeMs": 0.5175,
+          "acquireMs": 13.9606,
+          "commitMs": 19.7434,
+          "jdbcOtherMs": 5.657,
+          "roomLockSqlMs": 3.7207,
+          "segmentLookupSqlMs": 23.2536,
+          "otherSqlMs": 14.7126,
+          "preMvcOtherMs": 0.6679,
+          "mvcAndLaterOtherMs": 3.4168
+        }
+      }
+    },
+    {
+      "run": "05-P30-warm",
+      "pool": 30,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 20,
+      "gcPauseMsInDrain": 11.817,
+      "safepointMsInDrain": 11.928,
+      "warmUpQuery": {
+        "wallMs": 0.787894,
+        "cpuMs": 0.7866,
+        "tableLockMs": 0.008,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.590004,
+        "executingMs": 0.005841,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 17,
+        "openingAtLeast10msAndCpuAtMost1ms": 15,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 13.60143,
+          "cpuMs": 1.34372,
+          "tableLockMs": 0.00237,
+          "openingTablesMs": 13.39625,
+          "executingMs": 0.01859
+        },
+        "p95Ms": {
+          "wallMs": 40.128,
+          "cpuMs": 1.441,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 40.015,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 41.48035,
+          "cpuMs": 39.1751,
+          "tableLockMs": 0.014,
+          "openingTablesMs": 41.30722,
+          "executingMs": 0.58086
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 29,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 32,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 541.05,
+        "outsideRequestsMs": 8.65,
+        "phases": {
+          "auth": {
+            "wallMs": 27.6,
+            "beforeServletMs": 4.25,
+            "afterServletProbeMs": 1.8889,
+            "acquireMs": 1.6632,
+            "commitMs": 2.1002,
+            "jdbcOtherMs": 12.2584,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 4.1275,
+            "preMvcOtherMs": 0.3926,
+            "mvcAndLaterOtherMs": 0.9191
+          },
+          "write": {
+            "wallMs": 448.75,
+            "beforeServletMs": 2.95,
+            "afterServletProbeMs": 3.9044,
+            "acquireMs": 139.5094,
+            "commitMs": 76.3368,
+            "jdbcOtherMs": 25.0913,
+            "roomLockSqlMs": 12.1926,
+            "segmentLookupSqlMs": 102.1329,
+            "otherSqlMs": 71.4739,
+            "preMvcOtherMs": 2.0291,
+            "mvcAndLaterOtherMs": 13.1296
+          },
+          "replay": {
+            "wallMs": 56.05,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": 1.3997,
+            "acquireMs": 23.0886,
+            "commitMs": 2.0928,
+            "jdbcOtherMs": 4.6979,
+            "roomLockSqlMs": 1.2603,
+            "segmentLookupSqlMs": 17.9494,
+            "otherSqlMs": 1.0909,
+            "preMvcOtherMs": 1.0156,
+            "mvcAndLaterOtherMs": 3.4048
+          }
+        },
+        "firstWrite": {
+          "wallMs": 110.8,
+          "beforeServletMs": 0.0,
+          "afterServletProbeMs": 0.1852,
+          "acquireMs": 9.1571,
+          "commitMs": 32.1394,
+          "jdbcOtherMs": 4.5925,
+          "roomLockSqlMs": 3.0266,
+          "segmentLookupSqlMs": 33.9461,
+          "otherSqlMs": 21.2297,
+          "preMvcOtherMs": 0.5271,
+          "mvcAndLaterOtherMs": 5.9963
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 519.05,
+        "outsideRequestsMs": 3.275,
+        "phases": {
+          "auth": {
+            "wallMs": 51.75,
+            "beforeServletMs": 12.6,
+            "afterServletProbeMs": 0.7357,
+            "acquireMs": 4.1856,
+            "commitMs": 2.1969,
+            "jdbcOtherMs": 12.8691,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 16.2152,
+            "preMvcOtherMs": 1.4518,
+            "mvcAndLaterOtherMs": 1.4957
+          },
+          "write": {
+            "wallMs": 400.4,
+            "beforeServletMs": 2.775,
+            "afterServletProbeMs": 4.383,
+            "acquireMs": 73.5933,
+            "commitMs": 75.833,
+            "jdbcOtherMs": 34.2706,
+            "roomLockSqlMs": 14.0316,
+            "segmentLookupSqlMs": 106.3409,
+            "otherSqlMs": 74.186,
+            "preMvcOtherMs": 2.8777,
+            "mvcAndLaterOtherMs": 12.1088
+          },
+          "replay": {
+            "wallMs": 63.625,
+            "beforeServletMs": 0.825,
+            "afterServletProbeMs": 1.3751,
+            "acquireMs": 19.3619,
+            "commitMs": 3.0201,
+            "jdbcOtherMs": 7.7714,
+            "roomLockSqlMs": 4.353,
+            "segmentLookupSqlMs": 19.8963,
+            "otherSqlMs": 3.2983,
+            "preMvcOtherMs": 0.783,
+            "mvcAndLaterOtherMs": 2.9409
+          }
+        },
+        "firstWrite": {
+          "wallMs": 110.2,
+          "beforeServletMs": 0.65,
+          "afterServletProbeMs": 0.5019,
+          "acquireMs": 16.0116,
+          "commitMs": 30.939,
+          "jdbcOtherMs": 8.7481,
+          "roomLockSqlMs": 4.2381,
+          "segmentLookupSqlMs": 27.3278,
+          "otherSqlMs": 17.1305,
+          "preMvcOtherMs": 0.6855,
+          "mvcAndLaterOtherMs": 3.9675
+        }
+      }
+    },
+    {
+      "run": "06-P10-warm",
+      "pool": 10,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 19,
+      "gcPauseMsInDrain": 32.325,
+      "safepointMsInDrain": 32.594,
+      "warmUpQuery": {
+        "wallMs": 0.605463,
+        "cpuMs": 0.6044,
+        "tableLockMs": 0.007,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.434535,
+        "executingMs": 0.00502,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 0,
+        "openingAtLeast10msAndCpuAtMost1ms": 0,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 0.15613,
+          "cpuMs": 0.15322,
+          "tableLockMs": 0.00175,
+          "openingTablesMs": 0.03997,
+          "executingMs": 0.00328
+        },
+        "p95Ms": {
+          "wallMs": 0.279,
+          "cpuMs": 0.278,
+          "tableLockMs": 0.003,
+          "openingTablesMs": 0.124,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 0.30897,
+          "cpuMs": 0.3077,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 0.15345,
+          "executingMs": 0.00781
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 11,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 36,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 569.6,
+        "outsideRequestsMs": 4.8,
+        "phases": {
+          "auth": {
+            "wallMs": 27.65,
+            "beforeServletMs": 4.1,
+            "afterServletProbeMs": 0.5634,
+            "acquireMs": 10.4196,
+            "commitMs": 0.6023,
+            "jdbcOtherMs": 5.7307,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 1.9065,
+            "preMvcOtherMs": 1.7536,
+            "mvcAndLaterOtherMs": 2.5739
+          },
+          "write": {
+            "wallMs": 481.9,
+            "beforeServletMs": 0.2,
+            "afterServletProbeMs": -0.1607,
+            "acquireMs": 368.6612,
+            "commitMs": 26.0717,
+            "jdbcOtherMs": 10.5242,
+            "roomLockSqlMs": 3.5568,
+            "segmentLookupSqlMs": 38.1404,
+            "otherSqlMs": 21.5298,
+            "preMvcOtherMs": 3.8328,
+            "mvcAndLaterOtherMs": 9.5438
+          },
+          "replay": {
+            "wallMs": 55.25,
+            "beforeServletMs": 1.0,
+            "afterServletProbeMs": 0.1008,
+            "acquireMs": 41.9843,
+            "commitMs": 0.7057,
+            "jdbcOtherMs": 1.9689,
+            "roomLockSqlMs": 1.2465,
+            "segmentLookupSqlMs": 3.9705,
+            "otherSqlMs": 0.7298,
+            "preMvcOtherMs": 0.4901,
+            "mvcAndLaterOtherMs": 3.0534
+          }
+        },
+        "firstWrite": {
+          "wallMs": 125.65,
+          "beforeServletMs": 0.05,
+          "afterServletProbeMs": 0.2497,
+          "acquireMs": 97.2285,
+          "commitMs": 8.8412,
+          "jdbcOtherMs": 2.5559,
+          "roomLockSqlMs": 0.5769,
+          "segmentLookupSqlMs": 7.6194,
+          "otherSqlMs": 4.8168,
+          "preMvcOtherMs": 0.8915,
+          "mvcAndLaterOtherMs": 2.8201
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 514.7,
+        "outsideRequestsMs": 3.5,
+        "phases": {
+          "auth": {
+            "wallMs": 30.85,
+            "beforeServletMs": 6.15,
+            "afterServletProbeMs": 0.6082,
+            "acquireMs": 13.7348,
+            "commitMs": 0.9949,
+            "jdbcOtherMs": 4.9547,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 1.7752,
+            "preMvcOtherMs": 1.5082,
+            "mvcAndLaterOtherMs": 1.124
+          },
+          "write": {
+            "wallMs": 417.8,
+            "beforeServletMs": 2.475,
+            "afterServletProbeMs": 1.5994,
+            "acquireMs": 278.9611,
+            "commitMs": 43.687,
+            "jdbcOtherMs": 10.5983,
+            "roomLockSqlMs": 4.1155,
+            "segmentLookupSqlMs": 33.7357,
+            "otherSqlMs": 25.5453,
+            "preMvcOtherMs": 4.7815,
+            "mvcAndLaterOtherMs": 12.3012
+          },
+          "replay": {
+            "wallMs": 62.55,
+            "beforeServletMs": 0.525,
+            "afterServletProbeMs": 0.5632,
+            "acquireMs": 48.6678,
+            "commitMs": 0.9201,
+            "jdbcOtherMs": 2.1555,
+            "roomLockSqlMs": 1.0376,
+            "segmentLookupSqlMs": 4.3076,
+            "otherSqlMs": 0.9019,
+            "preMvcOtherMs": 0.7813,
+            "mvcAndLaterOtherMs": 2.69
+          }
+        },
+        "firstWrite": {
+          "wallMs": 72.2,
+          "beforeServletMs": 0.775,
+          "afterServletProbeMs": 0.2962,
+          "acquireMs": 42.73,
+          "commitMs": 7.5981,
+          "jdbcOtherMs": 2.6034,
+          "roomLockSqlMs": 1.059,
+          "segmentLookupSqlMs": 7.6853,
+          "otherSqlMs": 5.18,
+          "preMvcOtherMs": 0.7935,
+          "mvcAndLaterOtherMs": 3.4796
+        }
+      }
+    },
+    {
+      "run": "07-P30-cold",
+      "pool": 30,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 18,
+      "gcPauseMsInDrain": 11.988,
+      "safepointMsInDrain": 12.11,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 30,
+        "openingAtLeast10msAndCpuAtMost1ms": 27,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 18.11006,
+          "cpuMs": 1.03502,
+          "tableLockMs": 0.00243,
+          "openingTablesMs": 17.82951,
+          "executingMs": 0.00397
+        },
+        "p95Ms": {
+          "wallMs": 25.879,
+          "cpuMs": 1.043,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 25.757,
+          "executingMs": 0.007
+        },
+        "maxMs": {
+          "wallMs": 25.96133,
+          "cpuMs": 23.282,
+          "tableLockMs": 0.014,
+          "openingTablesMs": 25.78541,
+          "executingMs": 0.00809
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 3,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 7,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 487.0,
+        "outsideRequestsMs": 4.05,
+        "phases": {
+          "auth": {
+            "wallMs": 70.0,
+            "beforeServletMs": 12.25,
+            "afterServletProbeMs": 2.3688,
+            "acquireMs": 29.8653,
+            "commitMs": 1.3623,
+            "jdbcOtherMs": 15.0629,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 2.5325,
+            "preMvcOtherMs": 0.7474,
+            "mvcAndLaterOtherMs": 5.8108
+          },
+          "write": {
+            "wallMs": 338.0,
+            "beforeServletMs": 2.15,
+            "afterServletProbeMs": 2.5812,
+            "acquireMs": 94.3219,
+            "commitMs": 57.1021,
+            "jdbcOtherMs": 30.9691,
+            "roomLockSqlMs": 7.0013,
+            "segmentLookupSqlMs": 60.3867,
+            "otherSqlMs": 64.9348,
+            "preMvcOtherMs": 3.7932,
+            "mvcAndLaterOtherMs": 14.7596
+          },
+          "replay": {
+            "wallMs": 74.95,
+            "beforeServletMs": 0.95,
+            "afterServletProbeMs": 0.7056,
+            "acquireMs": 33.7916,
+            "commitMs": 8.0364,
+            "jdbcOtherMs": 5.0024,
+            "roomLockSqlMs": 3.2036,
+            "segmentLookupSqlMs": 18.0223,
+            "otherSqlMs": 1.4003,
+            "preMvcOtherMs": 1.0019,
+            "mvcAndLaterOtherMs": 2.8358
+          }
+        },
+        "firstWrite": {
+          "wallMs": 121.15,
+          "beforeServletMs": 0.15,
+          "afterServletProbeMs": 1.08,
+          "acquireMs": 37.6371,
+          "commitMs": 28.8934,
+          "jdbcOtherMs": 4.6525,
+          "roomLockSqlMs": 2.0056,
+          "segmentLookupSqlMs": 26.0858,
+          "otherSqlMs": 17.2973,
+          "preMvcOtherMs": 0.4085,
+          "mvcAndLaterOtherMs": 2.9399
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 432.9,
+        "outsideRequestsMs": 6.95,
+        "phases": {
+          "auth": {
+            "wallMs": 56.425,
+            "beforeServletMs": 8.2,
+            "afterServletProbeMs": 2.0062,
+            "acquireMs": 9.0343,
+            "commitMs": 1.6271,
+            "jdbcOtherMs": 10.0927,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 19.8074,
+            "preMvcOtherMs": 2.2513,
+            "mvcAndLaterOtherMs": 3.4059
+          },
+          "write": {
+            "wallMs": 326.3,
+            "beforeServletMs": 3.2,
+            "afterServletProbeMs": 8.0187,
+            "acquireMs": 53.4582,
+            "commitMs": 64.7159,
+            "jdbcOtherMs": 25.7793,
+            "roomLockSqlMs": 10.3172,
+            "segmentLookupSqlMs": 78.7871,
+            "otherSqlMs": 62.7318,
+            "preMvcOtherMs": 3.2563,
+            "mvcAndLaterOtherMs": 16.0355
+          },
+          "replay": {
+            "wallMs": 43.225,
+            "beforeServletMs": 1.375,
+            "afterServletProbeMs": 0.9484,
+            "acquireMs": 10.0069,
+            "commitMs": 2.3451,
+            "jdbcOtherMs": 7.0842,
+            "roomLockSqlMs": 2.4315,
+            "segmentLookupSqlMs": 12.733,
+            "otherSqlMs": 2.3808,
+            "preMvcOtherMs": 0.7938,
+            "mvcAndLaterOtherMs": 3.1261
+          }
+        },
+        "firstWrite": {
+          "wallMs": 84.9,
+          "beforeServletMs": 1.3,
+          "afterServletProbeMs": 4.1328,
+          "acquireMs": 11.4853,
+          "commitMs": 19.4888,
+          "jdbcOtherMs": 6.3337,
+          "roomLockSqlMs": 2.6475,
+          "segmentLookupSqlMs": 21.8267,
+          "otherSqlMs": 12.8433,
+          "preMvcOtherMs": 0.7074,
+          "mvcAndLaterOtherMs": 4.1345
+        }
+      }
+    },
+    {
+      "run": "08-P10-cold",
+      "pool": 10,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 21,
+      "gcPauseMsInDrain": 29.303,
+      "safepointMsInDrain": 29.782,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 10,
+        "openingAtLeast10msAndCpuAtMost1ms": 8,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 5.1979,
+          "cpuMs": 0.74744,
+          "tableLockMs": 0.00278,
+          "openingTablesMs": 5.06058,
+          "executingMs": 0.00373
+        },
+        "p95Ms": {
+          "wallMs": 20.418,
+          "cpuMs": 0.702,
+          "tableLockMs": 0.013,
+          "openingTablesMs": 20.238,
+          "executingMs": 0.009
+        },
+        "maxMs": {
+          "wallMs": 20.53525,
+          "cpuMs": 19.6759,
+          "tableLockMs": 0.014,
+          "openingTablesMs": 20.37351,
+          "executingMs": 0.00956
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 8,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 13,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 619.1,
+        "outsideRequestsMs": 3.2,
+        "phases": {
+          "auth": {
+            "wallMs": 82.45,
+            "beforeServletMs": 6.25,
+            "afterServletProbeMs": 1.0101,
+            "acquireMs": 68.1532,
+            "commitMs": 0.5158,
+            "jdbcOtherMs": 2.1142,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 0.6482,
+            "preMvcOtherMs": 1.6707,
+            "mvcAndLaterOtherMs": 2.0877
+          },
+          "write": {
+            "wallMs": 461.25,
+            "beforeServletMs": 2.0,
+            "afterServletProbeMs": 0.6818,
+            "acquireMs": 327.3778,
+            "commitMs": 30.6314,
+            "jdbcOtherMs": 9.2165,
+            "roomLockSqlMs": 5.0987,
+            "segmentLookupSqlMs": 31.1093,
+            "otherSqlMs": 39.5889,
+            "preMvcOtherMs": 3.2981,
+            "mvcAndLaterOtherMs": 12.2475
+          },
+          "replay": {
+            "wallMs": 72.2,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": 1.2671,
+            "acquireMs": 57.0514,
+            "commitMs": 0.6894,
+            "jdbcOtherMs": 1.8546,
+            "roomLockSqlMs": 1.103,
+            "segmentLookupSqlMs": 4.8597,
+            "otherSqlMs": 2.2774,
+            "preMvcOtherMs": 0.6752,
+            "mvcAndLaterOtherMs": 2.3722
+          }
+        },
+        "firstWrite": {
+          "wallMs": 118.55,
+          "beforeServletMs": 0.05,
+          "afterServletProbeMs": 0.269,
+          "acquireMs": 87.805,
+          "commitMs": 7.7777,
+          "jdbcOtherMs": 2.4044,
+          "roomLockSqlMs": 2.9736,
+          "segmentLookupSqlMs": 7.6895,
+          "otherSqlMs": 4.8764,
+          "preMvcOtherMs": 0.8674,
+          "mvcAndLaterOtherMs": 3.8371
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 574.25,
+        "outsideRequestsMs": 2.975,
+        "phases": {
+          "auth": {
+            "wallMs": 52.525,
+            "beforeServletMs": 6.9,
+            "afterServletProbeMs": 1.1328,
+            "acquireMs": 27.4633,
+            "commitMs": 1.3282,
+            "jdbcOtherMs": 4.7918,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 6.6393,
+            "preMvcOtherMs": 1.5997,
+            "mvcAndLaterOtherMs": 2.6699
+          },
+          "write": {
+            "wallMs": 428.75,
+            "beforeServletMs": 2.6,
+            "afterServletProbeMs": 1.6175,
+            "acquireMs": 291.6571,
+            "commitMs": 32.1885,
+            "jdbcOtherMs": 11.9891,
+            "roomLockSqlMs": 4.6558,
+            "segmentLookupSqlMs": 38.8882,
+            "otherSqlMs": 28.5193,
+            "preMvcOtherMs": 3.5108,
+            "mvcAndLaterOtherMs": 13.1237
+          },
+          "replay": {
+            "wallMs": 90.0,
+            "beforeServletMs": 0.475,
+            "afterServletProbeMs": 0.8056,
+            "acquireMs": 70.0071,
+            "commitMs": 0.9732,
+            "jdbcOtherMs": 3.4407,
+            "roomLockSqlMs": 1.5778,
+            "segmentLookupSqlMs": 6.455,
+            "otherSqlMs": 1.8234,
+            "preMvcOtherMs": 0.7586,
+            "mvcAndLaterOtherMs": 3.6837
+          }
+        },
+        "firstWrite": {
+          "wallMs": 91.65,
+          "beforeServletMs": 0.6,
+          "afterServletProbeMs": 0.5517,
+          "acquireMs": 54.3139,
+          "commitMs": 8.4141,
+          "jdbcOtherMs": 3.6784,
+          "roomLockSqlMs": 1.7326,
+          "segmentLookupSqlMs": 10.6711,
+          "otherSqlMs": 6.3761,
+          "preMvcOtherMs": 0.7985,
+          "mvcAndLaterOtherMs": 4.5136
+        }
+      }
+    },
+    {
+      "run": "09-P10-warm",
+      "pool": 10,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 21,
+      "gcPauseMsInDrain": 29.626,
+      "safepointMsInDrain": 29.745,
+      "warmUpQuery": {
+        "wallMs": 0.782962,
+        "cpuMs": 0.7815,
+        "tableLockMs": 0.01,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.603368,
+        "executingMs": 0.004018,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 0,
+        "openingAtLeast10msAndCpuAtMost1ms": 0,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 0.23654,
+          "cpuMs": 0.22601,
+          "tableLockMs": 0.00255,
+          "openingTablesMs": 0.05782,
+          "executingMs": 0.00589
+        },
+        "p95Ms": {
+          "wallMs": 0.353,
+          "cpuMs": 0.33,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 0.177,
+          "executingMs": 0.012
+        },
+        "maxMs": {
+          "wallMs": 0.37756,
+          "cpuMs": 0.3754,
+          "tableLockMs": 0.011,
+          "openingTablesMs": 0.18896,
+          "executingMs": 0.01727
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 2,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 35,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 981.05,
+        "outsideRequestsMs": 6.0,
+        "phases": {
+          "auth": {
+            "wallMs": 140.65,
+            "beforeServletMs": 28.65,
+            "afterServletProbeMs": 0.5761,
+            "acquireMs": 96.7516,
+            "commitMs": 0.5508,
+            "jdbcOtherMs": 3.0557,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 0.6618,
+            "preMvcOtherMs": 9.1521,
+            "mvcAndLaterOtherMs": 1.252
+          },
+          "write": {
+            "wallMs": 700.5,
+            "beforeServletMs": 1.25,
+            "afterServletProbeMs": 5.2014,
+            "acquireMs": 514.7514,
+            "commitMs": 59.4988,
+            "jdbcOtherMs": 13.022,
+            "roomLockSqlMs": 4.1671,
+            "segmentLookupSqlMs": 43.7034,
+            "otherSqlMs": 39.7236,
+            "preMvcOtherMs": 4.4933,
+            "mvcAndLaterOtherMs": 14.689
+          },
+          "replay": {
+            "wallMs": 133.9,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": 1.251,
+            "acquireMs": 117.0911,
+            "commitMs": 0.8476,
+            "jdbcOtherMs": 2.3881,
+            "roomLockSqlMs": 1.6735,
+            "segmentLookupSqlMs": 4.12,
+            "otherSqlMs": 1.8441,
+            "preMvcOtherMs": 1.5988,
+            "mvcAndLaterOtherMs": 3.0358
+          }
+        },
+        "firstWrite": {
+          "wallMs": 266.3,
+          "beforeServletMs": 0.15,
+          "afterServletProbeMs": 2.8957,
+          "acquireMs": 188.4034,
+          "commitMs": 31.8003,
+          "jdbcOtherMs": 4.7625,
+          "roomLockSqlMs": 0.9607,
+          "segmentLookupSqlMs": 17.1782,
+          "otherSqlMs": 14.055,
+          "preMvcOtherMs": 1.3453,
+          "mvcAndLaterOtherMs": 4.7489
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 926.85,
+        "outsideRequestsMs": 5.25,
+        "phases": {
+          "auth": {
+            "wallMs": 75.425,
+            "beforeServletMs": 18.1,
+            "afterServletProbeMs": 2.1299,
+            "acquireMs": 30.2878,
+            "commitMs": 1.863,
+            "jdbcOtherMs": 12.2016,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 3.4294,
+            "preMvcOtherMs": 5.8372,
+            "mvcAndLaterOtherMs": 1.5762
+          },
+          "write": {
+            "wallMs": 672.2,
+            "beforeServletMs": 4.375,
+            "afterServletProbeMs": 3.9025,
+            "acquireMs": 450.7141,
+            "commitMs": 66.2126,
+            "jdbcOtherMs": 19.9899,
+            "roomLockSqlMs": 8.9227,
+            "segmentLookupSqlMs": 56.025,
+            "otherSqlMs": 38.8733,
+            "preMvcOtherMs": 3.6836,
+            "mvcAndLaterOtherMs": 19.5014
+          },
+          "replay": {
+            "wallMs": 173.975,
+            "beforeServletMs": 0.925,
+            "afterServletProbeMs": 2.4019,
+            "acquireMs": 141.7817,
+            "commitMs": 1.8156,
+            "jdbcOtherMs": 5.4093,
+            "roomLockSqlMs": 2.5094,
+            "segmentLookupSqlMs": 12.1148,
+            "otherSqlMs": 2.2047,
+            "preMvcOtherMs": 1.0825,
+            "mvcAndLaterOtherMs": 3.7302
+          }
+        },
+        "firstWrite": {
+          "wallMs": 198.475,
+          "beforeServletMs": 2.525,
+          "afterServletProbeMs": 1.8533,
+          "acquireMs": 112.6023,
+          "commitMs": 24.7692,
+          "jdbcOtherMs": 9.4954,
+          "roomLockSqlMs": 4.1595,
+          "segmentLookupSqlMs": 19.595,
+          "otherSqlMs": 13.5952,
+          "preMvcOtherMs": 0.7992,
+          "mvcAndLaterOtherMs": 9.0809
+        }
+      }
+    },
+    {
+      "run": "10-P30-warm",
+      "pool": 30,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 24,
+      "gcPauseMsInDrain": 38.259,
+      "safepointMsInDrain": 38.633,
+      "warmUpQuery": {
+        "wallMs": 0.723142,
+        "cpuMs": 0.7221,
+        "tableLockMs": 0.007,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.554818,
+        "executingMs": 0.005421,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 18,
+        "openingAtLeast10msAndCpuAtMost1ms": 12,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 19.26756,
+          "cpuMs": 1.57145,
+          "tableLockMs": 0.0019,
+          "openingTablesMs": 18.26356,
+          "executingMs": 0.00697
+        },
+        "p95Ms": {
+          "wallMs": 44.904,
+          "cpuMs": 2.089,
+          "tableLockMs": 0.003,
+          "openingTablesMs": 43.468,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 47.80996,
+          "cpuMs": 39.4432,
+          "tableLockMs": 0.003,
+          "openingTablesMs": 47.68025,
+          "executingMs": 0.1269
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 8,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 40,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 714.0,
+        "outsideRequestsMs": 6.15,
+        "phases": {
+          "auth": {
+            "wallMs": 74.7,
+            "beforeServletMs": 8.1,
+            "afterServletProbeMs": 1.1241,
+            "acquireMs": 2.8085,
+            "commitMs": 1.7768,
+            "jdbcOtherMs": 13.4896,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 45.7381,
+            "preMvcOtherMs": 0.3996,
+            "mvcAndLaterOtherMs": 1.2633
+          },
+          "write": {
+            "wallMs": 562.5,
+            "beforeServletMs": 3.15,
+            "afterServletProbeMs": 7.8164,
+            "acquireMs": 126.0752,
+            "commitMs": 113.3174,
+            "jdbcOtherMs": 34.7411,
+            "roomLockSqlMs": 31.1138,
+            "segmentLookupSqlMs": 125.9223,
+            "otherSqlMs": 103.9697,
+            "preMvcOtherMs": 3.8137,
+            "mvcAndLaterOtherMs": 12.5804
+          },
+          "replay": {
+            "wallMs": 70.65,
+            "beforeServletMs": 0.95,
+            "afterServletProbeMs": 1.5533,
+            "acquireMs": 20.3376,
+            "commitMs": 2.0606,
+            "jdbcOtherMs": 9.1851,
+            "roomLockSqlMs": 3.4653,
+            "segmentLookupSqlMs": 27.8659,
+            "otherSqlMs": 1.4469,
+            "preMvcOtherMs": 0.6468,
+            "mvcAndLaterOtherMs": 3.1384
+          }
+        },
+        "firstWrite": {
+          "wallMs": 180.25,
+          "beforeServletMs": 0.1,
+          "afterServletProbeMs": 1.1637,
+          "acquireMs": 64.1512,
+          "commitMs": 51.4158,
+          "jdbcOtherMs": 13.9909,
+          "roomLockSqlMs": 2.3127,
+          "segmentLookupSqlMs": 25.0276,
+          "otherSqlMs": 17.361,
+          "preMvcOtherMs": 0.7553,
+          "mvcAndLaterOtherMs": 3.9719
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 685.4,
+        "outsideRequestsMs": 7.15,
+        "phases": {
+          "auth": {
+            "wallMs": 53.725,
+            "beforeServletMs": 7.625,
+            "afterServletProbeMs": 2.028,
+            "acquireMs": 3.3973,
+            "commitMs": 2.586,
+            "jdbcOtherMs": 13.9527,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 21.6626,
+            "preMvcOtherMs": 1.0431,
+            "mvcAndLaterOtherMs": 1.4302
+          },
+          "write": {
+            "wallMs": 550.725,
+            "beforeServletMs": 8.225,
+            "afterServletProbeMs": 7.9128,
+            "acquireMs": 97.4719,
+            "commitMs": 116.3632,
+            "jdbcOtherMs": 35.3729,
+            "roomLockSqlMs": 23.2442,
+            "segmentLookupSqlMs": 132.836,
+            "otherSqlMs": 107.3241,
+            "preMvcOtherMs": 5.455,
+            "mvcAndLaterOtherMs": 16.5201
+          },
+          "replay": {
+            "wallMs": 73.8,
+            "beforeServletMs": 0.975,
+            "afterServletProbeMs": 2.1564,
+            "acquireMs": 16.2518,
+            "commitMs": 3.5068,
+            "jdbcOtherMs": 10.6735,
+            "roomLockSqlMs": 4.2865,
+            "segmentLookupSqlMs": 22.9017,
+            "otherSqlMs": 6.8058,
+            "preMvcOtherMs": 0.9616,
+            "mvcAndLaterOtherMs": 5.2809
+          }
+        },
+        "firstWrite": {
+          "wallMs": 134.85,
+          "beforeServletMs": 0.975,
+          "afterServletProbeMs": 0.8151,
+          "acquireMs": 24.5851,
+          "commitMs": 33.4055,
+          "jdbcOtherMs": 9.0468,
+          "roomLockSqlMs": 4.428,
+          "segmentLookupSqlMs": 33.1781,
+          "otherSqlMs": 23.0724,
+          "preMvcOtherMs": 0.9653,
+          "mvcAndLaterOtherMs": 4.3788
+        }
+      }
+    },
+    {
+      "run": "11-P10-cold",
+      "pool": 10,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 30,
+      "gcPauseMsInDrain": 38.958,
+      "safepointMsInDrain": 39.732,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 10,
+        "openingAtLeast10msAndCpuAtMost1ms": 8,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 6.78746,
+          "cpuMs": 0.95479,
+          "tableLockMs": 0.00258,
+          "openingTablesMs": 6.6019,
+          "executingMs": 0.00455
+        },
+        "p95Ms": {
+          "wallMs": 26.552,
+          "cpuMs": 0.741,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 26.426,
+          "executingMs": 0.009
+        },
+        "maxMs": {
+          "wallMs": 26.68346,
+          "cpuMs": 25.6376,
+          "tableLockMs": 0.014,
+          "openingTablesMs": 26.51466,
+          "executingMs": 0.01137
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 14,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 18,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 911.1,
+        "outsideRequestsMs": 2.05,
+        "phases": {
+          "auth": {
+            "wallMs": 93.25,
+            "beforeServletMs": 14.05,
+            "afterServletProbeMs": 1.6518,
+            "acquireMs": 66.8816,
+            "commitMs": 1.0589,
+            "jdbcOtherMs": 7.4221,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 0.8731,
+            "preMvcOtherMs": 0.3514,
+            "mvcAndLaterOtherMs": 0.9611
+          },
+          "write": {
+            "wallMs": 582.7,
+            "beforeServletMs": 3.9,
+            "afterServletProbeMs": 1.9686,
+            "acquireMs": 408.5001,
+            "commitMs": 63.5424,
+            "jdbcOtherMs": 15.1737,
+            "roomLockSqlMs": 8.2102,
+            "segmentLookupSqlMs": 37.4814,
+            "otherSqlMs": 25.6444,
+            "preMvcOtherMs": 3.7676,
+            "mvcAndLaterOtherMs": 14.5116
+          },
+          "replay": {
+            "wallMs": 233.1,
+            "beforeServletMs": 1.0,
+            "afterServletProbeMs": 1.1617,
+            "acquireMs": 211.9547,
+            "commitMs": 1.2125,
+            "jdbcOtherMs": 3.222,
+            "roomLockSqlMs": 2.53,
+            "segmentLookupSqlMs": 6.619,
+            "otherSqlMs": 0.8928,
+            "preMvcOtherMs": 1.0578,
+            "mvcAndLaterOtherMs": 3.4496
+          }
+        },
+        "firstWrite": {
+          "wallMs": 221.75,
+          "beforeServletMs": 0.95,
+          "afterServletProbeMs": 1.6989,
+          "acquireMs": 145.1108,
+          "commitMs": 30.9284,
+          "jdbcOtherMs": 7.2636,
+          "roomLockSqlMs": 4.5222,
+          "segmentLookupSqlMs": 14.8523,
+          "otherSqlMs": 11.3244,
+          "preMvcOtherMs": 0.6149,
+          "mvcAndLaterOtherMs": 4.4847
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 848.05,
+        "outsideRequestsMs": 4.9,
+        "phases": {
+          "auth": {
+            "wallMs": 74.075,
+            "beforeServletMs": 9.875,
+            "afterServletProbeMs": 2.2337,
+            "acquireMs": 37.6886,
+            "commitMs": 1.125,
+            "jdbcOtherMs": 9.363,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 9.5408,
+            "preMvcOtherMs": 1.2494,
+            "mvcAndLaterOtherMs": 2.9995
+          },
+          "write": {
+            "wallMs": 602.725,
+            "beforeServletMs": 2.925,
+            "afterServletProbeMs": 3.5422,
+            "acquireMs": 406.6446,
+            "commitMs": 58.1459,
+            "jdbcOtherMs": 17.3098,
+            "roomLockSqlMs": 7.9084,
+            "segmentLookupSqlMs": 48.3301,
+            "otherSqlMs": 38.0825,
+            "preMvcOtherMs": 4.0956,
+            "mvcAndLaterOtherMs": 15.741
+          },
+          "replay": {
+            "wallMs": 166.35,
+            "beforeServletMs": 1.35,
+            "afterServletProbeMs": 1.0474,
+            "acquireMs": 135.6045,
+            "commitMs": 1.4264,
+            "jdbcOtherMs": 5.4646,
+            "roomLockSqlMs": 3.6845,
+            "segmentLookupSqlMs": 8.7952,
+            "otherSqlMs": 4.166,
+            "preMvcOtherMs": 0.9809,
+            "mvcAndLaterOtherMs": 3.8305
+          }
+        },
+        "firstWrite": {
+          "wallMs": 145.85,
+          "beforeServletMs": 0.875,
+          "afterServletProbeMs": 1.5086,
+          "acquireMs": 86.4794,
+          "commitMs": 19.4388,
+          "jdbcOtherMs": 6.2578,
+          "roomLockSqlMs": 2.6942,
+          "segmentLookupSqlMs": 13.1342,
+          "otherSqlMs": 9.7008,
+          "preMvcOtherMs": 1.0104,
+          "mvcAndLaterOtherMs": 4.7507
+        }
+      }
+    },
+    {
+      "run": "12-P30-cold",
+      "pool": 30,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 26,
+      "gcPauseMsInDrain": 34.436,
+      "safepointMsInDrain": 34.827,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 30,
+        "openingAtLeast10msAndCpuAtMost1ms": 28,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 17.72501,
+          "cpuMs": 1.00532,
+          "tableLockMs": 0.00267,
+          "openingTablesMs": 17.53014,
+          "executingMs": 0.00442
+        },
+        "p95Ms": {
+          "wallMs": 24.54,
+          "cpuMs": 0.755,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 24.357,
+          "executingMs": 0.009
+        },
+        "maxMs": {
+          "wallMs": 24.64549,
+          "cpuMs": 24.3423,
+          "tableLockMs": 0.014,
+          "openingTablesMs": 24.48838,
+          "executingMs": 0.02159
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 22,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 27,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 759.1,
+        "outsideRequestsMs": 20.5,
+        "phases": {
+          "auth": {
+            "wallMs": 79.0,
+            "beforeServletMs": 18.8,
+            "afterServletProbeMs": 1.5354,
+            "acquireMs": 28.6986,
+            "commitMs": 4.1423,
+            "jdbcOtherMs": 12.1079,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 12.5037,
+            "preMvcOtherMs": 0.4211,
+            "mvcAndLaterOtherMs": 0.7908
+          },
+          "write": {
+            "wallMs": 571.5,
+            "beforeServletMs": 14.35,
+            "afterServletProbeMs": 6.6752,
+            "acquireMs": 169.6475,
+            "commitMs": 96.1805,
+            "jdbcOtherMs": 33.0447,
+            "roomLockSqlMs": 11.3361,
+            "segmentLookupSqlMs": 131.4142,
+            "otherSqlMs": 90.282,
+            "preMvcOtherMs": 4.8176,
+            "mvcAndLaterOtherMs": 13.7521
+          },
+          "replay": {
+            "wallMs": 88.1,
+            "beforeServletMs": 1.0,
+            "afterServletProbeMs": 0.0823,
+            "acquireMs": 44.4732,
+            "commitMs": 9.5203,
+            "jdbcOtherMs": 6.1345,
+            "roomLockSqlMs": 2.6775,
+            "segmentLookupSqlMs": 16.0418,
+            "otherSqlMs": 3.1722,
+            "preMvcOtherMs": 1.5639,
+            "mvcAndLaterOtherMs": 3.4344
+          }
+        },
+        "firstWrite": {
+          "wallMs": 185.5,
+          "beforeServletMs": 11.4,
+          "afterServletProbeMs": 2.5157,
+          "acquireMs": 45.7439,
+          "commitMs": 47.8305,
+          "jdbcOtherMs": 11.8198,
+          "roomLockSqlMs": 1.978,
+          "segmentLookupSqlMs": 33.2315,
+          "otherSqlMs": 24.6114,
+          "preMvcOtherMs": 1.4355,
+          "mvcAndLaterOtherMs": 4.9337
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 699.625,
+        "outsideRequestsMs": 9.475,
+        "phases": {
+          "auth": {
+            "wallMs": 63.875,
+            "beforeServletMs": 8.65,
+            "afterServletProbeMs": 5.0385,
+            "acquireMs": 9.1946,
+            "commitMs": 2.1777,
+            "jdbcOtherMs": 10.7414,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 22.8854,
+            "preMvcOtherMs": 1.2697,
+            "mvcAndLaterOtherMs": 3.9176
+          },
+          "write": {
+            "wallMs": 565.8,
+            "beforeServletMs": 5.85,
+            "afterServletProbeMs": 8.4537,
+            "acquireMs": 92.7535,
+            "commitMs": 123.1242,
+            "jdbcOtherMs": 37.8285,
+            "roomLockSqlMs": 15.6699,
+            "segmentLookupSqlMs": 157.4923,
+            "otherSqlMs": 104.9431,
+            "preMvcOtherMs": 4.0128,
+            "mvcAndLaterOtherMs": 15.672
+          },
+          "replay": {
+            "wallMs": 60.475,
+            "beforeServletMs": 0.9,
+            "afterServletProbeMs": 3.0955,
+            "acquireMs": 15.78,
+            "commitMs": 3.5761,
+            "jdbcOtherMs": 8.9067,
+            "roomLockSqlMs": 3.608,
+            "segmentLookupSqlMs": 18.2049,
+            "otherSqlMs": 2.6109,
+            "preMvcOtherMs": 0.7058,
+            "mvcAndLaterOtherMs": 3.0872
+          }
+        },
+        "firstWrite": {
+          "wallMs": 129.075,
+          "beforeServletMs": 3.425,
+          "afterServletProbeMs": 2.1196,
+          "acquireMs": 17.2567,
+          "commitMs": 25.8012,
+          "jdbcOtherMs": 8.2039,
+          "roomLockSqlMs": 4.243,
+          "segmentLookupSqlMs": 40.2946,
+          "otherSqlMs": 22.3916,
+          "preMvcOtherMs": 1.0478,
+          "mvcAndLaterOtherMs": 4.2916
+        }
+      }
+    },
+    {
+      "run": "13-P30-cold",
+      "pool": 30,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 22,
+      "gcPauseMsInDrain": 45.251,
+      "safepointMsInDrain": 46.079,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 30,
+        "openingAtLeast10msAndCpuAtMost1ms": 28,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 16.67991,
+          "cpuMs": 1.09768,
+          "tableLockMs": 0.0022,
+          "openingTablesMs": 16.42527,
+          "executingMs": 0.00431
+        },
+        "p95Ms": {
+          "wallMs": 26.454,
+          "cpuMs": 0.924,
+          "tableLockMs": 0.003,
+          "openingTablesMs": 26.189,
+          "executingMs": 0.007
+        },
+        "maxMs": {
+          "wallMs": 26.81411,
+          "cpuMs": 24.7755,
+          "tableLockMs": 0.013,
+          "openingTablesMs": 26.6545,
+          "executingMs": 0.00878
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 13,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 20,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 724.05,
+        "outsideRequestsMs": 4.0,
+        "phases": {
+          "auth": {
+            "wallMs": 115.6,
+            "beforeServletMs": 23.85,
+            "afterServletProbeMs": 1.2422,
+            "acquireMs": 26.2821,
+            "commitMs": 5.7121,
+            "jdbcOtherMs": 49.0048,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 5.9957,
+            "preMvcOtherMs": 1.7884,
+            "mvcAndLaterOtherMs": 1.7248
+          },
+          "write": {
+            "wallMs": 505.95,
+            "beforeServletMs": 1.15,
+            "afterServletProbeMs": 5.2899,
+            "acquireMs": 137.3376,
+            "commitMs": 75.6051,
+            "jdbcOtherMs": 22.9485,
+            "roomLockSqlMs": 17.9679,
+            "segmentLookupSqlMs": 128.085,
+            "otherSqlMs": 103.5448,
+            "preMvcOtherMs": 2.4333,
+            "mvcAndLaterOtherMs": 11.5879
+          },
+          "replay": {
+            "wallMs": 98.5,
+            "beforeServletMs": 0.05,
+            "afterServletProbeMs": 3.242,
+            "acquireMs": 46.7094,
+            "commitMs": 6.5231,
+            "jdbcOtherMs": 7.2336,
+            "roomLockSqlMs": 4.0268,
+            "segmentLookupSqlMs": 23.6025,
+            "otherSqlMs": 1.7952,
+            "preMvcOtherMs": 1.2316,
+            "mvcAndLaterOtherMs": 4.0857
+          }
+        },
+        "firstWrite": {
+          "wallMs": 252.5,
+          "beforeServletMs": 0.05,
+          "afterServletProbeMs": 2.485,
+          "acquireMs": 77.9727,
+          "commitMs": 38.5587,
+          "jdbcOtherMs": 7.7782,
+          "roomLockSqlMs": 9.0613,
+          "segmentLookupSqlMs": 61.0001,
+          "otherSqlMs": 52.4573,
+          "preMvcOtherMs": 0.4811,
+          "mvcAndLaterOtherMs": 2.6556
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 672.95,
+        "outsideRequestsMs": 6.375,
+        "phases": {
+          "auth": {
+            "wallMs": 79.725,
+            "beforeServletMs": 12.65,
+            "afterServletProbeMs": 5.751,
+            "acquireMs": 8.3977,
+            "commitMs": 2.3621,
+            "jdbcOtherMs": 22.399,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 20.4638,
+            "preMvcOtherMs": 2.6423,
+            "mvcAndLaterOtherMs": 5.0591
+          },
+          "write": {
+            "wallMs": 498.425,
+            "beforeServletMs": 6.5,
+            "afterServletProbeMs": 8.2002,
+            "acquireMs": 82.4913,
+            "commitMs": 95.3112,
+            "jdbcOtherMs": 43.9785,
+            "roomLockSqlMs": 19.3577,
+            "segmentLookupSqlMs": 124.1723,
+            "otherSqlMs": 97.2383,
+            "preMvcOtherMs": 3.8017,
+            "mvcAndLaterOtherMs": 17.3738
+          },
+          "replay": {
+            "wallMs": 88.425,
+            "beforeServletMs": 3.175,
+            "afterServletProbeMs": 1.854,
+            "acquireMs": 20.8748,
+            "commitMs": 4.112,
+            "jdbcOtherMs": 13.6289,
+            "roomLockSqlMs": 9.5666,
+            "segmentLookupSqlMs": 20.7862,
+            "otherSqlMs": 8.4191,
+            "preMvcOtherMs": 1.0798,
+            "mvcAndLaterOtherMs": 4.9287
+          }
+        },
+        "firstWrite": {
+          "wallMs": 162.3,
+          "beforeServletMs": 3.9,
+          "afterServletProbeMs": 2.4202,
+          "acquireMs": 21.6477,
+          "commitMs": 27.5456,
+          "jdbcOtherMs": 19.2461,
+          "roomLockSqlMs": 8.3474,
+          "segmentLookupSqlMs": 43.8316,
+          "otherSqlMs": 26.7903,
+          "preMvcOtherMs": 1.209,
+          "mvcAndLaterOtherMs": 7.362
+        }
+      }
+    },
+    {
+      "run": "14-P10-cold",
+      "pool": 10,
+      "warmProfile": false,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 20,
+      "gcPauseMsInDrain": 25.817,
+      "safepointMsInDrain": 26.007,
+      "warmUpQuery": null,
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 10,
+        "openingAtLeast10msAndCpuAtMost1ms": 8,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 6.76789,
+          "cpuMs": 0.99429,
+          "tableLockMs": 0.00278,
+          "openingTablesMs": 6.55854,
+          "executingMs": 0.00629
+        },
+        "p95Ms": {
+          "wallMs": 26.826,
+          "cpuMs": 0.823,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 26.636,
+          "executingMs": 0.01
+        },
+        "maxMs": {
+          "wallMs": 28.29481,
+          "cpuMs": 26.3584,
+          "tableLockMs": 0.012,
+          "openingTablesMs": 28.1279,
+          "executingMs": 0.00973
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 37,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 16,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 917.05,
+        "outsideRequestsMs": 1.75,
+        "phases": {
+          "auth": {
+            "wallMs": 97.05,
+            "beforeServletMs": 18.0,
+            "afterServletProbeMs": 1.1452,
+            "acquireMs": 61.77,
+            "commitMs": 1.3848,
+            "jdbcOtherMs": 11.8229,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 1.1047,
+            "preMvcOtherMs": 0.4913,
+            "mvcAndLaterOtherMs": 1.3311
+          },
+          "write": {
+            "wallMs": 743.25,
+            "beforeServletMs": 9.65,
+            "afterServletProbeMs": 4.369,
+            "acquireMs": 560.5653,
+            "commitMs": 33.9462,
+            "jdbcOtherMs": 15.5674,
+            "roomLockSqlMs": 8.5674,
+            "segmentLookupSqlMs": 64.7705,
+            "otherSqlMs": 28.6752,
+            "preMvcOtherMs": 4.7455,
+            "mvcAndLaterOtherMs": 12.3935
+          },
+          "replay": {
+            "wallMs": 75.0,
+            "beforeServletMs": 1.0,
+            "afterServletProbeMs": 0.8785,
+            "acquireMs": 54.0609,
+            "commitMs": 0.7033,
+            "jdbcOtherMs": 2.6848,
+            "roomLockSqlMs": 2.0327,
+            "segmentLookupSqlMs": 6.6873,
+            "otherSqlMs": 3.0212,
+            "preMvcOtherMs": 0.5862,
+            "mvcAndLaterOtherMs": 3.3451
+          }
+        },
+        "firstWrite": {
+          "wallMs": 265.45,
+          "beforeServletMs": 4.85,
+          "afterServletProbeMs": 1.298,
+          "acquireMs": 210.5431,
+          "commitMs": 8.3651,
+          "jdbcOtherMs": 3.8452,
+          "roomLockSqlMs": 3.7259,
+          "segmentLookupSqlMs": 18.1173,
+          "otherSqlMs": 9.6724,
+          "preMvcOtherMs": 1.2274,
+          "mvcAndLaterOtherMs": 3.8057
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 845.85,
+        "outsideRequestsMs": 4.7,
+        "phases": {
+          "auth": {
+            "wallMs": 75.075,
+            "beforeServletMs": 8.875,
+            "afterServletProbeMs": 1.6789,
+            "acquireMs": 39.1369,
+            "commitMs": 1.0507,
+            "jdbcOtherMs": 11.3202,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 8.2202,
+            "preMvcOtherMs": 1.0662,
+            "mvcAndLaterOtherMs": 3.7266
+          },
+          "write": {
+            "wallMs": 609.525,
+            "beforeServletMs": 3.25,
+            "afterServletProbeMs": 4.2039,
+            "acquireMs": 408.1981,
+            "commitMs": 40.4782,
+            "jdbcOtherMs": 19.3927,
+            "roomLockSqlMs": 8.3076,
+            "segmentLookupSqlMs": 61.4831,
+            "otherSqlMs": 45.5349,
+            "preMvcOtherMs": 3.8868,
+            "mvcAndLaterOtherMs": 14.7897
+          },
+          "replay": {
+            "wallMs": 156.55,
+            "beforeServletMs": 0.975,
+            "afterServletProbeMs": 0.6052,
+            "acquireMs": 133.5209,
+            "commitMs": 1.6399,
+            "jdbcOtherMs": 6.0488,
+            "roomLockSqlMs": 2.46,
+            "segmentLookupSqlMs": 5.9438,
+            "otherSqlMs": 1.4621,
+            "preMvcOtherMs": 0.8206,
+            "mvcAndLaterOtherMs": 3.0737
+          }
+        },
+        "firstWrite": {
+          "wallMs": 178.95,
+          "beforeServletMs": 1.125,
+          "afterServletProbeMs": 1.2414,
+          "acquireMs": 106.6645,
+          "commitMs": 11.445,
+          "jdbcOtherMs": 6.7677,
+          "roomLockSqlMs": 2.4045,
+          "segmentLookupSqlMs": 24.5156,
+          "otherSqlMs": 19.2406,
+          "preMvcOtherMs": 1.187,
+          "mvcAndLaterOtherMs": 4.3586
+        }
+      }
+    },
+    {
+      "run": "15-P30-warm",
+      "pool": 30,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 28,
+      "gcPauseMsInDrain": 24.146,
+      "safepointMsInDrain": 24.397,
+      "warmUpQuery": {
+        "wallMs": 0.787572,
+        "cpuMs": 0.7865,
+        "tableLockMs": 0.008,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.626443,
+        "executingMs": 0.007364,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 10,
+        "openingAtLeast10msAndCpuAtMost1ms": 8,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 9.30341,
+          "cpuMs": 1.40543,
+          "tableLockMs": 0.00228,
+          "openingTablesMs": 8.96512,
+          "executingMs": 0.00431
+        },
+        "p95Ms": {
+          "wallMs": 45.757,
+          "cpuMs": 0.962,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 45.231,
+          "executingMs": 0.01
+        },
+        "maxMs": {
+          "wallMs": 46.02983,
+          "cpuMs": 39.319,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 45.85161,
+          "executingMs": 0.01384
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 26,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 31,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 799.05,
+        "outsideRequestsMs": 6.95,
+        "phases": {
+          "auth": {
+            "wallMs": 131.0,
+            "beforeServletMs": 27.75,
+            "afterServletProbeMs": 12.4436,
+            "acquireMs": 0.0132,
+            "commitMs": 10.4932,
+            "jdbcOtherMs": 42.1155,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 30.6944,
+            "preMvcOtherMs": 5.4397,
+            "mvcAndLaterOtherMs": 2.0503
+          },
+          "write": {
+            "wallMs": 583.7,
+            "beforeServletMs": 2.85,
+            "afterServletProbeMs": 3.923,
+            "acquireMs": 133.4193,
+            "commitMs": 163.6511,
+            "jdbcOtherMs": 24.3024,
+            "roomLockSqlMs": 12.768,
+            "segmentLookupSqlMs": 138.5518,
+            "otherSqlMs": 84.601,
+            "preMvcOtherMs": 3.9137,
+            "mvcAndLaterOtherMs": 15.7197
+          },
+          "replay": {
+            "wallMs": 77.4,
+            "beforeServletMs": 1.9,
+            "afterServletProbeMs": 0.4576,
+            "acquireMs": 30.0175,
+            "commitMs": 1.4947,
+            "jdbcOtherMs": 6.434,
+            "roomLockSqlMs": 8.406,
+            "segmentLookupSqlMs": 17.0387,
+            "otherSqlMs": 6.375,
+            "preMvcOtherMs": 1.9583,
+            "mvcAndLaterOtherMs": 3.3181
+          }
+        },
+        "firstWrite": {
+          "wallMs": 265.95,
+          "beforeServletMs": 0.0,
+          "afterServletProbeMs": 0.6548,
+          "acquireMs": 88.7292,
+          "commitMs": 80.0499,
+          "jdbcOtherMs": 4.8108,
+          "roomLockSqlMs": 1.3693,
+          "segmentLookupSqlMs": 52.2753,
+          "otherSqlMs": 31.6176,
+          "preMvcOtherMs": 1.0234,
+          "mvcAndLaterOtherMs": 5.4199
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 759.15,
+        "outsideRequestsMs": 6.5,
+        "phases": {
+          "auth": {
+            "wallMs": 92.55,
+            "beforeServletMs": 19.725,
+            "afterServletProbeMs": 4.3388,
+            "acquireMs": 2.9638,
+            "commitMs": 8.0468,
+            "jdbcOtherMs": 24.1102,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 21.1312,
+            "preMvcOtherMs": 6.9588,
+            "mvcAndLaterOtherMs": 5.2755
+          },
+          "write": {
+            "wallMs": 586.05,
+            "beforeServletMs": 2.9,
+            "afterServletProbeMs": 8.1308,
+            "acquireMs": 102.7574,
+            "commitMs": 146.7331,
+            "jdbcOtherMs": 40.5827,
+            "roomLockSqlMs": 23.2742,
+            "segmentLookupSqlMs": 140.7712,
+            "otherSqlMs": 101.3644,
+            "preMvcOtherMs": 6.3239,
+            "mvcAndLaterOtherMs": 13.2123
+          },
+          "replay": {
+            "wallMs": 74.05,
+            "beforeServletMs": 0.775,
+            "afterServletProbeMs": 2.5334,
+            "acquireMs": 22.0755,
+            "commitMs": 3.7211,
+            "jdbcOtherMs": 13.1063,
+            "roomLockSqlMs": 6.7129,
+            "segmentLookupSqlMs": 16.9028,
+            "otherSqlMs": 4.3231,
+            "preMvcOtherMs": 0.7985,
+            "mvcAndLaterOtherMs": 3.1015
+          }
+        },
+        "firstWrite": {
+          "wallMs": 203.925,
+          "beforeServletMs": 0.875,
+          "afterServletProbeMs": 4.173,
+          "acquireMs": 28.5589,
+          "commitMs": 47.4118,
+          "jdbcOtherMs": 16.1921,
+          "roomLockSqlMs": 12.0863,
+          "segmentLookupSqlMs": 50.8811,
+          "otherSqlMs": 35.6602,
+          "preMvcOtherMs": 3.9622,
+          "mvcAndLaterOtherMs": 4.1244
+        }
+      }
+    },
+    {
+      "run": "16-P10-warm",
+      "pool": 10,
+      "warmProfile": true,
+      "hikariMaxScrapes": 21,
+      "scrapeErrors": 0,
+      "k6Exit": 0,
+      "httpFailures": 0,
+      "verifiedRooms": 40,
+      "storedSegments": 845,
+      "raceRows": 5,
+      "deadlocks": 0,
+      "rowLockWaitMsWholeK6": 27,
+      "gcPauseMsInDrain": 23.173,
+      "safepointMsInDrain": 23.306,
+      "warmUpQuery": {
+        "wallMs": 0.564114,
+        "cpuMs": 0.563,
+        "tableLockMs": 0.005,
+        "rowsExamined": 1,
+        "openingTablesMs": 0.437851,
+        "executingMs": 0.003948,
+        "stageEvents": 2
+      },
+      "profileQueriesDuringBurst": {
+        "count": 40,
+        "minStageEvents": 2,
+        "openingAtLeast10ms": 0,
+        "openingAtLeast10msAndCpuAtMost1ms": 0,
+        "minRowsExamined": 1,
+        "maxRowsExamined": 1,
+        "meanMs": {
+          "wallMs": 0.23001,
+          "cpuMs": 0.21383,
+          "tableLockMs": 0.00213,
+          "openingTablesMs": 0.06443,
+          "executingMs": 0.00437
+        },
+        "p95Ms": {
+          "wallMs": 0.407,
+          "cpuMs": 0.348,
+          "tableLockMs": 0.004,
+          "openingTablesMs": 0.243,
+          "executingMs": 0.008
+        },
+        "maxMs": {
+          "wallMs": 0.42294,
+          "cpuMs": 0.3537,
+          "tableLockMs": 0.005,
+          "openingTablesMs": 0.30495,
+          "executingMs": 0.00796
+        }
+      },
+      "p95BoundingRooms": [
+        {
+          "rank": 38,
+          "roomId": 28,
+          "weight": 0.95
+        },
+        {
+          "rank": 39,
+          "roomId": 38,
+          "weight": 0.05
+        }
+      ],
+      "p95Recovery": {
+        "drainMs": 778.0,
+        "outsideRequestsMs": 5.95,
+        "phases": {
+          "auth": {
+            "wallMs": 41.55,
+            "beforeServletMs": 9.5,
+            "afterServletProbeMs": 1.1574,
+            "acquireMs": 13.2167,
+            "commitMs": 1.0463,
+            "jdbcOtherMs": 10.2948,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 2.467,
+            "preMvcOtherMs": 1.5022,
+            "mvcAndLaterOtherMs": 2.3656
+          },
+          "write": {
+            "wallMs": 580.65,
+            "beforeServletMs": 6.7,
+            "afterServletProbeMs": 10.867,
+            "acquireMs": 422.4743,
+            "commitMs": 43.5474,
+            "jdbcOtherMs": 10.9176,
+            "roomLockSqlMs": 6.9847,
+            "segmentLookupSqlMs": 36.1392,
+            "otherSqlMs": 27.655,
+            "preMvcOtherMs": 3.4996,
+            "mvcAndLaterOtherMs": 11.8654
+          },
+          "replay": {
+            "wallMs": 149.85,
+            "beforeServletMs": 0.95,
+            "afterServletProbeMs": 0.3699,
+            "acquireMs": 126.3035,
+            "commitMs": 1.0911,
+            "jdbcOtherMs": 2.8497,
+            "roomLockSqlMs": 1.0797,
+            "segmentLookupSqlMs": 11.6333,
+            "otherSqlMs": 1.9262,
+            "preMvcOtherMs": 0.4423,
+            "mvcAndLaterOtherMs": 3.2044
+          }
+        },
+        "firstWrite": {
+          "wallMs": 111.15,
+          "beforeServletMs": 0.95,
+          "afterServletProbeMs": 1.1755,
+          "acquireMs": 57.4394,
+          "commitMs": 17.3986,
+          "jdbcOtherMs": 3.4852,
+          "roomLockSqlMs": 3.7874,
+          "segmentLookupSqlMs": 12.1699,
+          "otherSqlMs": 10.4851,
+          "preMvcOtherMs": 0.3887,
+          "mvcAndLaterOtherMs": 3.8702
+        }
+      },
+      "meanRecovery": {
+        "drainMs": 727.775,
+        "outsideRequestsMs": 4.275,
+        "phases": {
+          "auth": {
+            "wallMs": 47.7,
+            "beforeServletMs": 14.125,
+            "afterServletProbeMs": 1.4893,
+            "acquireMs": 16.8859,
+            "commitMs": 1.8327,
+            "jdbcOtherMs": 8.0735,
+            "roomLockSqlMs": 0.0,
+            "segmentLookupSqlMs": 0.0,
+            "otherSqlMs": 2.0091,
+            "preMvcOtherMs": 1.511,
+            "mvcAndLaterOtherMs": 1.7734
+          },
+          "write": {
+            "wallMs": 544.4,
+            "beforeServletMs": 3.15,
+            "afterServletProbeMs": 4.4207,
+            "acquireMs": 370.1003,
+            "commitMs": 46.2694,
+            "jdbcOtherMs": 15.5878,
+            "roomLockSqlMs": 7.6112,
+            "segmentLookupSqlMs": 47.2729,
+            "otherSqlMs": 32.0746,
+            "preMvcOtherMs": 3.5777,
+            "mvcAndLaterOtherMs": 14.3355
+          },
+          "replay": {
+            "wallMs": 131.4,
+            "beforeServletMs": 0.7,
+            "afterServletProbeMs": 0.7761,
+            "acquireMs": 105.3618,
+            "commitMs": 1.3588,
+            "jdbcOtherMs": 5.1711,
+            "roomLockSqlMs": 3.4211,
+            "segmentLookupSqlMs": 7.6009,
+            "otherSqlMs": 2.4183,
+            "preMvcOtherMs": 0.8725,
+            "mvcAndLaterOtherMs": 3.7195
+          }
+        },
+        "firstWrite": {
+          "wallMs": 122.05,
+          "beforeServletMs": 0.625,
+          "afterServletProbeMs": 1.4983,
+          "acquireMs": 72.96,
+          "commitMs": 12.9231,
+          "jdbcOtherMs": 4.6094,
+          "roomLockSqlMs": 2.6283,
+          "segmentLookupSqlMs": 13.2807,
+          "otherSqlMs": 8.4485,
+          "preMvcOtherMs": 0.7996,
+          "mvcAndLaterOtherMs": 4.2769
+        }
+      }
+    }
+  ],
+  "conditionMediansMs": {
+    "P10-cold": {
+      "drainP95Ms": 834.55,
+      "drainMeanMs": 774.25,
+      "authP95ContributionMs": 91.05,
+      "replayP95ContributionMs": 73.6,
+      "writesP95ContributionMs": 589.9,
+      "outsideRequestsP95ContributionMs": 1.9,
+      "meanAuthWallMs": 73.5625,
+      "meanAuthAcquireMs": 38.1758,
+      "meanAuthSqlMs": 8.8805,
+      "meanAuthPreMvcOtherMs": 1.1578,
+      "meanMysqlProfileWallMs": 6.7777,
+      "meanMysqlOpeningMs": 6.5802,
+      "meanMysqlCpuMs": 0.9745,
+      "meanReplayWallMs": 123.275,
+      "meanReplayAcquireMs": 101.764,
+      "meanFirstWriteWallMs": 127.5125,
+      "meanWriteTotalWallMs": 573.3
+    },
+    "P30-cold": {
+      "drainP95Ms": 605.525,
+      "drainMeanMs": 559.5125,
+      "authP95ContributionMs": 74.5,
+      "replayP95ContributionMs": 81.525,
+      "writesP95ContributionMs": 421.975,
+      "outsideRequestsP95ContributionMs": 6.375,
+      "meanAuthWallMs": 60.15,
+      "meanAuthAcquireMs": 8.716,
+      "meanAuthSqlMs": 20.8197,
+      "meanAuthPreMvcOtherMs": 1.8998,
+      "meanMysqlProfileWallMs": 17.9175,
+      "meanMysqlOpeningMs": 17.6798,
+      "meanMysqlCpuMs": 1.0663,
+      "meanReplayWallMs": 53.0625,
+      "meanReplayAcquireMs": 14.8841,
+      "meanFirstWriteWallMs": 106.9875,
+      "meanWriteTotalWallMs": 423.9625
+    },
+    "P10-warm": {
+      "drainP95Ms": 702.5,
+      "drainMeanMs": 651.1,
+      "authP95ContributionMs": 44.225,
+      "replayP95ContributionMs": 98.1,
+      "writesP95ContributionMs": 547.225,
+      "outsideRequestsP95ContributionMs": 5.375,
+      "meanAuthWallMs": 39.9125,
+      "meanAuthAcquireMs": 15.3103,
+      "meanAuthSqlMs": 1.8921,
+      "meanAuthPreMvcOtherMs": 1.5096,
+      "meanMysqlProfileWallMs": 0.23,
+      "meanMysqlOpeningMs": 0.0611,
+      "meanMysqlCpuMs": 0.2025,
+      "meanReplayWallMs": 116.05,
+      "meanReplayAcquireMs": 93.7116,
+      "meanFirstWriteWallMs": 119.5625,
+      "meanWriteTotalWallMs": 491.2125
+    },
+    "P30-warm": {
+      "drainP95Ms": 627.525,
+      "drainMeanMs": 602.225,
+      "authP95ContributionMs": 60.675,
+      "replayP95ContributionMs": 63.35,
+      "writesP95ContributionMs": 505.625,
+      "outsideRequestsP95ContributionMs": 6.55,
+      "meanAuthWallMs": 53.925,
+      "meanAuthAcquireMs": 3.1806,
+      "meanAuthSqlMs": 21.3969,
+      "meanAuthPreMvcOtherMs": 1.2474,
+      "meanMysqlProfileWallMs": 16.4345,
+      "meanMysqlOpeningMs": 15.8299,
+      "meanMysqlCpuMs": 1.4884,
+      "meanReplayWallMs": 68.7125,
+      "meanReplayAcquireMs": 17.8068,
+      "meanFirstWriteWallMs": 122.525,
+      "meanWriteTotalWallMs": 475.5625
+    }
+  },
+  "contrasts": {
+    "P10-cold to P30-cold": {
+      "differenceOfConditionMediansMs": {
+        "drainP95Ms": -229.025,
+        "drainMeanMs": -214.7375,
+        "authP95ContributionMs": -16.55,
+        "replayP95ContributionMs": 7.925,
+        "writesP95ContributionMs": -167.925,
+        "outsideRequestsP95ContributionMs": 4.475,
+        "meanAuthWallMs": -13.4125,
+        "meanAuthAcquireMs": -29.4598,
+        "meanAuthSqlMs": 11.9392,
+        "meanAuthPreMvcOtherMs": 0.742,
+        "meanMysqlProfileWallMs": 11.1398,
+        "meanMysqlOpeningMs": 11.0996,
+        "meanMysqlCpuMs": 0.0918,
+        "meanReplayWallMs": -70.2125,
+        "meanReplayAcquireMs": -86.8799,
+        "meanFirstWriteWallMs": -20.525,
+        "meanWriteTotalWallMs": -149.3375
+      },
+      "blocks": [
+        {
+          "block": 1,
+          "fromRun": "01-P10-cold",
+          "toRun": "02-P30-cold",
+          "deltaMs": {
+            "drainP95Ms": -292.0,
+            "drainMeanMs": -256.575,
+            "authP95ContributionMs": -20.0,
+            "replayP95ContributionMs": -5.75,
+            "writesP95ContributionMs": -273.6,
+            "outsideRequestsP95ContributionMs": 7.35,
+            "meanAuthWallMs": -25.825,
+            "meanAuthAcquireMs": -36.6113,
+            "meanAuthSqlMs": 11.3397,
+            "meanAuthPreMvcOtherMs": 0.5065,
+            "meanMysqlProfileWallMs": 10.8483,
+            "meanMysqlOpeningMs": 10.6056,
+            "meanMysqlCpuMs": 0.3823,
+            "meanReplayWallMs": -36.3,
+            "meanReplayAcquireMs": -49.4135,
+            "meanFirstWriteWallMs": -32.725,
+            "meanWriteTotalWallMs": -194.375
+          }
+        },
+        {
+          "block": 2,
+          "fromRun": "08-P10-cold",
+          "toRun": "07-P30-cold",
+          "deltaMs": {
+            "drainP95Ms": -132.1,
+            "drainMeanMs": -141.35,
+            "authP95ContributionMs": -12.45,
+            "replayP95ContributionMs": 2.75,
+            "writesP95ContributionMs": -123.25,
+            "outsideRequestsP95ContributionMs": 0.85,
+            "meanAuthWallMs": 3.9,
+            "meanAuthAcquireMs": -18.429,
+            "meanAuthSqlMs": 13.1681,
+            "meanAuthPreMvcOtherMs": 0.6516,
+            "meanMysqlProfileWallMs": 12.9122,
+            "meanMysqlOpeningMs": 12.7689,
+            "meanMysqlCpuMs": 0.2876,
+            "meanReplayWallMs": -46.775,
+            "meanReplayAcquireMs": -60.0002,
+            "meanFirstWriteWallMs": -6.75,
+            "meanWriteTotalWallMs": -102.45
+          }
+        },
+        {
+          "block": 3,
+          "fromRun": "11-P10-cold",
+          "toRun": "12-P30-cold",
+          "deltaMs": {
+            "drainP95Ms": -152.0,
+            "drainMeanMs": -148.425,
+            "authP95ContributionMs": -14.25,
+            "replayP95ContributionMs": -145.0,
+            "writesP95ContributionMs": -11.2,
+            "outsideRequestsP95ContributionMs": 18.45,
+            "meanAuthWallMs": -10.2,
+            "meanAuthAcquireMs": -28.494,
+            "meanAuthSqlMs": 13.3446,
+            "meanAuthPreMvcOtherMs": 0.0203,
+            "meanMysqlProfileWallMs": 10.9376,
+            "meanMysqlOpeningMs": 10.9282,
+            "meanMysqlCpuMs": 0.0505,
+            "meanReplayWallMs": -105.875,
+            "meanReplayAcquireMs": -119.8245,
+            "meanFirstWriteWallMs": -16.775,
+            "meanWriteTotalWallMs": -36.925
+          }
+        },
+        {
+          "block": 4,
+          "fromRun": "14-P10-cold",
+          "toRun": "13-P30-cold",
+          "deltaMs": {
+            "drainP95Ms": -193.0,
+            "drainMeanMs": -172.9,
+            "authP95ContributionMs": 18.55,
+            "replayP95ContributionMs": 23.5,
+            "writesP95ContributionMs": -237.3,
+            "outsideRequestsP95ContributionMs": 2.25,
+            "meanAuthWallMs": 4.65,
+            "meanAuthAcquireMs": -30.7392,
+            "meanAuthSqlMs": 12.2436,
+            "meanAuthPreMvcOtherMs": 1.5761,
+            "meanMysqlProfileWallMs": 9.912,
+            "meanMysqlOpeningMs": 9.8667,
+            "meanMysqlCpuMs": 0.1034,
+            "meanReplayWallMs": -68.125,
+            "meanReplayAcquireMs": -112.6461,
+            "meanFirstWriteWallMs": -16.65,
+            "meanWriteTotalWallMs": -111.1
+          }
+        }
+      ]
+    },
+    "P10-warm to P30-warm": {
+      "differenceOfConditionMediansMs": {
+        "drainP95Ms": -74.975,
+        "drainMeanMs": -48.875,
+        "authP95ContributionMs": 16.45,
+        "replayP95ContributionMs": -34.75,
+        "writesP95ContributionMs": -41.6,
+        "outsideRequestsP95ContributionMs": 1.175,
+        "meanAuthWallMs": 14.0125,
+        "meanAuthAcquireMs": -12.1297,
+        "meanAuthSqlMs": 19.5048,
+        "meanAuthPreMvcOtherMs": -0.2622,
+        "meanMysqlProfileWallMs": 16.2045,
+        "meanMysqlOpeningMs": 15.7688,
+        "meanMysqlCpuMs": 1.2859,
+        "meanReplayWallMs": -47.3375,
+        "meanReplayAcquireMs": -75.9048,
+        "meanFirstWriteWallMs": 2.9625,
+        "meanWriteTotalWallMs": -15.65
+      },
+      "blocks": [
+        {
+          "block": 1,
+          "fromRun": "03-P10-warm",
+          "toRun": "04-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": -135.0,
+            "drainMeanMs": -106.15,
+            "authP95ContributionMs": -0.25,
+            "replayP95ContributionMs": -18.15,
+            "writesP95ContributionMs": -113.7,
+            "outsideRequestsP95ContributionMs": -2.9,
+            "meanAuthWallMs": 22.0,
+            "meanAuthAcquireMs": -9.6447,
+            "meanAuthSqlMs": 22.2272,
+            "meanAuthPreMvcOtherMs": -0.0094,
+            "meanMysqlProfileWallMs": 21.2226,
+            "meanMysqlOpeningMs": 20.613,
+            "meanMysqlCpuMs": 1.7107,
+            "meanReplayWallMs": -57.825,
+            "meanReplayAcquireMs": -68.961,
+            "meanFirstWriteWallMs": -30.6,
+            "meanWriteTotalWallMs": -69.525
+          }
+        },
+        {
+          "block": 2,
+          "fromRun": "06-P10-warm",
+          "toRun": "05-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": -28.55,
+            "drainMeanMs": 4.35,
+            "authP95ContributionMs": -0.05,
+            "replayP95ContributionMs": 0.8,
+            "writesP95ContributionMs": -33.15,
+            "outsideRequestsP95ContributionMs": 3.85,
+            "meanAuthWallMs": 20.9,
+            "meanAuthAcquireMs": -9.5492,
+            "meanAuthSqlMs": 14.44,
+            "meanAuthPreMvcOtherMs": -0.0564,
+            "meanMysqlProfileWallMs": 13.4453,
+            "meanMysqlOpeningMs": 13.3563,
+            "meanMysqlCpuMs": 1.1905,
+            "meanReplayWallMs": 1.075,
+            "meanReplayAcquireMs": -29.3059,
+            "meanFirstWriteWallMs": 38.0,
+            "meanWriteTotalWallMs": -17.4
+          }
+        },
+        {
+          "block": 3,
+          "fromRun": "09-P10-warm",
+          "toRun": "10-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": -267.05,
+            "drainMeanMs": -241.45,
+            "authP95ContributionMs": -65.95,
+            "replayP95ContributionMs": -63.25,
+            "writesP95ContributionMs": -138.0,
+            "outsideRequestsP95ContributionMs": 0.15,
+            "meanAuthWallMs": -21.7,
+            "meanAuthAcquireMs": -26.8905,
+            "meanAuthSqlMs": 18.2332,
+            "meanAuthPreMvcOtherMs": -4.7941,
+            "meanMysqlProfileWallMs": 19.031,
+            "meanMysqlOpeningMs": 18.2057,
+            "meanMysqlCpuMs": 1.3454,
+            "meanReplayWallMs": -100.175,
+            "meanReplayAcquireMs": -125.5299,
+            "meanFirstWriteWallMs": -63.625,
+            "meanWriteTotalWallMs": -121.475
+          }
+        },
+        {
+          "block": 4,
+          "fromRun": "16-P10-warm",
+          "toRun": "15-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": 21.05,
+            "drainMeanMs": 31.375,
+            "authP95ContributionMs": 89.45,
+            "replayP95ContributionMs": -72.45,
+            "writesP95ContributionMs": 3.05,
+            "outsideRequestsP95ContributionMs": 1.0,
+            "meanAuthWallMs": 44.85,
+            "meanAuthAcquireMs": -13.9221,
+            "meanAuthSqlMs": 19.1221,
+            "meanAuthPreMvcOtherMs": 5.4478,
+            "meanMysqlProfileWallMs": 9.0734,
+            "meanMysqlOpeningMs": 8.9007,
+            "meanMysqlCpuMs": 1.1916,
+            "meanReplayWallMs": -57.35,
+            "meanReplayAcquireMs": -83.2863,
+            "meanFirstWriteWallMs": 81.875,
+            "meanWriteTotalWallMs": 41.65
+          }
+        }
+      ]
+    },
+    "P10-cold to P10-warm": {
+      "differenceOfConditionMediansMs": {
+        "drainP95Ms": -132.05,
+        "drainMeanMs": -123.15,
+        "authP95ContributionMs": -46.825,
+        "replayP95ContributionMs": 24.5,
+        "writesP95ContributionMs": -42.675,
+        "outsideRequestsP95ContributionMs": 3.475,
+        "meanAuthWallMs": -33.65,
+        "meanAuthAcquireMs": -22.8655,
+        "meanAuthSqlMs": -6.9884,
+        "meanAuthPreMvcOtherMs": 0.3518,
+        "meanMysqlProfileWallMs": -6.5477,
+        "meanMysqlOpeningMs": -6.5191,
+        "meanMysqlCpuMs": -0.772,
+        "meanReplayWallMs": -7.225,
+        "meanReplayAcquireMs": -8.0524,
+        "meanFirstWriteWallMs": -7.95,
+        "meanWriteTotalWallMs": -82.0875
+      },
+      "blocks": [
+        {
+          "block": 1,
+          "fromRun": "01-P10-cold",
+          "toRun": "03-P10-warm",
+          "deltaMs": {
+            "drainP95Ms": -131.0,
+            "drainMeanMs": -128.225,
+            "authP95ContributionMs": -41.95,
+            "replayP95ContributionMs": -8.4,
+            "writesP95ContributionMs": -83.3,
+            "outsideRequestsP95ContributionMs": 2.65,
+            "meanAuthWallMs": -40.925,
+            "meanAuthAcquireMs": -26.0647,
+            "meanAuthSqlMs": -8.3212,
+            "meanAuthPreMvcOtherMs": -0.217,
+            "meanMysqlProfileWallMs": -8.3408,
+            "meanMysqlOpeningMs": -8.2759,
+            "meanMysqlCpuMs": -0.955,
+            "meanReplayWallMs": 18.75,
+            "meanReplayAcquireMs": 18.6597,
+            "meanFirstWriteWallMs": 7.9,
+            "meanWriteTotalWallMs": -105.85
+          }
+        },
+        {
+          "block": 2,
+          "fromRun": "08-P10-cold",
+          "toRun": "06-P10-warm",
+          "deltaMs": {
+            "drainP95Ms": -49.5,
+            "drainMeanMs": -59.55,
+            "authP95ContributionMs": -54.8,
+            "replayP95ContributionMs": -16.95,
+            "writesP95ContributionMs": 20.65,
+            "outsideRequestsP95ContributionMs": 1.6,
+            "meanAuthWallMs": -21.675,
+            "meanAuthAcquireMs": -13.7285,
+            "meanAuthSqlMs": -4.8641,
+            "meanAuthPreMvcOtherMs": -0.0915,
+            "meanMysqlProfileWallMs": -5.0418,
+            "meanMysqlOpeningMs": -5.0206,
+            "meanMysqlCpuMs": -0.5942,
+            "meanReplayWallMs": -27.45,
+            "meanReplayAcquireMs": -21.3393,
+            "meanFirstWriteWallMs": -19.45,
+            "meanWriteTotalWallMs": -10.95
+          }
+        },
+        {
+          "block": 3,
+          "fromRun": "11-P10-cold",
+          "toRun": "09-P10-warm",
+          "deltaMs": {
+            "drainP95Ms": 69.95,
+            "drainMeanMs": 78.8,
+            "authP95ContributionMs": 47.4,
+            "replayP95ContributionMs": -99.2,
+            "writesP95ContributionMs": 117.8,
+            "outsideRequestsP95ContributionMs": 3.95,
+            "meanAuthWallMs": 1.35,
+            "meanAuthAcquireMs": -7.4008,
+            "meanAuthSqlMs": -6.1114,
+            "meanAuthPreMvcOtherMs": 4.5878,
+            "meanMysqlProfileWallMs": -6.5509,
+            "meanMysqlOpeningMs": -6.5441,
+            "meanMysqlCpuMs": -0.7288,
+            "meanReplayWallMs": 7.625,
+            "meanReplayAcquireMs": 6.1772,
+            "meanFirstWriteWallMs": 52.625,
+            "meanWriteTotalWallMs": 69.475
+          }
+        },
+        {
+          "block": 4,
+          "fromRun": "14-P10-cold",
+          "toRun": "16-P10-warm",
+          "deltaMs": {
+            "drainP95Ms": -139.05,
+            "drainMeanMs": -118.075,
+            "authP95ContributionMs": -55.5,
+            "replayP95ContributionMs": 74.85,
+            "writesP95ContributionMs": -162.6,
+            "outsideRequestsP95ContributionMs": 4.2,
+            "meanAuthWallMs": -27.375,
+            "meanAuthAcquireMs": -22.251,
+            "meanAuthSqlMs": -6.2111,
+            "meanAuthPreMvcOtherMs": 0.4448,
+            "meanMysqlProfileWallMs": -6.5379,
+            "meanMysqlOpeningMs": -6.4941,
+            "meanMysqlCpuMs": -0.7805,
+            "meanReplayWallMs": -25.15,
+            "meanReplayAcquireMs": -28.1591,
+            "meanFirstWriteWallMs": -56.9,
+            "meanWriteTotalWallMs": -65.125
+          }
+        }
+      ]
+    },
+    "P30-cold to P30-warm": {
+      "differenceOfConditionMediansMs": {
+        "drainP95Ms": 22.0,
+        "drainMeanMs": 42.7125,
+        "authP95ContributionMs": -13.825,
+        "replayP95ContributionMs": -18.175,
+        "writesP95ContributionMs": 83.65,
+        "outsideRequestsP95ContributionMs": 0.175,
+        "meanAuthWallMs": -6.225,
+        "meanAuthAcquireMs": -5.5354,
+        "meanAuthSqlMs": 0.5772,
+        "meanAuthPreMvcOtherMs": -0.6524,
+        "meanMysqlProfileWallMs": -1.483,
+        "meanMysqlOpeningMs": -1.8499,
+        "meanMysqlCpuMs": 0.4221,
+        "meanReplayWallMs": 15.65,
+        "meanReplayAcquireMs": 2.9227,
+        "meanFirstWriteWallMs": 15.5375,
+        "meanWriteTotalWallMs": 51.6
+      },
+      "blocks": [
+        {
+          "block": 1,
+          "fromRun": "02-P30-cold",
+          "toRun": "04-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": 26.0,
+            "drainMeanMs": 22.2,
+            "authP95ContributionMs": -22.2,
+            "replayP95ContributionMs": -20.8,
+            "writesP95ContributionMs": 76.6,
+            "outsideRequestsP95ContributionMs": -7.6,
+            "meanAuthWallMs": 6.9,
+            "meanAuthAcquireMs": 0.9019,
+            "meanAuthSqlMs": 2.5663,
+            "meanAuthPreMvcOtherMs": -0.7329,
+            "meanMysqlProfileWallMs": 2.0335,
+            "meanMysqlOpeningMs": 1.7315,
+            "meanMysqlCpuMs": 0.3735,
+            "meanReplayWallMs": -2.775,
+            "meanReplayAcquireMs": -0.8878,
+            "meanFirstWriteWallMs": 10.025,
+            "meanWriteTotalWallMs": 19.0
+          }
+        },
+        {
+          "block": 2,
+          "fromRun": "07-P30-cold",
+          "toRun": "05-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": 54.05,
+            "drainMeanMs": 86.15,
+            "authP95ContributionMs": -42.4,
+            "replayP95ContributionMs": -18.9,
+            "writesP95ContributionMs": 110.75,
+            "outsideRequestsP95ContributionMs": 4.6,
+            "meanAuthWallMs": -4.675,
+            "meanAuthAcquireMs": -4.8487,
+            "meanAuthSqlMs": -3.5922,
+            "meanAuthPreMvcOtherMs": -0.7995,
+            "meanMysqlProfileWallMs": -4.5086,
+            "meanMysqlOpeningMs": -4.4333,
+            "meanMysqlCpuMs": 0.3087,
+            "meanReplayWallMs": 20.4,
+            "meanReplayAcquireMs": 9.355,
+            "meanFirstWriteWallMs": 25.3,
+            "meanWriteTotalWallMs": 74.1
+          }
+        },
+        {
+          "block": 3,
+          "fromRun": "12-P30-cold",
+          "toRun": "10-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": -45.1,
+            "drainMeanMs": -14.225,
+            "authP95ContributionMs": -4.3,
+            "replayP95ContributionMs": -17.45,
+            "writesP95ContributionMs": -9.0,
+            "outsideRequestsP95ContributionMs": -14.35,
+            "meanAuthWallMs": -10.15,
+            "meanAuthAcquireMs": -5.7973,
+            "meanAuthSqlMs": -1.2228,
+            "meanAuthPreMvcOtherMs": -0.2266,
+            "meanMysqlProfileWallMs": 1.5425,
+            "meanMysqlOpeningMs": 0.7334,
+            "meanMysqlCpuMs": 0.5661,
+            "meanReplayWallMs": 13.325,
+            "meanReplayAcquireMs": 0.4718,
+            "meanFirstWriteWallMs": 5.775,
+            "meanWriteTotalWallMs": -15.075
+          }
+        },
+        {
+          "block": 4,
+          "fromRun": "13-P30-cold",
+          "toRun": "15-P30-warm",
+          "deltaMs": {
+            "drainP95Ms": 75.0,
+            "drainMeanMs": 86.2,
+            "authP95ContributionMs": 15.4,
+            "replayP95ContributionMs": -21.1,
+            "writesP95ContributionMs": 77.75,
+            "outsideRequestsP95ContributionMs": 2.95,
+            "meanAuthWallMs": 12.825,
+            "meanAuthAcquireMs": -5.4339,
+            "meanAuthSqlMs": 0.6674,
+            "meanAuthPreMvcOtherMs": 4.3165,
+            "meanMysqlProfileWallMs": -7.3765,
+            "meanMysqlOpeningMs": -7.4602,
+            "meanMysqlCpuMs": 0.3077,
+            "meanReplayWallMs": -14.375,
+            "meanReplayAcquireMs": 1.2007,
+            "meanFirstWriteWallMs": 41.625,
+            "meanWriteTotalWallMs": 87.625
+          }
+        }
+      ]
+    }
+  }
+}
