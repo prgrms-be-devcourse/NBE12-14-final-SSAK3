@@ -476,6 +476,244 @@ class LectureFullFlowIntegrationTest {
         assertThat(reportCount).isEqualTo(1L);
     }
 
+    @Test
+    void 종료_직전에_저장한_마지막_발언과_채팅과_투표_응답이_보고서에_빠지지_않는다() throws Exception {
+        join(audienceABrowser, "청중A");
+        post(hostBrowser, roomPath() + "/start", Map.of(), 200);
+
+        // 시작과 종료가 같은 초면 길이 0인 강연이 되므로, 마지막 기록 전에 강연 시간을 확보한다.
+        Thread.sleep(1100);
+
+        String startKey = UUID.randomUUID().toString();
+        JsonNode sttSession = post(hostBrowser, roomPath() + "/stt/sessions",
+                Map.of("startKey", startKey), 201);
+        long sttSessionId = sttSession.path("sttSessionId").asLong();
+        long segmentId = saveSegment(sttSessionId, startKey, sttSession.path("serverTime").asText(), 201)
+                .path("segmentId").asLong();
+
+        // 종료 시각(ended_at)은 초 단위로 내려 저장하지만 발언 시각은 밀리초 단위라서, 종료 직전 1초 안의 발언은
+        // 보고서에서 빠질 수 있다. 이번 테스트는 발언을 마지막 1초 밖에 두고, 채팅·투표를 종료 직전에 둔다.
+        Thread.sleep(1100);
+
+        long chatMessageId = exchangeChat();
+
+        JsonNode poll = post(hostBrowser, roomPath() + "/polls",
+                Map.of("type", "GENERAL", "question", "마지막 질문", "options", List.of("가", "나")), 201);
+        long pollId = poll.path("pollId").asLong();
+        respond(audienceABrowser, pollId, poll.path("options").get(0).path("optionId").asLong());
+
+        // 마지막 채팅과 투표 응답을 저장하자마자 기다림 없이 종료한다. 같은 초 안의 기록도 보고서에 들어가야 한다.
+        post(hostBrowser, roomPath() + "/end", Map.of(), 200);
+
+        JsonNode report = completeReport(chatMessageId);
+        JsonNode timeline = report.path("content").path("timeline");
+
+        assertThat(collect(timeline, "sttSegments"))
+                .extracting(record -> record.path("segmentId").asLong())
+                .containsExactly(segmentId);
+        assertThat(collect(timeline, "chatMessages"))
+                .extracting(record -> record.path("messageId").asLong())
+                .containsExactly(chatMessageId);
+        assertThat(collect(timeline, "polls"))
+                .singleElement()
+                .satisfies(record -> {
+                    assertThat(record.path("pollId").asLong()).isEqualTo(pollId);
+                    assertPollCounts(record, 1, 1, 0);
+                });
+    }
+
+    @Test
+    void 강연이_종료되면_채팅과_투표_응답과_발언_저장이_거절되고_보고서_기록은_그대로다() throws Exception {
+        JsonNode audience = join(audienceABrowser, "청중A");
+        long participantId = audience.path("participantId").asLong();
+        post(hostBrowser, roomPath() + "/start", Map.of(), 200);
+
+        // 시작과 종료가 같은 초면 길이 0인 강연이 되어 발언이 보고서에 연결되지 않는다.
+        Thread.sleep(1100);
+
+        String startKey = UUID.randomUUID().toString();
+        JsonNode sttSession = post(hostBrowser, roomPath() + "/stt/sessions",
+                Map.of("startKey", startKey), 201);
+        long sttSessionId = sttSession.path("sttSessionId").asLong();
+        String serverTime = sttSession.path("serverTime").asText();
+        saveSegment(sttSessionId, startKey, serverTime, 201);
+
+        // 종료 직전 1초 안의 발언은 보고서에서 빠질 수 있으므로(위 테스트 주석 참고) 발언을 그 밖에 둔다.
+        Thread.sleep(1100);
+
+        long chatMessageId = exchangeChat();
+
+        JsonNode poll = post(hostBrowser, roomPath() + "/polls",
+                Map.of("type", "GENERAL", "question", "종료 전 투표", "options", List.of("가", "나")), 201);
+        long pollId = poll.path("pollId").asLong();
+        long optionId = poll.path("options").get(0).path("optionId").asLong();
+        respond(audienceABrowser, pollId, optionId);
+
+        WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
+        client.setMessageConverter(new MappingJackson2MessageConverter());
+
+        StompSession audienceSession = null;
+
+        try {
+            // 종료 전에 연결해 둔 청중 연결로 종료 뒤 채팅을 보낸다.
+            audienceSession = connect(client, audienceABrowser, true);
+            BlockingQueue<JsonNode> errors = listen(audienceSession, "/user/queue/errors");
+
+            post(hostBrowser, roomPath() + "/end", Map.of(), 200);
+
+            long chatsBefore = count("SELECT COUNT(*) FROM chat_messages WHERE lecture_room_id = ?");
+            long segmentsBefore = count("""
+                    SELECT COUNT(*) FROM stt_segments g
+                    JOIN stt_sessions s ON s.id = g.stt_session_id
+                    WHERE s.lecture_room_id = ?
+                    """);
+            long responsesBefore = count("""
+                    SELECT COUNT(*) FROM poll_responses r
+                    JOIN polls p ON p.id = r.poll_id
+                    WHERE p.lecture_room_id = ?
+                    """);
+
+            // 종료 뒤 채팅은 ROOM_ENDED 로 거절된다.
+            assertEndedChatRejected(audienceSession, errors);
+
+            // 종료 뒤 투표 응답 변경은 거절된다.
+            request(audienceABrowser, "PUT", roomPath() + "/polls/" + pollId + "/responses/me",
+                    Map.of("optionId", poll.path("options").get(1).path("optionId").asLong()), 409);
+
+            // 종료 뒤 발언 저장은 거절된다.
+            saveSegment(sttSessionId, startKey, serverTime, 409);
+
+            assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE lecture_room_id = ?"))
+                    .isEqualTo(chatsBefore);
+            assertThat(count("""
+                    SELECT COUNT(*) FROM stt_segments g
+                    JOIN stt_sessions s ON s.id = g.stt_session_id
+                    WHERE s.lecture_room_id = ?
+                    """)).isEqualTo(segmentsBefore);
+            assertThat(count("""
+                    SELECT COUNT(*) FROM poll_responses r
+                    JOIN polls p ON p.id = r.poll_id
+                    WHERE p.lecture_room_id = ?
+                    """)).isEqualTo(responsesBefore);
+
+            Long selected = jdbc.sql("""
+                            SELECT poll_option_id FROM poll_responses
+                            WHERE poll_id = ? AND participant_id = ?
+                            """)
+                    .params(pollId, participantId)
+                    .query(Long.class)
+                    .single();
+
+            assertThat(selected).isEqualTo(optionId);
+        } finally {
+            disconnect(audienceSession);
+            client.stop();
+        }
+
+        JsonNode timeline = completeReport(chatMessageId).path("content").path("timeline");
+
+        assertThat(collect(timeline, "sttSegments")).hasSize(1);
+        assertThat(collect(timeline, "chatMessages"))
+                .extracting(record -> record.path("messageId").asLong())
+                .containsExactly(chatMessageId);
+        assertThat(collect(timeline, "polls"))
+                .singleElement()
+                .satisfies(record -> assertPollCounts(record, 1, 1, 0));
+    }
+
+    private JsonNode saveSegment(
+            long sttSessionId,
+            String startKey,
+            String at,
+            int expectedStatus
+    ) throws Exception {
+        return post(
+                hostBrowser,
+                roomPath() + "/stt/sessions/" + sttSessionId + "/segments",
+                Map.of(
+                        "startKey", startKey,
+                        "segmentKey", UUID.randomUUID().toString(),
+                        "transcript", TRANSCRIPT,
+                        "segmentStartAt", at,
+                        "segmentEndAt", at
+                ),
+                expectedStatus
+        );
+    }
+
+    /** 종료된 방의 보고서를 요청하고, 고정된 AI 응답으로 생성을 끝낸 뒤 조회한다. */
+    private JsonNode completeReport(long reviewedChatId) throws Exception {
+        post(hostBrowser, roomPath() + "/reports", Map.of(), 202);
+
+        when(reportOverviewClient.generate(any())).thenReturn(
+                json.readTree("""
+                        {
+                          "overview": {"mainInterests": [], "reviewPoints": [], "suggestions": []},
+                          "followUp": {"reviewedChatIds": [%d], "groups": []}
+                        }
+                        """.formatted(reviewedChatId))
+        );
+
+        finalizeAnalysis();
+        reportWorker.check(roomId);
+
+        JsonNode report = get(hostBrowser, roomPath() + "/reports");
+
+        assertThat(report.path("status").asText()).isEqualTo("COMPLETED");
+
+        return report;
+    }
+
+    private long count(String sql) {
+        return jdbc.sql(sql).param(roomId).query(Long.class).single();
+    }
+
+    private BlockingQueue<JsonNode> listen(StompSession session, String destination) {
+        BlockingQueue<JsonNode> received = new LinkedBlockingQueue<>();
+
+        session.subscribe(destination, new StompFrameHandler() {
+            @Override
+            public Type getPayloadType(StompHeaders headers) {
+                return Map.class;
+            }
+
+            @Override
+            public void handleFrame(StompHeaders headers, Object payload) {
+                received.add(json.valueToTree(payload));
+            }
+        });
+
+        return received;
+    }
+
+    private void assertEndedChatRejected(
+            StompSession session,
+            BlockingQueue<JsonNode> errors
+    ) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+
+        while (System.nanoTime() < deadline) {
+            String attempt = UUID.randomUUID().toString();
+
+            StompHeaders headers = new StompHeaders();
+            headers.setDestination("/app/rooms/" + roomId + "/chat");
+            headers.set("X-Chat-Attempt", attempt);
+            headers.set("X-Chat-Role", "PARTICIPANT");
+
+            session.send(headers, Map.of("content", "강연 종료 후 질문"));
+
+            JsonNode error = errors.poll(300, TimeUnit.MILLISECONDS);
+
+            if (error != null && error.path("attempt").asText().equals(attempt)) {
+                assertThat(error.path("code").asText()).isEqualTo("ROOM_ENDED");
+
+                return;
+            }
+        }
+
+        throw new AssertionError("강연 종료 후 채팅 거절 응답을 받지 못했다");
+    }
+
     private void finalizeAnalysis() {
         AiAnalysisFinalizationRepository.EndedRoom room = jdbc.sql("""
                         SELECT id, started_at, ended_at
