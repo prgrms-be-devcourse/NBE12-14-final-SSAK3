@@ -382,77 +382,82 @@ export default function (data) {
                             continue;
                         }
 
-                        if (event.type !== 'CHAT_CREATED') {
+                        if (event.type !== 'CHAT_BATCH') {
                             continue;
                         }
 
-                        const chat = event.data;
-
-                        // 이번 테스트에서 생성한 메시지만 확인한다.
-                        if (
-                            typeof chat?.content !== 'string'
-                            || !chat.content.startsWith(`k6-${RUN_ID}|`)
-                        ) {
-                            continue;
-                        }
-
-                        const parts = chat.content.split('|');
-
-                        const senderVu = Number(parts[1]);
-                        const sequence = Number(parts[2]);
-                        const sentAt = Number(parts[3]);
-                        const latency = Date.now() - sentAt;
-
-                        const expectedNickname =
-                            `k6-${RUN_ID}-${senderVu}`;
-
-                        // 강연방, 송신자, 순번, 메시지 ID를 검증한다.
-                        const valid =
-                            parts.length === 4
-                            && chat.roomId === data.roomId
-                            && chat.messageId > 0
-                            && chat.sender?.type === 'PARTICIPANT'
-                            && chat.sender?.name === expectedNickname
-                            && chat.sender?.id > 0
-                            && Number.isInteger(senderVu)
-                            && senderVu >= 1
-                            && senderVu <= VUS
-                            && Number.isInteger(sequence)
-                            && sequence >= 1
-                            && sequence <= MESSAGES
-                            && Number.isFinite(latency)
-                            && latency >= 0
-                            && (
-                                senderVu !== __VU
-                                || chat.sender.id === participant.participantId
-                            );
-
-                        if (!valid) {
+                        if (event.data?.roomId !== data.roomId || !Array.isArray(event.data.messages)) {
                             invalidCount++;
                             continue;
                         }
 
-                        const key = `${senderVu}-${sequence}`;
+                        for (const chat of event.data.messages) {
+                            // 이번 테스트에서 생성한 메시지만 확인한다.
+                            if (
+                                typeof chat?.content !== 'string'
+                                || !chat.content.startsWith(`k6-${RUN_ID}|`)
+                            ) {
+                                continue;
+                            }
 
-                        // 동일한 메시지를 두 번 수신했는지 검사한다.
-                        if (
-                            receivedKeys.has(key)
-                            || receivedMessageIds.has(chat.messageId)
-                        ) {
-                            duplicateCount++;
-                            continue;
-                        }
+                            const parts = chat.content.split('|');
 
-                        receivedKeys.add(key);
-                        receivedMessageIds.add(chat.messageId);
+                            const senderVu = Number(parts[1]);
+                            const sequence = Number(parts[2]);
+                            const sentAt = Number(parts[3]);
+                            const latency = Date.now() - sentAt;
 
-                        chatReceived.add(1);
-                        chatBroadcastDuration.add(latency);
+                            const expectedNickname =
+                                `k6-${RUN_ID}-${senderVu}`;
 
-                        // 본인이 전송한 메시지도 수신하는지 확인한다.
-                        if (senderVu === __VU) {
-                            ownReceivedCount++;
-                            chatOwnReceived.add(1);
+                            // 강연방, 송신자, 순번, 메시지 ID를 검증한다.
+                            const valid =
+                                parts.length === 4
+                                && chat.roomId === data.roomId
+                                && chat.messageId > 0
+                                && chat.sender?.type === 'PARTICIPANT'
+                                && chat.sender?.name === expectedNickname
+                                && chat.sender?.id > 0
+                                && Number.isInteger(senderVu)
+                                && senderVu >= 1
+                                && senderVu <= VUS
+                                && Number.isInteger(sequence)
+                                && sequence >= 1
+                                && sequence <= MESSAGES
+                                && Number.isFinite(latency)
+                                && latency >= 0
+                                && (
+                                    senderVu !== __VU
+                                    || chat.sender.id === participant.participantId
+                                );
+
+                            if (!valid) {
+                                invalidCount++;
+                                continue;
+                            }
+
+                            const key = `${senderVu}-${sequence}`;
+
+                            // 동일한 메시지를 두 번 수신했는지 검사한다.
+                            if (
+                                receivedKeys.has(key)
+                                || receivedMessageIds.has(chat.messageId)
+                            ) {
+                                duplicateCount++;
+                                continue;
+                            }
+
+                            receivedKeys.add(key);
+                            receivedMessageIds.add(chat.messageId);
+
+                            chatReceived.add(1);
+                            chatBroadcastDuration.add(latency);
+
+                            // 본인이 전송한 메시지도 수신하는지 확인한다.
+                            if (senderVu === __VU) {
+                                ownReceivedCount++;
+                                chatOwnReceived.add(1);
+                            }
                         }
                     }
 
