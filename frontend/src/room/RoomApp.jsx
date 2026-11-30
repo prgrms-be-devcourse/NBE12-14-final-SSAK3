@@ -8,19 +8,10 @@ import { HostHome } from './HostHome.jsx'
 import { RoomShell } from './RoomShell.jsx'
 import { RoomInvitation } from './RoomInvitation.jsx'
 import { LeaveRoomDialog } from './LeaveRoomDialog.jsx'
-import { HostProfile } from '../profile/HostProfile.jsx'
+import { HostMyPage } from '../profile/HostMyPage.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { request } from '../stt/api.js'
-import {
-  draftKey,
-  emptyDraft,
-  readDraft,
-  writeDraft,
-  clearDraft,
-  loginFor,
-  terminal,
-  errorText,
-} from './state.js'
+import {draftKey, emptyDraft, readDraft, writeDraft, clearDraft, loginFor, terminal, errorText,} from './state.js'
 
 import '@fontsource/pretendard/400.css'
 import '@fontsource/pretendard/600.css'
@@ -65,18 +56,27 @@ export function RoomApp({
       new: '/host/rooms/new',
       history: '/host/rooms/history',
       profile: '/host/profile',
+      'profile-rooms': '/host/profile?tab=rooms',
+      'profile-account': '/host/profile?tab=account',
     }
 
     const target = paths[section]
 
     if (!target) return
 
-    const samePage = route.pathname === target
+    const samePage = route.pathname + route.search === target
+
+    const isProfile = target.startsWith('/host/profile')
+    const alreadyProfile = route.pathname === '/host/profile'
 
     if (!samePage || section === 'history') {
       navigate(target, {
-        replace: samePage,
-        state: section === 'profile' ? { fromWorkspace: true } : { section },
+        replace: samePage || (isProfile && alreadyProfile),
+        state: isProfile
+            ? alreadyProfile
+                ? route.state
+                : { fromWorkspace: true }
+            : { section },
       })
     }
   }
@@ -108,18 +108,20 @@ export function RoomApp({
     if (!user || error || loggingOut) return
 
     const section = route.state?.section
-    const targetId = section === 'new' && createPage
-        ? 'room-title'
-        : section === 'home' && homePage
-            ? 'host-live-rooms'
-            : null
+    const targetId = profilePage
+        ? 'mypage-title'
+        : section === 'new' && createPage
+            ? 'room-title'
+            : section === 'home' && homePage
+                ? 'host-live-rooms'
+                : null
 
     if (!targetId) return
 
     const target = document.getElementById(targetId)
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'nearest' })
-  }, [route.key, route.state, user, error, loggingOut, createPage, homePage])
+  }, [route.key, route.state, user, error, loggingOut, createPage, homePage, profilePage])
 
   async function logout() {
     if (logoutLock.current || creating) return
@@ -184,10 +186,16 @@ export function RoomApp({
   if (profilePage && user && !error && !loggingOut) {
     return <RoomShell {...shell}>
       {logoutNotice}
-      <HostProfile
+
+      <HostMyPage
+          key={`${user.userId}:${route.key}`}
           user={user}
           setUser={setUser}
-          onBack={() => route.state?.fromWorkspace ? navigate(-1) : navigate('/host/rooms', { replace: true })}
+          onBack={() =>
+              route.state?.fromWorkspace
+                  ? navigate(-1)
+                  : navigate('/host/rooms', { replace: true })
+          }
       />
     </RoomShell>
   }

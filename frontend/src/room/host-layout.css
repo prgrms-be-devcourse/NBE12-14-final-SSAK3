@@ -127,6 +127,7 @@
     align-items: center;
     gap: 7px;
     padding: 4px;
+    width: 100%;
     min-width: 0;
     border: 0;
     border-radius: var(--react-radius);
@@ -135,7 +136,8 @@
 }
 
 .host-shell .host-profile-link:enabled:hover,
-.host-shell .host-profile-link[aria-current] {
+.host-shell .host-profile-link[aria-current],
+.host-shell .host-profile-link[aria-expanded="true"] {
     background: var(--host-lime);
 }
 
@@ -167,6 +169,81 @@
     height: 100%;
     border-radius: inherit;
     object-fit: cover;
+}
+
+/* 마이페이지 하위 메뉴 */
+
+.host-profile-menu-wrap {
+    position: relative;
+    min-width: 0;
+}
+
+.host-mypage-label {
+    color: var(--host-ink);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.host-profile-link .host-account-name {
+    color: var(--host-muted);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.host-profile-dropdown {
+    position: fixed;
+    z-index: 10;
+    display: grid;
+    gap: 4px;
+    width: 210px;
+    max-width: calc(100vw - var(--host-rail-size));
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 10px;
+    border: 1px solid var(--host-line);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 8px 30px rgb(21 33 47 / 12%);
+}
+
+.host-profile-dropdown-title {
+    margin: 4px 10px 8px;
+    color: var(--host-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.host-shell .host-profile-option {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--host-ink);
+    font-size: 14px;
+    text-align: left;
+}
+
+.host-shell .host-profile-option span {
+    flex: 1;
+}
+
+.host-shell .host-profile-option svg {
+    flex-shrink: 0;
+    color: var(--host-green);
+}
+
+.host-shell .host-profile-option:enabled:hover,
+.host-shell .host-profile-option:focus-visible,
+.host-shell .host-profile-option[aria-current] {
+    background: var(--host-lime);
+    color: var(--host-green);
 }
 
 .host-shell .host-logout {
@@ -353,5 +430,18 @@
 
     .host-shell .host-body > main {
         padding: 24px 16px 36px;
+    }
+
+    .host-mobile-menu .host-profile-dropdown {
+        position: static;
+        width: 100%;
+        max-width: none;
+        max-height: none;
+        margin-top: 8px;
+        box-shadow: none;
+    }
+
+    .host-mobile-menu .host-profile-link {
+        padding: 12px;
     }
 }
