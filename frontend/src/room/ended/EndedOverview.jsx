@@ -4,7 +4,7 @@ import { buildTranscript, elapsed } from '../transcript/transcript.js'
 import { TranscriptBody } from '../transcript/TranscriptBody.jsx'
 import { analysisLimit, loadEndedRecords } from './endedRecords.js'
 import { endedMetrics, minuteBars, todoItems } from './endedSummary.js'
-import { QUESTION_STATUS_EVENT } from '../live/questionGroups.js'
+import { request } from '../../stt/api.js'
 import './ended.css'
 
 const foldKey = 'react:ended-folds:v1'
@@ -92,7 +92,47 @@ const kinds = { low: ['이해 부족', 'ended-tag-low'], question: ['남은 질�
 // 종류마다 앞의 3건만 보여 주고 나머지는 '더 보기'로 펼친다.
 const visiblePerKind = 3
 
-function Todo({ items, onJump }) {
+const quotesShown = 2
+
+// 항목에 붙은 청중 원문. 분석 연결이 없는 오래된 질문은 '질문 원문 불러오기'로 원문 조회 API 를 부른다.
+function Quotes({ item, roomId, startedAt }) {
+  const [all, setAll] = useState(false)
+  const [loaded, setLoaded] = useState(null)
+  const [state, setState] = useState('idle')
+  const quotes = item.quotesKnown ? item.quotes : loaded
+  async function load() {
+    setState('loading')
+    try {
+      const data = await request(`/rooms/${encodeURIComponent(roomId)}/ai/topic-groups/${item.topicGroupId}/messages`)
+      setLoaded((data?.messages || []).map(m => ({ messageId: m.messageId, name: m.nickname || '청중', content: m.content,
+        receivedAt: m.receivedAt })))
+      setState('idle')
+    } catch {
+      setState('error')
+    }
+  }
+  if (!quotes) {
+    if (!item.topicGroupId) return null
+    return <p className="ended-quote-load">
+      <button type="button" className="ended-more-button" onClick={load} disabled={state === 'loading'}>
+        {state === 'loading' ? '불러오는 중…' : '질문 원문 불러오기'}</button>
+      {state === 'error' && <span role="alert"> 원문을 불러오지 못했어요.</span>}
+    </p>
+  }
+  if (!quotes.length) return null
+  const shown = all ? quotes : quotes.slice(0, quotesShown)
+  return <>
+    <ul className="ended-quotes" aria-label={`${item.title} 청중 원문`}>{shown.map(q => <li key={q.messageId}>
+      <q>{q.content}</q>
+      <span>{q.name} · {elapsed(q.receivedAt, startedAt)}</span>
+    </li>)}</ul>
+    {quotes.length > quotesShown && <button type="button" className="ended-more-button" aria-expanded={all}
+                                            onClick={() => setAll(!all)}>
+      {all ? '원문 접기' : `원문 ${quotes.length - quotesShown}건 더 보기`}</button>}
+  </>
+}
+
+function Todo({ items, onJump, roomId, startedAt }) {
   const [expanded, setExpanded] = useState(() => new Set())
   if (!items.length) return <p className="ended-muted">이해 부족 체크, 남은 질문, 요청, 기록 누락이 없어요.</p>
   const rows = []
@@ -104,6 +144,7 @@ function Todo({ items, onJump }) {
       <div>
         <strong>{item.title}</strong>
         <p>{item.detail}</p>
+        <Quotes item={item} roomId={roomId} startedAt={startedAt} />
       </div>
       {item.target && <button type="button" className="room-secondary ended-jump" onClick={() => onJump(item.target)}
                               aria-label={`${item.title} 전사에서 보기`}>전사에서 보기</button>}
@@ -155,26 +196,7 @@ export function EndedOverview({ room, onAccessError }) {
     categories: data.categories }), [data, room.startedAt])
   const metrics = useMemo(() => view && endedMetrics({ room, data, view }), [view, data, room])
   const bars = useMemo(() => view ? minuteBars({ room, data, view }) : [], [view, data, room])
-  // 화면을 연 뒤 아래 질문 답변 관리에서 바꾼 답변 상태. '남은 질문'에 바로 반영한다.
-  const [changed, setChanged] = useState(() => new Map())
-  useEffect(() => {
-    function statusChanged(event) {
-      const question = event.detail?.question
-      if (event.detail?.roomId !== String(room.roomId) || !question) return
-      setChanged(previous => new Map(previous).set(question.topicGroupId, question))
-    }
-    window.addEventListener(QUESTION_STATUS_EVENT, statusChanged)
-    return () => window.removeEventListener(QUESTION_STATUS_EVENT, statusChanged)
-  }, [room.roomId])
-  const todo = useMemo(() => {
-    if (!view) return null
-    const unanswered = new Map(data.unanswered.map(question => [question.topicGroupId, question]))
-    for (const [id, question] of changed) {
-      if (question.answerStatus === 'ANSWERED') unanswered.delete(id)
-      else unanswered.set(id, question)
-    }
-    return todoItems({ room, data: { ...data, unanswered: [...unanswered.values()] }, view })
-  }, [view, data, room, changed])
+  const todo = useMemo(() => view && todoItems({ room, data, view }), [view, data, room])
 
   function toggle(name) {
     setFolds(previous => {
@@ -203,7 +225,7 @@ export function EndedOverview({ room, onAccessError }) {
     </Fold>
     <Fold id="ended-todo" title={`확인할 것${todo ? ` ${todo.length}` : ''}`} toggleName="확인할 것" open={folds.todo} onToggle={() => toggle('todo')}
           hint="다음 강연을 준비할 때 볼 이해 부족 체크, 남은 질문, 요청, 기록 누락을 모았어요.">
-      {view ? <Todo items={todo} onJump={jump} /> : status}
+      {view ? <Todo items={todo} onJump={jump} roomId={room.roomId} startedAt={room.startedAt} /> : status}
     </Fold>
     <Fold id="ended-transcript" title="강연 전사 기록" toggleName="저장된 발언" open={folds.transcript}
           onToggle={() => toggle('transcript')} hint="음성 인식으로 저장된 발언을 강연 시작 기준 시각과 함께 보여 줘요.">

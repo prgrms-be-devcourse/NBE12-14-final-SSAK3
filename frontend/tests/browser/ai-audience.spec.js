@@ -51,9 +51,6 @@ async function open(page) {
   await page.goto('/dev/rooms/10/ai')
   await expect(page.getByRole('heading', { name: 'Redis 사용 사례', exact: true })).toBeVisible()
 }
-async function showEndedAnalysis(page) {
-  await page.getByRole('navigation', { name: '종료 강연 AI 관리' }).getByRole('button', { name: 'AI 분석 보기', exact: true }).click()
-}
 async function tick(page) { await page.clock.runFor(5001) }
 // 목이 응답을 보냈고 화면이 그 응답을 처리할 때까지 기다린다. 진행 중인 조회가 있으면 폴링이 건너뛰므로 느린 CI 에서 어긋난다.
 async function settle(page, state) {
@@ -61,14 +58,12 @@ async function settle(page, state) {
   await page.evaluate(() => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(0) }))
 }
 
-test('ended room shows audience summaries inline; lazy sources reuse cache and open independently', async ({ page }) => {
+test('audience summaries show inline; lazy sources reuse cache and open independently', async ({ page }) => {
   const state = await setup(page)
-  await page.goto('/host/rooms/10')
-  // 종료 화면은 질문 답변 관리부터 보여 준다. AI 분석은 탭으로 연다.
-  await showEndedAnalysis(page)
+  // 종료된 강연방 화면에는 AI 분석 패널을 두지 않으므로 분석 전용 화면에서 확인한다.
+  await page.goto('/dev/rooms/10/ai')
   await expect(card(page, 'Redis 사용 사례')).toBeVisible()
-  // limit=50 은 종료 화면 요약(확인할 것·전사)이 한 번 읽는 요청이다. AI 패널의 조회만 센다.
-  expect(state.calls.filter(limit => limit !== 50)).toEqual([10])
+  expect(state.calls).toEqual([10])
   expect(state.sourceCalls).toEqual([])
   await card(page, 'Redis 사용 사례').getByRole('button', { name: '원문 보기' }).click()
   await card(page, 'MySQL과의 차이').getByRole('button', { name: '원문 보기' }).click()
@@ -196,10 +191,12 @@ test('polling keeps running after lecture end, pauses while hidden and resumes i
   await expect.poll(() => state.calls.length).toBe(3)
   await page.getByRole('link', { name: '← 강연방 상세로 돌아가기' }).click()
   await expect(page).toHaveURL(/\/host\/rooms\/10$/)
-  await showEndedAnalysis(page)
-  await expect(card(page, 'Redis 사용 사례')).toBeVisible()
-  // 종료 화면 요약이 읽는 limit=50 한 번은 AI 패널 폴링과 따로 센다.
-  await tick(page); await expect.poll(() => state.calls.filter(limit => limit !== 50).length).toBe(5)
+  // 종료된 강연방 화면은 AI 분석 패널 없이 요약을 한 번(limit=50) 읽고 주기 조회를 하지 않는다.
+  await expect(page.getByRole('heading', { name: '강연 수치 요약' })).toBeVisible()
+  await expect(card(page, 'Redis 사용 사례')).toHaveCount(0)
+  await expect.poll(() => state.calls.slice(3)).toEqual([50])
+  await tick(page); await page.clock.runFor(15000)
+  expect(state.calls.slice(3)).toEqual([50])
   await page.getByRole('button', { name: '새 강연방', exact: true }).click()
   await expect(page.getByLabel('강연 제목')).toBeVisible()
   const count = state.calls.length; await page.clock.runFor(15000)

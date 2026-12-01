@@ -79,23 +79,36 @@ export function minuteBars({ room, data, view }) {
   return bars
 }
 
+// 화면에 보여 줄 청중 원문. 작성 시각순이다.
+const quote = message => ({ messageId: message.messageId, name: message.sender?.name || message.nickname || '청중',
+  content: message.content, receivedAt: message.receivedAt })
+const byTime = (a, b) => time(a.receivedAt) - time(b.receivedAt) || a.messageId - b.messageId
+
 export function todoItems({ room, data, view }) {
   const targets = messageTargets(view)
   const start = room.startedAt
   const items = []
   const sentences = sentencesOf(view.items)
+  const messages = new Map(data.messages.filter(m => m.sender?.type === 'PARTICIPANT').map(m => [m.messageId, m]))
 
   for (const range of view.ranges) {
     const inRange = sentences.filter(s => s.low?.pollId === range.pollId)
-    const questions = inRange.reduce((sum, s) => sum + s.questions.length, 0)
+    const questions = inRange.flatMap(s => s.questions)
     items.push({ kind: 'low', key: 'low' + range.pollId, target: inRange[0]?.key ?? keyAt(view, range.to),
       title: `${elapsed(range.round.openedAt, start)} 이해도 체크에서 이해 부족`,
-      detail: `${lackText(range.round)} · 체크 직전 발언 ${inRange.length}개 · 그 사이 질문·요청 ${questions}건` })
+      detail: `${lackText(range.round)} · 체크 직전 발언 ${inRange.length}개 · 그 사이 질문·요청 ${questions.length}건`,
+      quotes: questions.map(quote).sort(byTime), quotesKnown: true })
   }
 
   const groupMessages = new Map()
   for (const analysis of data.analyses) {
     for (const group of analysis.topicGroups || []) groupMessages.set(group.topicGroupId, group.sourceMessageIds || [])
+  }
+  // 저장된 분석에 원문 연결이 있으면 바로 보여 주고, 없으면(오래된 분석 구간) 화면에서 따로 불러온다.
+  const quotesOf = topicGroupId => {
+    if (!groupMessages.has(topicGroupId)) return { quotes: [], quotesKnown: false }
+    const found = groupMessages.get(topicGroupId).map(id => messages.get(id)).filter(Boolean)
+    return { quotes: found.map(quote).sort(byTime), quotesKnown: true }
   }
   const targetOf = (topicGroupId, fallbackAt) => {
     const id = (groupMessages.get(topicGroupId) || []).find(messageId => targets.has(messageId))
@@ -106,15 +119,18 @@ export function todoItems({ room, data, view }) {
     const windowEnd = time(group.windowEndAt)
     items.push({ kind: 'question', key: 'q' + group.topicGroupId, topicGroupId: group.topicGroupId,
       target: targetOf(group.topicGroupId, windowEnd - 30000),
-      title: group.topic, detail: `강연 중 답변 완료로 표시하지 않은 질문 ${group.messageCount ?? 0}건 · ${elapsed(windowEnd - 30000, start)} 무렵 · 다음 강연이나 보충 자료에서 다뤄 보세요` })
+      title: group.topic, detail: `강연 중 답변 완료로 표시하지 않은 질문 ${group.messageCount ?? 0}건 · ${elapsed(windowEnd - 30000, start)} 무렵 · 다음 강연이나 보충 자료에서 다뤄 보세요`,
+      ...quotesOf(group.topicGroupId) })
   }
 
   for (const analysis of data.analyses) {
     for (const group of analysis.topicGroups || []) {
       if (group.category !== 'REQUEST') continue
-      items.push({ kind: 'request', key: 'r' + group.topicGroupId, target: targetOf(group.topicGroupId, time(analysis.windowStartAt)),
+      items.push({ kind: 'request', key: 'r' + group.topicGroupId, topicGroupId: group.topicGroupId,
+        target: targetOf(group.topicGroupId, time(analysis.windowStartAt)),
         at: time(analysis.windowStartAt), title: group.topic,
-        detail: `요청 ${group.messageCount ?? 0}건 · ${elapsed(analysis.windowStartAt, start)} 무렵` })
+        detail: `요청 ${group.messageCount ?? 0}건 · ${elapsed(analysis.windowStartAt, start)} 무렵`,
+        ...quotesOf(group.topicGroupId) })
     }
   }
 
@@ -124,7 +140,8 @@ export function todoItems({ room, data, view }) {
     const seconds = Number.isFinite(end) ? Math.max(0, Math.round((end - item.at) / 1000)) : null
     items.push({ kind: 'gap', key: item.key, target: item.key,
       title: `${elapsed(item.at, start)} 음성 인식 누락${seconds !== null ? ` (${seconds}초)` : ''}`,
-      detail: `이 구간의 발언은 확인할 수 없어요 · 그 사이 질문·요청 ${item.questions.length}건` })
+      detail: `이 구간의 발언은 확인할 수 없어요 · 그 사이 질문·요청 ${item.questions.length}건`,
+      quotes: item.questions.map(quote).sort(byTime), quotesKnown: true })
   }
 
   const order = { low: 0, question: 1, request: 2, gap: 3 }

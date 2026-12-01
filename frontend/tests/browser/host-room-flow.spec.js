@@ -288,7 +288,7 @@ test('ended reload shows room-scoped chronological records on demand and keeps A
     ], gaps: [{ gapId: 1, sessionId: 7, startedAt: at('05'), endedAt: at('06'), reason: 'ERROR' }] }
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(roomUrl)
-  await expect(page.getByRole('heading', { name: '질문 답변 관리', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '강연 수치 요약', exact: true })).toBeVisible()
   await expect(button(page, '녹음 시작')).toHaveCount(0)
   await expect(page.getByLabel('참여 링크')).toHaveCount(0)
   const rows = page.getByRole('list', { name: '강연 전사 기록' }).locator(':scope > li')

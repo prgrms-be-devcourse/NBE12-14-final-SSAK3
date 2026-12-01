@@ -5,7 +5,6 @@ import { loginFor } from '../state.js'
 const UNANSWERED = 'UNANSWERED'
 const ANSWERED = 'ANSWERED'
 const REFRESH_INTERVAL = 30000
-export const QUESTION_STATUS_EVENT = 'react:question-status'
 
 function initialState() {
     return {
@@ -108,19 +107,10 @@ export async function saveQuestionStatus(
         throw new Error('INVALID_ANSWER_RESPONSE')
     }
 
-    const saved = {
+    return {
         ...result,
         category: 'QUESTION',
     }
-
-    // 같은 화면의 다른 질문 목록(종료 화면의 '확인할 것' 등)이 바로 맞춰지도록 알린다.
-    if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent(QUESTION_STATUS_EVENT, {
-            detail: { roomId: String(roomId), question: saved },
-        }))
-    }
-
-    return saved
 }
 
 function sortQuestions(questions) {
@@ -330,13 +320,6 @@ export function useQuestionGroups(roomId, enabled, analyses) {
             }
         }
 
-        // 같은 화면의 다른 곳에서 답변 상태를 바꾸면 서버 상태를 다시 읽는다.
-        function statusChanged(event) {
-            if (event.detail?.roomId === String(roomId)) {
-                void refresh()
-            }
-        }
-
         controls.current = {
             refresh,
             change,
@@ -352,11 +335,6 @@ export function useQuestionGroups(roomId, enabled, analyses) {
             visibilityChanged,
         )
 
-        window.addEventListener(
-            QUESTION_STATUS_EVENT,
-            statusChanged,
-        )
-
         return () => {
             active = false
             version++
@@ -366,11 +344,6 @@ export function useQuestionGroups(roomId, enabled, analyses) {
             document.removeEventListener(
                 'visibilitychange',
                 visibilityChanged,
-            )
-
-            window.removeEventListener(
-                QUESTION_STATUS_EVENT,
-                statusChanged,
             )
 
             controls.current = null

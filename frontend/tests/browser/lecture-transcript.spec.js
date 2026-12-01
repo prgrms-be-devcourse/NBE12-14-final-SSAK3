@@ -49,15 +49,17 @@ async function setup(context) {
     const ok = data => route.fulfill({ json: { data } })
     if (pathname.includes('/reports')) room.reportCalls.push(pathname.replace('/api/v1/rooms/10', ''))
     if (pathname.endsWith('/ai/analyses')) return ok({ roomId: 10, analyses: analyses.toReversed(), lastCompletedAt: at(3) })
-    if (pathname.endsWith('/ai/topic-groups/401/answer-status')) {
-      room.answers = [...(room.answers || []), route.request().postDataJSON()]
-      return ok({ topicGroupId: 401, analysisId: 1, topic: '트랜잭션 범위', summary: '범위 질문', messageCount: 1,
-        windowEndAt: at(1, 30), answerStatus: 'ANSWERED', answeredAt: at(30) })
-    }
     if (pathname.endsWith('/ai/question-groups')) {
       return ok({ roomId: 10, nextCursor: null, questionGroups: searchParams.get('answerStatus') === 'ANSWERED' ? []
         : [{ topicGroupId: 401, analysisId: 1, topic: '트랜잭션 범위', summary: '범위 질문', messageCount: 1,
-          windowEndAt: at(1, 30), answerStatus: 'UNANSWERED', answeredAt: null }] })
+          windowEndAt: at(1, 30), answerStatus: 'UNANSWERED', answeredAt: null },
+        // 저장된 분석 목록(최근 구간)에 없는 오래된 질문 그룹이다. 원문은 따로 불러온다.
+        { topicGroupId: 399, analysisId: 0, topic: '이전 질문', summary: '이전 질문', messageCount: 1,
+          windowEndAt: at(0, 30), answerStatus: 'UNANSWERED', answeredAt: null }] })
+    }
+    if (pathname.endsWith('/ai/topic-groups/399/messages')) {
+      return ok({ topicGroupId: 399, topic: '이전 질문', messages: [
+        { messageId: 9, participantId: 109, nickname: '청중9', content: '시작 전에 질문 하나 있어요', receivedAt: at(0, 20) }] })
     }
     if (pathname.endsWith('/understanding-rounds')) return ok({ roomId: 10, ratio: 40, minCount: 3, rounds: [round] })
     if (pathname.endsWith('/polls') && searchParams.get('status') === 'CLOSED') {
@@ -82,28 +84,33 @@ test('종료 화면 위에서부터 수치 요약, 확인할 것, 전사 기록�
   const todo = page.getByRole('region', { name: /^확인할 것/ })
   const section = page.getByRole('region', { name: '강연 전사 기록' })
   const headings = page.locator('.ended-overview h2')
-  await expect(headings).toHaveText(['강연 수치 요약', '확인할 것 4', '강연 전사 기록'])
+  await expect(headings).toHaveText(['강연 수치 요약', '확인할 것 5', '강연 전사 기록'])
 
   await expect(summary.locator('.ended-tiles > li')).toHaveText([/강연 시간1시간 0분/, /참여12명/, /청중 채팅3건/, /질문·요청2건/,
     /이해도 체크1회이해 부족 1회/, /투표1회/])
   await expect(summary.locator('.ended-flow')).toContainText('40%03:00 · 이해 부족')
 
-  await expect(todo.getByRole('listitem')).toHaveText([/이해 부족03:00 이해도 체크에서 이해 부족.*60%/,
-    /남은 질문트랜잭션 범위강연 중 답변 완료로 표시하지 않은 질문 1건.*다음 강연이나 보충 자료/, /요청예제 요청요청 1건/,
-    /기록 누락04:10 음성 인식 누락 \(30초\)/])
+  const rows = todo.locator('.ended-todo > li')
+  await expect(rows).toHaveText([/이해 부족03:00 이해도 체크에서 이해 부족.*60%/,
+    /남은 질문트랜잭션 범위강연 중 답변 완료로 표시하지 않은 질문 1건.*다음 강연이나 보충 자료/, /남은 질문이전 질문/,
+    /요청예제 요청요청 1건/, /기록 누락04:10 음성 인식 누락 \(30초\)/])
+  // 각 항목 아래에 청중이 실제로 쓴 질문 원문을 보여 준다.
+  await expect(todo.getByRole('list', { name: '03:00 이해도 체크에서 이해 부족 청중 원문' }).getByRole('listitem'))
+    .toHaveText([/범위가 어디까지예요\?청중11 · 01:10/, /예제 다시 보여 주세요청중12 · 02:10/])
+  await expect(todo.getByRole('list', { name: '트랜잭션 범위 청중 원문' })).toContainText('범위가 어디까지예요?')
+  await expect(todo.getByRole('list', { name: '예제 요청 청중 원문' })).toContainText('예제 다시 보여 주세요')
+  // 분석 목록에 없는 오래된 질문은 눌렀을 때 원문을 불러온다.
+  await rows.nth(2).getByRole('button', { name: '질문 원문 불러오기' }).click()
+  await expect(todo.getByRole('list', { name: '이전 질문 청중 원문' })).toContainText('시작 전에 질문 하나 있어요')
   await todo.getByRole('button', { name: '트랜잭션 범위 전사에서 보기' }).click()
   const panel = section.getByRole('complementary', { name: '질문 반응' })
   await expect(panel.getByRole('heading', { name: '선택한 발언의 반응' })).toBeVisible()
   await expect(panel).toContainText('범위가 어디까지예요?')
   await panel.getByRole('button', { name: '선택 해제' }).click()
 
-  // 끝난 강연에서는 확인할 것에서 답변 완료를 누르게 하지 않는다.
-  await expect(todo.getByRole('button', { name: /답변 완료/ })).toHaveCount(0)
-  // 아래 질문 답변 관리에서 바꾼 상태는 확인할 것에 바로 반영된다.
-  const management = page.getByRole('region', { name: '종료된 강연 질문 답변 관리' })
-  await management.getByRole('article', { name: '트랜잭션 범위', exact: true }).getByRole('button', { name: '답변 완료', exact: true }).click()
-  await expect(page.locator('.ended-overview h2').nth(1)).toHaveText('확인할 것 3')
-  expect(room.answers).toEqual([{ answered: true }])
+  // 끝난 강연에서는 청중에게 답할 통로가 없으므로 답변 완료 버튼과 질문 답변 관리를 두지 않는다.
+  await expect(page.getByRole('button', { name: /답변 완료/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: '질문 답변 관리' })).toHaveCount(0)
 
   // 분당 채팅 막대를 누르면 그 분의 발언으로 이동한다.
   await summary.getByRole('button', { name: '02:00 채팅 2건 · 이해 부족 구간' }).click()

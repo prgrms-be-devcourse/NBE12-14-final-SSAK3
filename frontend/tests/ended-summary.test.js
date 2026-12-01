@@ -64,3 +64,15 @@ test('분당 막대는 청중 채팅만 세고 이해 부족·누락 구간과 �
   assert.equal(bars[5].gap, true)
   assert.deepEqual(bars.slice(0, 4).map(b => b.target), [null, 's1', 's2', 's2'])
 })
+
+test('확인할 것 항목에 청중 원문을 붙이고 분석 연결이 없으면 따로 불러오도록 표시한다', () => {
+  const items = todoItems({ room, data: { ...data, unanswered: [...data.unanswered,
+    { topicGroupId: 77, topic: '오래된 질문', messageCount: 1, windowEndAt: at(0, 30) }] }, view })
+  const byKey = Object.fromEntries(items.map(i => [i.key, i]))
+  assert.deepEqual(byKey.low7.quotes.map(q => q.content), ['c11', 'c12', 'c13'])
+  assert.deepEqual(byKey.q41.quotes.map(q => [q.name, q.content]), [['n11', 'c11'], ['n12', 'c12']])
+  assert.equal(byKey.q41.quotesKnown, true)
+  assert.deepEqual([byKey.q77.quotes, byKey.q77.quotesKnown], [[], false])
+  assert.deepEqual(byKey.r42.quotes.map(q => q.content), ['c13'])
+  assert.deepEqual(byKey.g5.quotes, [])
+})
