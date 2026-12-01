@@ -3,8 +3,6 @@ import { request } from '../stt/api.js'
 import { openRoomSocket } from '../ws/roomSocket.js'
 import './poll.css'
 
-const closedNoticeDuration = 5000
-
 export function PollVotePanel({ roomId, onAccessError }) {
     const [poll, setPoll] = useState(null)
     const [checked, setChecked] = useState(false)
@@ -16,7 +14,6 @@ export function PollVotePanel({ roomId, onAccessError }) {
     const [restoreError, setRestoreError] = useState('')
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
-    const [closedNotice, setClosedNotice] = useState(false)
     const [now, setNow] = useState(Date.now())
     const [revision, setRevision] = useState(0)
 
@@ -24,17 +21,11 @@ export function PollVotePanel({ roomId, onAccessError }) {
     const pending = useRef(false)
     const refreshPending = useRef(false)
     const reload = useRef(null)
-    const previousGeneral = useRef(null)
 
     const onAccess = useRef(onAccessError)
     onAccess.current = onAccessError
 
     const base = `/rooms/${encodeURIComponent(roomId)}/polls`
-
-    useEffect(() => {
-        previousGeneral.current = null
-        setClosedNotice(false)
-    }, [roomId])
 
     useEffect(() => {
         let active = true
@@ -70,22 +61,6 @@ export function PollVotePanel({ roomId, onAccessError }) {
                 }
 
                 const nextPoll = result.polls[0] ?? null
-
-                const nextGeneral =
-                    nextPoll?.type === 'GENERAL'
-                        ? nextPoll.pollId
-                        : null
-
-                if (
-                    previousGeneral.current !== null &&
-                    nextGeneral === null
-                ) {
-                    setClosedNotice(true)
-                } else if (nextGeneral !== null) {
-                    setClosedNotice(false)
-                }
-
-                previousGeneral.current = nextGeneral
 
                 setPoll(nextPoll)
 
@@ -233,17 +208,6 @@ export function PollVotePanel({ roomId, onAccessError }) {
         return () => window.clearInterval(timer)
     }, [])
 
-    useEffect(() => {
-        if (!closedNotice) return
-
-        const timer = window.setTimeout(
-            () => setClosedNotice(false),
-            closedNoticeDuration,
-        )
-
-        return () => window.clearTimeout(timer)
-    }, [closedNotice])
-
     function refresh() {
         setRevision(value => value + 1)
     }
@@ -336,6 +300,15 @@ export function PollVotePanel({ roomId, onAccessError }) {
         }
     }
 
+    // 진행 중인 일반 투표가 없으면 투표 창을 아예 그리지 않는다. 마감되면 창이 사라진다.
+    // 상태 확인 오류만 있으면 안내를 남긴다.
+    if (checked && (!poll || poll.type !== 'GENERAL')) {
+        return loadError
+            ? <section className="participation-poll" aria-label="실시간 투표"><p role="alert">{loadError}</p></section>
+            : null
+    }
+    if (!checked) return null
+
     return (
         <section
             className="participation-poll"
@@ -346,33 +319,10 @@ export function PollVotePanel({ roomId, onAccessError }) {
                 실시간 투표
             </h2>
 
-            {!checked ? (
-                <p role="status">
-                    투표를 확인하고 있습니다.
-                </p>
-            ) : (
-                <>
-                    {loadError && (
-                        <p role="alert">{loadError}</p>
-                    )}
+            {loadError && (
+                <p role="alert">{loadError}</p>
+            )}
 
-                    {closedNotice && (
-                        <p
-                            className="participation-poll-saved"
-                            role="status"
-                        >
-                            투표가 마감되었습니다.
-                            참여해 주셔서 감사합니다.
-                        </p>
-                    )}
-
-                    {!poll ? (
-                        !closedNotice && (
-                            <p>현재 진행 중인 투표가 없습니다.</p>
-                        )
-                    ) : poll.type !== 'GENERAL' ? (
-                        <p>현재 이해도 체크가 진행 중입니다.</p>
-                    ) : (
                         <form onSubmit={vote}>
 
                             <p className="participation-poll-question">
@@ -457,19 +407,15 @@ export function PollVotePanel({ roomId, onAccessError }) {
                             </button>
 
                         </form>
-                    )}
 
-                    <button
-                        type="button"
-                        className="participation-poll-refresh"
-                        disabled={busy}
-                        onClick={refresh}
-                    >
-                        투표 상태 다시 확인
-                    </button>
-
-                </>
-            )}
+            <button
+                type="button"
+                className="participation-poll-refresh"
+                disabled={busy}
+                onClick={refresh}
+            >
+                투표 상태 다시 확인
+            </button>
 
         </section>
     )

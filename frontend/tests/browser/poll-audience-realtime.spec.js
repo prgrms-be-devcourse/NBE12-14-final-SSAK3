@@ -60,16 +60,14 @@ test('강연자가 투표를 마감하면 청중 화면에서 바로 사라진�
   state.poll = null
   state.push({ type: 'POLL_CLOSED', data: { pollId: 51, roomId, closedAt: new Date().toISOString(), closeReason: 'HOST' } })
 
-  await expect(panel(page).getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
-  await expect(panel(page).getByText('가장 쓰는 언어는?')).toHaveCount(0)
-
-  await page.clock.runFor(5000)
-  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
+  // 마감되면 투표 창 자체가 사라진다.
+  await expect(panel(page)).toHaveCount(0)
 })
 
 test('강연자가 투표를 열면 청중 화면에 바로 나타난다', async ({ page, context }) => {
   const state = await setup(page, context, { poll: null })
-  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
+  // 진행 중인 투표가 없으면 투표 창을 그리지 않는다.
+  await expect(panel(page)).toHaveCount(0)
 
   state.poll = generalPoll(52, '새 투표입니다')
   state.push({ type: 'POLL_CREATED', data: { ...state.poll } })
@@ -104,10 +102,6 @@ test('이벤트가 없으면 5초마다 투표 목록을 조회하지 않고 30�
   // 이벤트를 놓쳤어도 소켓의 30초 주기 조회가 서버 상태를 다시 가져온다.
   state.poll = null
   await page.clock.runFor(16000)
-  await expect(panel(page).getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
-  await expect(panel(page).getByText('가장 쓰는 언어는?')).toHaveCount(0)
+  await expect(panel(page)).toHaveCount(0)
   expect(state.listReads).toBeGreaterThan(reads)
-
-  await page.clock.runFor(5000)
-  await expect(panel(page).getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible()
 })

@@ -8,14 +8,12 @@ const failureText = '전송하지 못했어요. 다시 눌러 주세요.'
 
 export function UnderstandingCheck({ roomId }) {
   const [state, setState] = useState(null)
-  const [ended, setEnded] = useState(false)
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => performance.now())
   const [denied, setDenied] = useState(false)
 
   const watcher = useRef(null)
-  const shown = useRef(false)
   const headingId = useId()
 
   useEffect(() => {
@@ -23,16 +21,7 @@ export function UnderstandingCheck({ roomId }) {
       roomId,
 
       onPoll(next) {
-        // 열려 있던 체크가 사라지면 마감 안내를 보여 주고,
-        // 새 체크가 열리면 지운다.
-        if (next) {
-          shown.current = true
-          setEnded(false)
-        } else if (shown.current) {
-          shown.current = false
-          setEnded(true)
-        }
-
+        // 체크가 마감되면 next 가 없어져 체크 창이 사라진다.
         setState(next)
         setError('')
       },
@@ -115,23 +104,8 @@ export function UnderstandingCheck({ roomId }) {
 
   if (denied) return null
 
-  if (!poll) {
-    return ended
-        ? (
-            <section
-                className="understanding"
-                aria-label="이해도 체크"
-            >
-              <p
-                  role="status"
-                  className="understanding-ended"
-              >
-                이해도 체크가 마감되었어요.
-              </p>
-            </section>
-        )
-        : null
-  }
+  // 진행 중인 체크가 없거나 마감되면 체크 창을 그리지 않는다.
+  if (!poll) return null
 
   const locked = seconds === 0
 
