@@ -17,7 +17,6 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import javax.sql.DataSource;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -156,7 +155,7 @@ class AuthSignupTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(request(
-                                "not-an-email",
+                                "not-an-email-" + UUID.randomUUID(),
                                 "Password123!",
                                 "김강연"
                         )))
@@ -232,10 +231,6 @@ class AuthSignupTest {
             String name
     ) throws Exception {
 
-        return objectMapper.writeValueAsString(Map.of(
-                "email", email,
-                "password", password,
-                "name", name
-        ));
+        return objectMapper.writeValueAsString(VerifiedSignupFixture.request(jdbc, email, password, name));
     }
 }

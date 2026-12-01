@@ -238,6 +238,38 @@ class ChatMessageSaveTest {
     }
 
     @Test
+    void 같은_전송_식별자가_동시에_들어와도_오류_없이_한_건만_저장하고_같은_메시지를_돌려준다() throws Exception {
+        int senders = 8;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(senders);
+        try {
+            for (int round = 0; round < 20; round++) {
+                String id = UUID.randomUUID().toString();
+                var barrier = new java.util.concurrent.CyclicBarrier(senders);
+                var results = new java.util.ArrayList<CompletableFuture<ChatMessageView>>();
+                for (int i = 0; i < senders; i++) {
+                    results.add(CompletableFuture.supplyAsync(() -> {
+                        try {
+                            barrier.await(5, TimeUnit.SECONDS);
+                        } catch (Exception e) {
+                            throw new IllegalStateException(e);
+                        }
+                        return service.saveFromParticipant(room, participant, "재전송", id);
+                    }, pool));
+                }
+
+                var messageIds = new java.util.HashSet<Long>();
+                for (var result : results) {
+                    messageIds.add(result.get(10, TimeUnit.SECONDS).messageId());
+                }
+                assertThat(messageIds).hasSize(1);
+            }
+            assertThat(messageCount(room)).isEqualTo(20);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
     void savedMessagesAreReadableThroughHistory() {
         ChatMessageView first = service.saveFromParticipant(room, participant, "질문입니다");
         ChatMessageView second = service.saveFromHost(room, hostUser, "답변입니다");

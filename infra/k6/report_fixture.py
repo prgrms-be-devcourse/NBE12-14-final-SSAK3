@@ -39,12 +39,20 @@ def query(sql, container=DATABASE_CONTAINER):
 def create_host():
     email = f"report-load-{uuid.uuid4().hex}@example.test"
     password = f"Load-{uuid.uuid4().hex}"
+    proof = uuid.uuid4().hex
+    # Only the isolated report_load database supplies the simulated mailbox proof.
+    query(f"""
+        INSERT INTO auth_mail_challenges(subject_key, token_hash, expires_at)
+        VALUES (SHA2('signup/{email}', 256), SHA2('{proof}', 256), UTC_TIMESTAMP(6) + INTERVAL 10 MINUTE);
+    """)
     opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(CookieJar()))
     with opener.open(f"{API}/auth/csrf", timeout=10) as response:
         csrf = json.load(response)["data"]
     request = Request(
         f"{API}/auth/signup",
-        data=json.dumps({"email": email, "password": password, "name": "Load Test Host"}).encode(),
+        data=json.dumps({"email": email, "password": password, "name": "Load Test Host",
+                         "verificationToken": proof, "termsVersion": "2026-11-30",
+                         "privacyVersion": "2026-11-30"}).encode(),
         headers={"Content-Type": "application/json", csrf["headerName"]: csrf["token"]},
     )
     with opener.open(request, timeout=15) as response:

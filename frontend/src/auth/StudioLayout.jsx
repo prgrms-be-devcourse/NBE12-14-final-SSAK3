@@ -16,9 +16,6 @@ export function StudioLayout({ audience = false, children }) {
     <header className="studio-header"><div className="studio-header-inner">
       <Link to="/" className="studio-logo" aria-label="RE:ACT 홈"><Brand /></Link>
       <span className="studio-descriptor">라이브 강연 스튜디오</span>
-      <Link className="studio-preview" to="/preview/reports">
-        <Icon name="file" size={16} />보고서 미리보기<Icon name="arrow-up-right" size={14} />
-      </Link>
     </div></header>
     <main className="studio-main">
       <div className="studio-spread">

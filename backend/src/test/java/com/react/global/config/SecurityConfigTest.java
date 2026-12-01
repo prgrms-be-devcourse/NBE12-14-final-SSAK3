@@ -3,6 +3,8 @@ package com.react.global.config;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -76,11 +78,12 @@ class SecurityConfigTest {
                 .andExpect(status().isOk());
     }
 
-    @Test
-    void CSRF_토큰이_없으면_POST_요청을_거부한다()
+    @ParameterizedTest
+    @ValueSource(strings = {"signup", "email/send", "email/verify", "account/find", "password/forgot", "password/reset"})
+    void CSRF_토큰이_없으면_POST_요청을_거부한다(String path)
             throws Exception {
 
-        mvc.perform(post("/api/v1/auth/signup")
+        mvc.perform(post("/api/v1/auth/" + path)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden())
