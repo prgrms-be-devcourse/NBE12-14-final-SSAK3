@@ -9,6 +9,7 @@ import {
 
 import { SttDemo } from './stt/SttDemo.jsx'
 import { ReportPreview } from './report/ReportPreview.jsx'
+import { ReportWorkspace } from './report/ReportPage.jsx'
 import { HostReportPage } from './report/HostReportPage.jsx'
 import { RoomApp } from './room/RoomApp.jsx'
 import { AuthPage } from './auth/AuthPage.jsx'
@@ -74,10 +75,10 @@ const render = () => createRoot(document.getElementById('root')).render(
               element={<RoomApp />}
           />
 
-          <Route
-              path="/host/rooms/:roomId/report"
-              element={<HostReportPage />}
-          />
+          <Route element={<ReportWorkspace />}>
+            <Route path="/host/rooms/:roomId/report" element={<HostReportPage />} />
+            <Route path="/preview/reports" element={<ReportPreview />} />
+          </Route>
 
           <Route
               path="/join/:joinCode"
@@ -92,11 +93,6 @@ const render = () => createRoot(document.getElementById('root')).render(
           <Route
               path="/participation-ended/unavailable"
               element={<ParticipationEndedPage reason="unavailable" />}
-          />
-
-          <Route
-              path="/preview/reports"
-              element={<ReportPreview />}
           />
 
           <Route

@@ -58,17 +58,16 @@ function HostReport({ roomId }) {
   }, [roomId, roomPath, validId, attempt, navigate])
 
   const message = validId ? view.message : '강연방을 찾을 수 없습니다.'
-  return <div className="report-app">
-    <ReportLayout room={view.room} completed={!!view.content} lessonSheet={view.content?.review && view.lessonSheet} backTo={validId ? roomPath : null}>
-      {view.content ? <ReportView
-          room={view.room}
-          content={view.content}
-          lessonSheet={view.lessonSheet}
-          understandingChart={<UnderstandingReportChart roomId={roomId} />}
-      /> : <section className="report-state">
-        <p role={message ? 'alert' : 'status'}>{message || '회고 보고서를 불러오고 있어요.'}</p>
-        {view.retry && <button onClick={() => { setView({}); setAttempt(value => value + 1) }}>다시 불러오기</button>}
-      </section>}
-    </ReportLayout>
-  </div>
+  return <ReportLayout room={view.room} completed={!!view.content}
+    lessonSheet={view.content?.review && view.lessonSheet} backTo={validId ? roomPath : null}>
+    {view.content ? <ReportView
+      room={view.room}
+      content={view.content}
+      lessonSheet={view.lessonSheet}
+      understandingChart={<UnderstandingReportChart roomId={roomId} />}
+    /> : <section className="report-state">
+      <p role={message ? 'alert' : 'status'}>{message || '회고 보고서를 불러오고 있어요.'}</p>
+      {view.retry && <button onClick={() => { setView({}); setAttempt(value => value + 1) }}>다시 불러오기</button>}
+    </section>}
+  </ReportLayout>
 }

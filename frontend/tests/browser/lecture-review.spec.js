@@ -68,6 +68,8 @@ test('완료된 회고에서 질문을 받은 시점과 답변 발언으로 이�
   await expect(transcript).toBeHidden()
   await expect(page.locator('.review-sheet')).toBeVisible()
   await expect(page.locator('.report-header')).toBeHidden()
+  await expect(page.getByRole('banner')).toHaveCount(0)
+  await expect(page.getByRole('navigation', { name: '강연자 메뉴' })).toHaveCount(0)
   await page.emulateMedia({ media: 'screen' })
   await page.reload()
   await expect(page.getByRole('tab', { name: '강연 회고' })).toHaveAttribute('aria-selected', 'true')
@@ -104,6 +106,41 @@ test('모바일 샘플에서 회고와 미리보기를 가로 넘침 없이 읽�
   await expect(page.getByRole('heading', { name: '향후 지도 계획' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
+
+for (const [source, width] of [['/host/rooms/9999/report', 1280], ['/preview/reports', 390]]) {
+  test(`${source}의 강연자 메뉴에서 홈·새 강연방·내 강연 기록을 열고 돌아온다`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { data: { userId: 1, name: '강연자' } } }))
+    await page.route('**/api/v1/rooms/home*', route => route.fulfill({ json: {
+      data: { liveRooms: [], readyRooms: { rooms: [], nextCursor: null } },
+    } }))
+    await page.route('**/api/v1/rooms/history', route => route.fulfill({ json: {
+      data: { rooms: [], nextCursor: null, totalCount: 0, serverTime: '2026-12-01T05:50:00Z' },
+    } }))
+    await page.goto(source)
+    const destinations = [
+      ['홈', '/host/rooms', '강연자 홈'],
+      ['새 강연방', '/host/rooms/new', '새 강연방'],
+      ['내 강연 기록', '/host/rooms/history', '내 강연 기록'],
+    ]
+    for (const [label, path, title] of destinations) {
+      await expect(page.getByRole('tab', { name: '강연 회고' })).toBeVisible()
+      const menu = page.getByRole('navigation', { name: '강연자 메뉴' })
+      if (width === 390) {
+        await expect(menu).toHaveCount(0)
+        await page.getByRole('button', { name: '메뉴 열기' }).click()
+        await expect(page.getByRole('dialog', { name: '메뉴' })).toBeVisible()
+      }
+      await expect(menu.getByRole('button')).toHaveText(['홈', '새 강연방', '내 강연 기록'])
+      await expect(menu.getByRole('button', { name: '내 강연 기록' })).toHaveAttribute('aria-current', 'location')
+      await menu.getByRole('button', { name: label, exact: true }).click()
+      await expect(page).toHaveURL(path)
+      await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+      await page.goBack()
+      await expect(page).toHaveURL(source)
+    }
+  })
+}
 
 test('발언만 남은 회고에서 발언을 읽고 청중 반응이 비어 있음을 확인한다', async ({ page }) => {
   const report = structuredClone(lessonPreview)
