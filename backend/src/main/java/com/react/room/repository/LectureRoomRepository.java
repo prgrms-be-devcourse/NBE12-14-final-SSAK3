@@ -76,4 +76,8 @@ public interface LectureRoomRepository extends JpaRepository<LectureRoom, Long> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from LectureRoom r where r.id = :roomId")
     Optional<LectureRoom> findForUpdate(@Param("roomId") Long roomId);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select r from LectureRoom r where r.id = :roomId")
+    Optional<LectureRoom> findForShare(@Param("roomId") Long roomId);
 }

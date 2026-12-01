@@ -36,6 +36,7 @@ async function setup(page, { polls = [], mine = null } = {}) {
       return ok({ roomId, participantId: 7, nickname: '다은', joinedAt: '2026-11-21T02:00:00Z' })
     }
     if (path === '/api/v1/rooms/42/messages') return ok({ messages: [], nextCursor: null, hasNext: false })
+    if (path === '/api/v1/rooms/42/confusion-signals/me') return ok({ expiresAt: null, serverTime: Date.now() })
     if (path === '/api/v1/rooms/42/polls') return ok({ polls: state.polls, serverTime: '2026-11-21T03:00:00Z' })
     if (path === '/api/v1/rooms/42/polls/501/responses/me') {
       if (request.method() === 'GET') return ok({ pollId: 501, participantId: 7, optionId: state.mine, respondedAt: null })

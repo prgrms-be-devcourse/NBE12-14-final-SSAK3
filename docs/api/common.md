@@ -153,7 +153,7 @@ REST의 POST·PUT·PATCH·DELETE 요청은 인증 필요 여부와 관계없이 
 **구독 및 전송 권한**
 
 - 해당 강연방의 강연자 또는 유효한 청중은 `/topic/rooms/{roomId}/chat`, `/topic/rooms/{roomId}/status`, `/topic/rooms/{roomId}/polls`를 구독할 수 있다.
-- `/topic/rooms/{roomId}/polls/results`, `/topic/rooms/{roomId}/ai`는 해당 강연방의 소유자 강연자만 구독할 수 있다.
+- `/topic/rooms/{roomId}/polls/results`, `/topic/rooms/{roomId}/ai`, `/topic/rooms/{roomId}/confusion-signals`는 해당 강연방의 소유자 강연자만 구독할 수 있다.
 - `/user/queue/*` 및 개발용 `/topic/_dev/*` 구독을 허용한다. 그 외 주소는 거절한다. 구독이 거절되면 서버가 STOMP `ERROR`를 보내고 연결을 닫는다.
 - `/app/rooms/{roomId}/chat` 전송은 해당 방의 권한을 확인한다. `/topic/`, `/queue/`, `/user/`로 직접 SEND하는 요청은 차단한다.
 - 로컬 테스트용 `/app/_dev/ping` → `/topic/_dev/pong`을 지원한다.

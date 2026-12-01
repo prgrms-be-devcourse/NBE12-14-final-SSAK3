@@ -317,6 +317,49 @@
   margin: 12px 0 0;
 }
 
+.participation-signal {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  background: var(--paper);
+}
+
+.participation-signal button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--react-primary-line);
+  border-radius: 9px;
+  background: var(--lime);
+  color: var(--forest);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.participation-signal button:hover:enabled {
+  border-color: var(--forest);
+}
+
+.participation-signal button:disabled {
+  background: var(--react-white);
+  color: var(--muted);
+  cursor: default;
+}
+
+.participation-signal p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--react-text);
+}
+
 /* 투표 및 채팅 레이아웃 */
 
 .participation-jumps {
@@ -333,7 +376,7 @@
 
 .participation-tools > div {
   min-width: 0;
-  scroll-margin-block-start: 16px;
+  scroll-margin-block-start: 80px;
 }
 
 .participation-votes {
