@@ -18,13 +18,29 @@ class AudienceAnalysisMixedPolicyFixtureTest {
 
     @Test
     void 기존_fixture를_변경하지_않고_새_MIXED_정책_기대값을_별도로_검증한다() throws Exception {
-        Dataset fixture = read("/ai/quality/gemini-audience-analysis-cases.json", Dataset.class);
-        Expectations expectations = read("/ai/quality/gemini-audience-analysis-mixed-policy-expectations.json",
-                Expectations.class);
+        verifyPolicyExpectations(
+                "/ai/quality/gemini-audience-analysis-cases.json",
+                "/ai/quality/gemini-audience-analysis-mixed-policy-expectations.json",
+                9
+        );
+    }
+
+    @Test
+    void 기존_fixture와_분리된_MIXED_정책_확장_시나리오를_검증한다() throws Exception {
+        verifyPolicyExpectations(
+                "/ai/quality/gemini-audience-analysis-mixed-policy-extension-cases.json",
+                "/ai/quality/gemini-audience-analysis-mixed-policy-extension-expectations.json",
+                8
+        );
+    }
+
+    private void verifyPolicyExpectations(String fixturePath, String expectationsPath, int expectedCount) throws Exception {
+        Dataset fixture = read(fixturePath, Dataset.class);
+        Expectations expectations = read(expectationsPath, Expectations.class);
         Map<String, Scenario> scenarios = fixture.scenarios().stream()
                 .collect(Collectors.toMap(Scenario::scenarioId, Function.identity()));
 
-        assertThat(expectations.expectations()).hasSize(9);
+        assertThat(expectations.expectations()).hasSize(expectedCount);
         for (Expectation expectation : expectations.expectations()) {
             Scenario scenario = scenarios.get(expectation.scenarioId());
             assertThat(scenario).as("scenario=%s", expectation.scenarioId()).isNotNull();
