@@ -70,6 +70,30 @@
     white-space: nowrap;
 }
 
+/* 접속 청중 수는 헷갈림 인원 앞에 같은 모양으로 둔다. */
+.host-shell .host-audience {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 6px;
+    margin-left: auto;
+    padding: 4px 8px;
+    color: var(--host-muted);
+    font-size: 13px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+}
+
+.host-audience strong {
+    color: var(--host-ink);
+    white-space: nowrap;
+}
+
+.host-shell .host-audience + .host-confusion {
+    margin-left: 0;
+}
+
 .host-shell .host-confusion.is-highlighted {
     background-color: #fff0cb;
 }
@@ -459,8 +483,28 @@
         display: none;
     }
 
+    /* 좁은 화면에서는 헷갈림 인원이 밀려나지 않도록 접속 인원의 안내 문구를 숨긴다. */
+    .host-shell .host-audience {
+        padding-inline: 4px;
+    }
+
+    .host-audience > span {
+        display: none;
+    }
+
     .host-shell .host-body > main {
         padding: 24px 16px 36px;
+    }
+}
+
+/* 휴대폰 폭에서는 상단에 둘을 나란히 둘 자리가 없어 헷갈림 인원을 우선한다. */
+@media (max-width: 420px) {
+    .host-shell .host-audience {
+        display: none;
+    }
+
+    .host-shell .host-audience + .host-confusion {
+        margin-left: auto;
     }
 
     .host-mobile-menu .host-profile-dropdown {

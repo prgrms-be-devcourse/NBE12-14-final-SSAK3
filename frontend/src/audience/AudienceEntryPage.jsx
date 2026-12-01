@@ -185,6 +185,7 @@ function JoinRoomPage({ code }) {
 
 function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant }) {
   const [connected, setConnected] = useState(false)
+  const [audienceCount, setAudienceCount] = useState(null)
   const watcher = useRef(null)
   const heading = useRef(null)
 
@@ -200,6 +201,7 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
       onEnded: finish,
       onParticipant: setParticipant,
       onConnection: setConnected,
+      onAudienceCount: setAudienceCount,
     })
 
     watcher.current = subscription
@@ -226,6 +228,8 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
       <p className="participation-identity">
         <Icon name="users" size={16} />
         {participant.nickname}님으로 입장했습니다.
+        {/* 연결이 끊긴 동안의 인원은 오래된 값일 수 있어 숨긴다. */}
+        {connected && audienceCount !== null && ` · 지금 ${audienceCount}명 참여 중`}
       </p>
     </div>
 
@@ -234,12 +238,6 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
     </p>}
 
     {live ? <>
-      <ConfusionSignal
-          key={participant.participantId}
-          roomId={room.roomId}
-          connected={connected}
-          onAccessError={() => watcher.current?.reconcile()}
-      />
       <nav className="participation-jumps" aria-label="청중 참여 도구">
         <a href="#audience-votes">
           <Icon name="chart" size={16} />투표
@@ -266,6 +264,12 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
               viewer={{ type: 'PARTICIPANT', id: participant.participantId }}
               since={participant.joinedAt}
               onAccessError={() => watcher.current?.reconcile()}
+              composerStart={<ConfusionSignal
+                  key={participant.participantId}
+                  roomId={room.roomId}
+                  connected={connected}
+                  onAccessError={() => watcher.current?.reconcile()}
+              />}
           />
         </div>
       </div>

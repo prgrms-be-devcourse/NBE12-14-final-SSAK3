@@ -110,13 +110,18 @@ export function ConfusionSignal({ roomId, connected, onAccessError }) {
 
   let hint = '지금 설명이 헷갈리면 강연자에게 알려 주세요.'
   if (sending) hint = '신호를 보내고 있어요.'
-  else if (cooldown) hint = '신호를 보냈어요. 1분에 한 번 보낼 수 있어요.'
+  else if (cooldown) hint = '1분에 한 번 보낼 수 있어요.'
   else if (failed) hint = '전송을 확인하지 못했어요. 다시 눌러 주세요.'
+  // 채팅 보내기 줄에 들어가므로 평소 안내는 화면 낭독기에만 읽히고, 보낸 뒤의 대기 안내와 실패만 화면에 보여 준다.
+  const failedNow = failed && !sending && !cooldown
+  let hintClass = 'participation-visually-hidden'
+  if (failedNow) hintClass = 'participation-signal-error'
+  else if (cooldown && !sending) hintClass = undefined
 
   return <div className="participation-signal">
     <button type="button" onClick={send} disabled={sending || Boolean(cooldown)} aria-describedby={hintId}>
-      <Icon name={cooldown ? 'check' : 'radio'} size={18} />헷갈려요
+      <Icon name={cooldown ? 'check' : 'radio'} size={18} />{cooldown ? '보냈어요' : '헷갈려요'}
     </button>
-    <p id={hintId} role="status">{hint}</p>
+    <p id={hintId} role="status" className={hintClass}>{hint}</p>
   </div>
 }

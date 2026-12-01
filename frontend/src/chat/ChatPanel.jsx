@@ -83,8 +83,9 @@ export function ChatPanel(props) {
   return <RoomChatPanel key={scope} storageKey={scope} {...props} />
 }
 
+// composerStart: 보내기 버튼 줄의 왼쪽 끝에 둘 요소. 청중 화면은 헷갈려요 버튼을 넣는다.
 function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey, visible = true, rememberPositionRef, showAvatars = false,
-  viewerProfile = null }) {
+  viewerProfile = null, composerStart = null }) {
   const [messages, setMessages] = useState([])
   const [connected, setConnected] = useState(false)
   const [history, setHistory] = useState('loading')
@@ -203,6 +204,7 @@ function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey,
         {tooLong && <p role="alert">{rejection.INVALID_INPUT}</p>}
         {sendError && <p role="alert">{sendError}</p>}
         <div className="chat-actions">
+          {composerStart && <div className="chat-composer-start">{composerStart}</div>}
           {attempt?.uncertain && <button type="button" className="chat-discard" onClick={() => {
             mark(null); setDraft(''); setSendError('')
           }}>문구 지우기</button>}
