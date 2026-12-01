@@ -317,18 +317,24 @@
   margin: 12px 0 0;
 }
 
+/* 채팅 보내기 버튼 줄의 왼쪽 끝에 놓인다. */
 .participation-signal {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 10px 0;
-  background: var(--paper);
+  gap: 4px 10px;
 }
 
-.participation-signal button {
+.participation-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.participation .chat-actions .participation-signal button {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -344,20 +350,26 @@
   cursor: pointer;
 }
 
-.participation-signal button:hover:enabled {
+.participation .chat-actions .participation-signal button:hover:enabled {
   border-color: var(--forest);
 }
 
-.participation-signal button:disabled {
+.participation .chat-actions .participation-signal button:disabled {
   background: var(--react-white);
   color: var(--muted);
   cursor: default;
 }
 
-.participation-signal p {
+.participation .chat-actions .participation-signal p {
+  flex: 1 1 8em;
   margin: 0;
-  font-size: 14px;
-  color: var(--react-text);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.participation .chat-actions .participation-signal .participation-signal-error {
+  color: #82420e;
 }
 
 /* 투표 및 채팅 레이아웃 */
@@ -503,11 +515,11 @@
   padding-inline: 18px;
 }
 
-.participation .chat-actions button:enabled:not(.chat-discard) {
+.participation .chat-actions button[type="submit"]:enabled {
   background: var(--forest);
 }
 
-.participation .chat-actions button:enabled:not(.chat-discard):hover {
+.participation .chat-actions button[type="submit"]:enabled:hover {
   background: var(--react-primary-hover);
 }
 

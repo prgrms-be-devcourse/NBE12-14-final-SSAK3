@@ -238,12 +238,6 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
     </p>}
 
     {live ? <>
-      <ConfusionSignal
-          key={participant.participantId}
-          roomId={room.roomId}
-          connected={connected}
-          onAccessError={() => watcher.current?.reconcile()}
-      />
       <nav className="participation-jumps" aria-label="청중 참여 도구">
         <a href="#audience-votes">
           <Icon name="chart" size={16} />투표
@@ -270,6 +264,12 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
               viewer={{ type: 'PARTICIPANT', id: participant.participantId }}
               since={participant.joinedAt}
               onAccessError={() => watcher.current?.reconcile()}
+              composerStart={<ConfusionSignal
+                  key={participant.participantId}
+                  roomId={room.roomId}
+                  connected={connected}
+                  onAccessError={() => watcher.current?.reconcile()}
+              />}
           />
         </div>
       </div>

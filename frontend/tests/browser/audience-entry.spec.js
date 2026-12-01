@@ -199,18 +199,30 @@ test('청중은 모바일 채팅에서도 신호를 보내고, 재시도와 새�
 
   await page.goto(invitation)
   await page.getByRole('link', { name: '채팅', exact: true }).click()
-  const button = page.getByRole('button', { name: '헷갈려요', exact: true })
+  // 헷갈려요 버튼은 채팅 보내기 버튼 줄의 왼쪽 끝에 있다.
+  const chat = page.getByRole('region', { name: '강연 채팅' })
+  const button = signalButton(chat)
+  const send = chat.getByRole('button', { name: '보내기', exact: true })
+  await button.scrollIntoViewIfNeeded()
   await expect(button).toBeInViewport()
+  const [signalBox, sendBox] = [await button.boundingBox(), await send.boundingBox()]
+  expect(signalBox.x).toBeLessThan(sendBox.x)
+  expect(Math.abs(signalBox.y + signalBox.height / 2 - (sendBox.y + sendBox.height / 2))).toBeLessThan(4)
+  await expect(button).toHaveText('헷갈려요')
   await button.focus()
   await button.press('Enter')
   await expect(page.getByText('전송을 확인하지 못했어요. 다시 눌러 주세요.')).toBeVisible()
   await button.click()
   await expect(button).toBeDisabled()
-  await expect(page.getByText('신호를 보냈어요. 1분에 한 번 보낼 수 있어요.')).toBeVisible()
+  await expect(button).toHaveText('보냈어요')
+  // 보낸 뒤에는 다시 보낼 수 있는 간격을 버튼 옆에 알려 준다.
+  await expect(chat.getByText('1분에 한 번 보낼 수 있어요.')).toBeVisible()
+  await expect(page.getByText('전송을 확인하지 못했어요. 다시 눌러 주세요.')).toHaveCount(0)
   await page.reload()
   await expect(button).toBeDisabled()
   await page.clock.fastForward(5100)
   await expect(button).toBeEnabled()
+  await expect(button).toHaveText('헷갈려요')
   expect(posts).toBe(2)
 })
 
@@ -223,7 +235,10 @@ async function prepareMobileSignalRoom(page) {
   return state
 }
 
-const signalButton = page => page.getByRole('button', { name: '헷갈려요', exact: true })
+// 보낸 뒤에는 버튼 글자가 '보냈어요'로 바뀐다.
+function signalButton(page) {
+  return page.getByRole('button', { name: /^(헷갈려요|보냈어요)$/ })
+}
 
 test('같은 탭에서 소켓이 재연결되면 서버 재시작으로 사라진 헷갈림 신호를 확인한다', async ({ page }) => {
   const state = await prepareMobileSignalRoom(page)
@@ -303,7 +318,7 @@ test('연속 입력과 오래된 GET 응답이 새 신호를 덮어쓰지 않으
   await expect.poll(() => posts.length).toBe(1)
   await expect(button).toBeDisabled()
   await posts[0].fulfill({ json: { data: { expiresAt: 160000, serverTime: 100000 } } })
-  await expect(page.getByText('신호를 보냈어요. 1분에 한 번 보낼 수 있어요.')).toBeVisible()
+  await expect(button).toHaveText('보냈어요')
   const read = page.waitForResponse(response => response.request().method() === 'GET' && response.url().endsWith('/confusion-signals/me'))
   await pendingRead.fulfill({ json: { data: { expiresAt: null, serverTime: 100000 } } })
   await (await read).finished()
