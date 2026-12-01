@@ -51,12 +51,15 @@ Response — 201 Created
 
 잘못된 가입 증명은 `INVALID_EMAIL_VERIFICATION`, 무효한 재설정 링크는 `INVALID_RESET_TOKEN`, 오래된 동의 버전은 `TERMS_VERSION_CHANGED`로 응답한다. 발송 제한은 429, 메일을 사용할 수 없을 때는 503이다.
 
+제공자의 이메일로 가입한 소셜 회원이 처음 RE:ACT 비밀번호를 설정할 때는 같은 소셜 계정으로 로그인한 상태에서 링크를 요청하고 연다. 이때 메일함과 소셜 계정을 함께 확인한다. 비밀번호를 설정한 뒤에는 일반 비밀번호 재설정 절차를 따른다.
+
 ### 네이버·구글 로그인
 
 1. 브라우저에서 `GET /api/v1/auth/social/{provider}/start`로 이동한다. 제공자는 `naver`, `google`이며 `returnTo`에 허용된 서비스 내부 경로를 전달할 수 있다.
 2. 제공자의 콜백은 `GET /api/v1/auth/social/{provider}/callback`이다. 서버에서 로그인 요청의 세션을 확인하고 인가 코드를 교환한다. 기존 소셜 회원은 강연자 세션을 받고 원래 경로로 돌아간다.
-3. 신규 회원은 `/social-signup`으로 이동한다. `GET /api/v1/auth/social/pending`의 `provider, name, email, pendingToken`을 사용하고 이메일 인증 및 약관 동의를 진행한다.
-4. `POST /api/v1/auth/social/complete`에 `name, email, verificationToken, termsVersion, privacyVersion, pendingToken`을 보내면 강연자 세션과 `data.returnTo`를 받는다. 신청 중인 세션이 만료되면 소셜 로그인을 다시 시작한다. 같은 이메일로 기존 계정에 자동 연결하지 않는다.
+3. 신규 회원은 `/social-signup`으로 이동한다. `GET /api/v1/auth/social/pending`은 `provider, name, email, pendingToken`을 반환한다. 구글은 확인된 이메일을, 네이버는 제공에 동의한 연락처 이메일을 사용한다. 사용할 수 있는 주소가 있으면 이름과 필수 약관 두 항목을 확인한다.
+4. `POST /api/v1/auth/social/complete`에 `name, termsVersion, privacyVersion, pendingToken`을 전송한다. 서버가 진행 중인 OAuth 세션에서 이메일을 가져온다. 주소를 제공받지 못했거나 사용자가 다른 주소를 선택한 경우에는 그 주소로 인증번호를 확인한 뒤 `email, verificationToken`을 함께 보낸다.
+5. 가입이 완료되면 강연자 세션과 `data.returnTo`를 받는다. 중복 이메일은 `EMAIL_ALREADY_EXISTS`로 응답하고 기존 로그인 방법을 안내한다. 신청 중인 세션이 만료되면 소셜 로그인을 다시 시작한다.
 
 로컬에서는 `docker compose up -d mysql redis mailpit`으로 메일함을 준비하고 개발 서버의 `/login` 또는 `/signup`에서 검토한다. `http://localhost:8025`에서 실제 로컬 SMTP 메시지를 열 수 있다. 제공자 콘솔에는 `AUTH_PUBLIC_URL/api/v1/auth/social/{provider}/callback`을 등록한다. 운영에서는 `.env.example`의 SMTP 발신 설정과 두 제공자의 자격 증명을 서버에 설정한다.
 

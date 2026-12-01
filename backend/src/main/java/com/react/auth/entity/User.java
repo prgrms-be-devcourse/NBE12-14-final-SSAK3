@@ -29,6 +29,9 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    @Column(name = "email_password_setup_required", nullable = false)
+    private boolean emailPasswordSetupRequired;
+
     @Column(nullable = false, length = 100)
     private String name;
 
@@ -55,6 +58,11 @@ public class User {
 
     public void changePasswordHash(String passwordHash) {
         this.passwordHash = passwordHash;
+        this.emailPasswordSetupRequired = false;
+    }
+
+    public void requireEmailPasswordSetup() {
+        this.emailPasswordSetupRequired = true;
     }
 
     public User(String email, String passwordHash, String name) {

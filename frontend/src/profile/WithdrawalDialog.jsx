@@ -73,7 +73,8 @@ export function WithdrawalDialog({ userId, onClose }) {
             <p className="profile-hint">개인 기기에 내려받은 파일은 각 기기에 남습니다.</p>
             <label htmlFor="withdrawal-password">현재 비밀번호</label>
             <p className="profile-hint">소셜 가입 후 RE:ACT 비밀번호를 설정한 적이 없다면
-              {' '}<Link to="/forgot-password?returnTo=%2Fhost%2Fprofile">가입 이메일로 비밀번호 설정</Link>을 이용해 주세요.</p>
+              {' '}<Link to="/forgot-password?returnTo=%2Fhost%2Fprofile">가입 이메일로 비밀번호 설정</Link>을 이용해 주세요.
+              메일의 링크는 소셜 로그인한 이 브라우저에서 열어 주세요.</p>
             <input ref={passwordInput} id="withdrawal-password" type="password" autoComplete="current-password"
               value={password} onChange={event => { setPassword(event.target.value); setError('') }} required disabled={busy} />
           </>}
