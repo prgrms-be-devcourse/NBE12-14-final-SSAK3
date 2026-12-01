@@ -1,5 +1,7 @@
 package com.react.auth.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.HttpHeaders;
@@ -17,6 +19,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 class SocialProviderClientTest {
+    private final ObjectMapper json = new ObjectMapper();
     private final MockEnvironment env = new MockEnvironment();
     private final RestClient.Builder http = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(http).build();
@@ -56,5 +59,31 @@ class SocialProviderClientTest {
         var data = new com.fasterxml.jackson.databind.ObjectMapper().readTree(
                 "{\"email\":\"same@example.com\",\"response\":{\"email\":\"same@example.com\"}}");
         assertThatThrownBy(() -> SocialProviderClient.readProfile(provider, data)).isInstanceOf(RestClientException.class);
+    }
+
+    @Test
+    void onlyBooleanVerifiedGoogleEmailIsAvailableForRegistration() throws Exception {
+        var data = json.createObjectNode().put("sub", "google-user").put("email", " Host@Example.Com ");
+        assertThat(SocialProviderClient.readProfile(Provider.GOOGLE, data).email()).isEmpty();
+        data.put("email_verified", "true");
+        assertThat(SocialProviderClient.readProfile(Provider.GOOGLE, data).email()).isEmpty();
+        data.put("email_verified", false);
+        assertThat(SocialProviderClient.readProfile(Provider.GOOGLE, data).email()).isEmpty();
+        data.put("email_verified", true);
+        assertThat(SocialProviderClient.readProfile(Provider.GOOGLE, data).email()).isEqualTo("host@example.com");
+    }
+
+    @Test
+    void naverContactCanBeAbsentOrInvalidWithoutLosingTheProviderIdentity() {
+        var data = json.createObjectNode();
+        var fields = data.putObject("response").put("id", "naver-user").put("email", "Host@Example.Com");
+        assertThat(SocialProviderClient.readProfile(Provider.NAVER, data).email()).isEqualTo("host@example.com");
+        for (String value : new String[]{"", "not-an-address", "User <host@example.com>", "group:a@example.com;", "a@b..com",
+                "a@ex ample.com", "b".repeat(250) + "@example.com"}) {
+            fields.put("email", value);
+            var profile = SocialProviderClient.readProfile(Provider.NAVER, data);
+            assertThat(profile.subject()).isEqualTo("naver-user");
+            assertThat(profile.email()).isEmpty();
+        }
     }
 }

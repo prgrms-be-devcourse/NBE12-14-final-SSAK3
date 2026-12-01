@@ -56,6 +56,9 @@ export function SignupTerms({ accepted, onChange, showError = false, disabled = 
 }
 
 export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess }) {
+  const providerEmail = social?.email?.trim()
+  const [useOtherEmail, setUseOtherEmail] = useState(false)
+  const useProviderEmail = !!providerEmail && !useOtherEmail
   const [values, setValues] = useState({ email: social?.email || initialEmail, name: social?.name || '', password: '', confirm: '' })
   const [touched, setTouched] = useState({})
   const [sent, setSent] = useState(false)
@@ -168,12 +171,12 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
     setSubmitted(true)
     setTouched({ name: true, email: true, password: true, confirm: true })
     const names = social ? ['name', 'email'] : ['name', 'email', 'password', 'confirm']
-    const first = names.find(name => errors[name])
+    const first = names.find(name => errors[name] && !(name === 'email' && useProviderEmail))
     if (first) {
       form.current.elements[first].focus()
       return
     }
-    if (!token) {
+    if (!useProviderEmail && !token) {
       if (sent) {
         setCodeError('이메일로 받은 인증번호를 확인해 주세요.')
         form.current.elements.code.focus()
@@ -193,8 +196,12 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
     setUncertain(false)
     try {
       const body = {
-        name: values.name.trim(), email, verificationToken: token,
+        name: values.name.trim(),
         termsVersion: signupTermsVersion, privacyVersion: signupTermsVersion,
+      }
+      if (!useProviderEmail) {
+        body.email = email
+        body.verificationToken = token
       }
       if (social) body.pendingToken = social.pendingToken
       else body.password = values.password
@@ -250,7 +257,11 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
     </div>
   }
 
-  const emailError = (touched.email && errors.email) || sendError
+  const emailError = (!useProviderEmail && touched.email && errors.email) || sendError
+  const emailHint = useProviderEmail
+    ? `${social.provider === 'naver' ? '네이버' : 'Google'} 계정에서 받은 이메일로 가입합니다.`
+    : social && (useOtherEmail ? '새 계정에 사용할 이메일을 인증해 주세요.'
+      : '소셜 계정에서 사용할 수 있는 이메일을 받지 못했습니다. 가입에 사용할 이메일을 인증해 주세요.')
   if (socialRegistered) return <>
     <div className="auth-heading"><h1>이미 가입한 계정입니다</h1>
       <p role="status">로그인 화면에서 같은 소셜 계정으로 계속해 주세요.</p></div>
@@ -263,21 +274,29 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
       {field('name', '이름', 'text', 'name', '강연자 이름')}
       <div className="auth-field">
         <label htmlFor="signup-email">이메일</label>
-        <div className="signup-line">
+        <div className={useProviderEmail ? undefined : 'signup-line'}>
           <div className="auth-input"><Icon name="mail" size={18} />
             <input id="signup-email" name="email" type="email" autoComplete="email" maxLength={255}
-              value={values.email} placeholder="name@example.com" required aria-invalid={!!emailError}
-              aria-describedby={emailError ? 'signup-email-error' : undefined}
+              value={values.email} placeholder="name@example.com" required readOnly={useProviderEmail} aria-invalid={!!emailError}
+              aria-describedby={[emailHint && 'signup-email-hint', emailError && 'signup-email-error'].filter(Boolean).join(' ') || undefined}
               onBlur={() => setTouched(current => ({ ...current, email: true }))}
               disabled={!!busy} onChange={event => change('email', event.target.value)} />
           </div>
-          {token ? <span className="signup-email-verified" role="status"><Icon name="check" size={14} />인증 완료</span>
+          {!useProviderEmail && (token ? <span className="signup-email-verified" role="status"><Icon name="check" size={14} />인증 완료</span>
             : <button type="button" disabled={!!busy} name="sendCode" className="signup-action" onClick={sendCode}>
               {busy === 'send' ? '발송 중…' : sent ? '재발송' : '인증번호 받기'}
-            </button>}
+            </button>)}
         </div>
+        {emailHint && <p id="signup-email-hint" className="signup-code-hint">{emailHint}</p>}
         {emailError && <p className="auth-field-error" id="signup-email-error" role="alert">{emailError}</p>}
-        {duplicate && <button type="button" className="auth-text-button" onClick={() => onLogin(email, false)}>이 이메일로 로그인</button>}
+        {duplicate && <button type="button" className="auth-text-button" onClick={() => onLogin(email, false)}>
+          {social ? '기존 가입 방법으로 로그인' : '이 이메일로 로그인'}</button>}
+        {duplicate && useProviderEmail && <button type="button" className="auth-text-button" onClick={() => {
+          setUseOtherEmail(true)
+          change('email', '')
+          setTouched(current => ({ ...current, email: false }))
+          focus('email')
+        }}>다른 이메일로 가입</button>}
       </div>
       {sent && !token && <div className="auth-field signup-code-panel">
         <label htmlFor="signup-code">인증번호</label>

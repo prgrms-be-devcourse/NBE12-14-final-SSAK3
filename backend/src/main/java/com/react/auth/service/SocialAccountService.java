@@ -6,7 +6,6 @@ import com.react.auth.dto.SocialSignupRequest;
 import com.react.auth.entity.SocialIdentity;
 import com.react.auth.entity.User;
 import com.react.auth.repository.SocialIdentityRepository;
-import com.react.auth.repository.UserRepository;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +21,6 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SocialAccountService {
     private final SocialIdentityRepository identities;
-    private final UserRepository users;
     private final AuthService auth;
 
     @Transactional(readOnly = true)
@@ -35,10 +33,7 @@ public class SocialAccountService {
     @Transactional
     public LoginResponse register(SocialProviderClient.Profile profile, SocialSignupRequest request) {
         if (find(profile).isPresent()) throw new BusinessException(ErrorCode.SOCIAL_ALREADY_REGISTERED);
-        // 같은 트랜잭션에서 이메일 증명 소비, 약관 동의 및 제공자별 식별자 등록을 완료한다.
-        var signup = auth.signup(new SignupRequest(request.email(), UUID.randomUUID().toString(), request.name(),
-                request.verificationToken(), request.termsVersion(), request.privacyVersion()));
-        User user = users.getReferenceById(signup.userId());
+        User user = createUser(profile, request);
         try {
             identities.saveAndFlush(new SocialIdentity(user, profile.provider().key(), profile.subject()));
         } catch (DataIntegrityViolationException conflict) {
@@ -48,6 +43,20 @@ public class SocialAccountService {
             }
             throw conflict;
         }
-        return new LoginResponse(signup.userId(), signup.email(), signup.name(), true);
+        return new LoginResponse(user.getId(), user.getEmail(), user.getName(), true);
+    }
+
+    private User createUser(SocialProviderClient.Profile profile, SocialSignupRequest request) {
+        String email = request.email() == null || request.email().isBlank()
+                ? profile.email() : AuthService.normalizeEmail(request.email());
+        if (request.verificationToken() != null && !request.verificationToken().isBlank() && !email.isEmpty()) {
+            return auth.registerWithMailboxProof(new SignupRequest(email, UUID.randomUUID().toString(), request.name(),
+                    request.verificationToken(), request.termsVersion(), request.privacyVersion()));
+        }
+        // 증명 없이 사용할 수 있는 주소는 서버가 OAuth 프로필에서 읽은 연락처뿐이다.
+        if (profile.email().isEmpty() || !profile.email().equals(email)) {
+            throw new BusinessException(ErrorCode.INVALID_EMAIL_VERIFICATION);
+        }
+        return auth.registerWithProviderContact(profile, request.name(), request.termsVersion(), request.privacyVersion());
     }
 }
