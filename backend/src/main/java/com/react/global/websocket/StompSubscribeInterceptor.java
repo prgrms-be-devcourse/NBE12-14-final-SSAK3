@@ -55,7 +55,11 @@ public class StompSubscribeInterceptor implements ChannelInterceptor {
             // 이 방의 강연자나 청중이 아니면 BusinessException(401·403) 으로 거절된다.
             long roomId = Long.parseLong(room.group(1));
             subscriptions.track(accessor, roomId);
-            actors.resolveChat(roomId, accessor);
+            StompActor actor = actors.resolveChat(roomId, accessor);
+            if (actor.type() == StompActor.Type.PARTICIPANT) {
+                // 접속 중인 청중을 강연방 정원 계산에 넣는다.
+                subscriptions.identifyParticipant(accessor, actor.id());
+            }
             return message;
         }
 

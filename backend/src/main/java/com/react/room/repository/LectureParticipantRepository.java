@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface LectureParticipantRepository
@@ -17,8 +19,9 @@ public interface LectureParticipantRepository
             String participantTokenHash
     );
 
-    // 강연방별 등록 청중 수 조회
-    long countByLectureRoom_Id(Long roomId);
+    // 강연방에 since 이후로 입장한 청중 ID 조회
+    @Query("select p.id from LectureParticipant p where p.lectureRoom.id = :roomId and p.joinedAt >= :since")
+    List<Long> findIdsJoinedSince(@Param("roomId") Long roomId, @Param("since") LocalDateTime since);
 
     @Modifying
     @Query("delete from LectureParticipant p where p.lectureRoom.id = :roomId")
