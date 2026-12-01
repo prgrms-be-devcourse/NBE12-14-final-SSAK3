@@ -109,8 +109,9 @@ test('종료된 강연에서도 질문 답변 완료 및 취소 상태를 저장
 
     await page.goto('/host/rooms/10')
 
+    // 종료 화면은 질문 답변 관리 탭부터 연다.
     await expect(page.getByRole('heading', {
-        name: 'AI 질문·의견 분석',
+        name: '질문 답변 관리',
         exact: true,
     })).toBeVisible()
 

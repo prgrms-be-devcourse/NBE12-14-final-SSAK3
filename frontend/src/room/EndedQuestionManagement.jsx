@@ -314,8 +314,9 @@ export function EndedQuestionManagement({
                                             roomId,
                                             state,
                                             actions,
+                                            initialView = 'analysis',
                                         }) {
-    const [view, setView] = useState('analysis')
+    const [view, setView] = useState(initialView)
 
     function changeView(next) {
         if (next === view) return

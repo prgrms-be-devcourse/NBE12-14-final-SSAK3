@@ -67,11 +67,12 @@ test('강연을 종료하면 새 응답은 막히고 그때까지의 발언·채
 
     // 보고서 요약과 별개로 종료 직후에도 실제 기록(채팅·투표·발언)이 강연자 화면에 그대로 남는다.
     // 보고서에 마지막 기록이 반영되는지는 백엔드 LectureFullFlowIntegrationTest 가 확인한다.
+    // 종료 화면에서 채팅 원문은 '채팅 전체 보기'를 펼쳐야 보이고, 투표 결과는 전사 기록의 투표 표시에 남는다.
+    await host.getByRole('button', { name: '채팅 전체 보기 보기' }).click()
     await expect(chat(host).getByText(question, { exact: true })).toBeVisible()
-    const result = host.getByRole('region', { name: '투표 현황' })
-    await expect(result).toContainText(/결제 예제\s*1명/)
-    await expect(result).toContainText('전체 참여 1명 · 응답 1명(100.0%) · 미응답 0명')
-    await host.getByRole('button', { name: '저장된 발언 보기' }).click()
+    const transcript = host.getByRole('list', { name: '강연 전사 기록' })
+    await expect(transcript).toContainText(/투표.*응답 1\/1명.*결제 예제 1/)
+    await expect(host.getByRole('button', { name: '저장된 발언 접기' })).toHaveAttribute('aria-expanded', 'true')
     await expect(host.getByText(speech, { exact: true })).toBeVisible()
   } finally {
     await audience.close()

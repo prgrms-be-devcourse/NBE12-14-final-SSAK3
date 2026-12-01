@@ -1,0 +1,63 @@
+/* 강연 종료 화면 · 수치 요약 / 확인할 것 / 전사 기록 */
+.ended-overview { display: grid; gap: 16px; margin: 20px 0 8px; }
+.ended-fold { padding: 22px 28px; }
+.ended-fold-closed { padding-block: 16px; }
+.ended-fold-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.room-card.ended-fold h2 { margin: 0; font-size: 19px; }
+.ended-fold-head p { margin: 2px 0 0; }
+.ended-fold > div[id$='-body'] { margin-top: 18px; }
+.ended-muted { color: var(--react-muted); font-size: 13px; line-height: 1.55; margin: 0; }
+.room-app .ended-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; font-size: 13px; flex-shrink: 0; }
+.ended-toggle svg { transform: rotate(90deg); }
+.ended-todo li.ended-more { display: block; padding: 6px 0 10px; border-top: 0; }
+.room-app .ended-more-button { background: transparent; color: var(--react-primary); border: 0; padding: 4px 0; font-size: 13px;
+  text-decoration: underline; text-underline-offset: 3px; }
+.ended-toggle svg.ended-chevron-open { transform: rotate(-90deg); }
+
+.ended-tiles { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; }
+.ended-tiles li { background: var(--react-surface); border-radius: 10px; padding: 12px 14px; display: grid; gap: 2px; align-content: start; }
+.ended-tile-label { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--react-muted); font-weight: 600; }
+.ended-tiles strong { font-size: 22px; line-height: 1.3; font-variant-numeric: tabular-nums; color: var(--react-ink); }
+.ended-warn { font-size: 12px; font-weight: 600; color: var(--react-danger); }
+
+.ended-flow { margin-bottom: 12px; }
+.ended-flow ol { list-style: none; display: flex; gap: 14px; margin: 8px 0 0; padding: 0; overflow-x: auto; }
+.ended-flow li { display: grid; justify-items: center; gap: 2px; min-width: 64px; font-size: 12px; color: var(--react-muted); }
+.ended-flow li strong { font-size: 13px; color: var(--react-ink); }
+.ended-flow-bar { display: flex; align-items: flex-end; width: 28px; height: 56px; background: var(--react-surface); border-radius: 5px; overflow: hidden; }
+.ended-flow-bar i { display: block; width: 100%; background: var(--react-primary); border-radius: 5px 5px 0 0; }
+.ended-flow-bar i.ended-low { background: var(--react-danger); }
+
+.ended-todo { list-style: none; margin: 0; padding: 0; }
+.ended-todo li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--react-line); }
+.ended-todo li:first-child { border-top: 0; padding-top: 0; }
+.ended-todo strong { font-size: 15px; }
+.ended-todo p { margin: 2px 0 0; font-size: 13px; color: var(--react-muted); }
+.ended-tag { justify-self: start; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 5px; white-space: nowrap; }
+.ended-tag-low { background: var(--react-danger-soft); color: var(--react-danger); }
+.ended-tag-question { background: #fff1b8; color: #6a4d00; }
+.ended-tag-request { background: var(--react-primary-soft); color: var(--react-primary); }
+.ended-tag-gap { background: var(--react-surface); color: #76511b; border: 1px dashed #b8a27c; }
+.room-app .ended-jump { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
+
+@media (max-width: 700px) {
+  .ended-fold { padding: 18px 16px; }
+  .ended-todo li { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .room-app .ended-jump { justify-self: start; }
+}
+
+.ended-minutes { margin: 0 0 16px; }
+.ended-minute-bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; margin-top: 8px; padding-bottom: 2px; border-bottom: 1px solid var(--react-line); }
+.room-app .ended-minute { flex: 1 1 0; min-width: 3px; height: 100%; display: flex; align-items: flex-end; padding: 0; border: 0; border-radius: 0; background: transparent; }
+.room-app .ended-minute:hover:not(:disabled) i, .room-app .ended-minute:focus-visible i { background: var(--react-primary-hover); }
+.room-app .ended-minute:disabled { opacity: 1; cursor: default; }
+.ended-minute i { display: block; width: 100%; background: #a9c2b4; border-radius: 2px 2px 0 0; }
+.ended-minute-low i { background: var(--react-danger); }
+.room-app .ended-minute.ended-minute-gap { background-image: repeating-linear-gradient(90deg, transparent 0 2px, #d8cdb9 2px 3px); }
+.ended-minute-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--react-muted); margin-top: 2px; }
+
+/* 종료 화면 머리글과 아래쪽 영역 */
+.room-heading .room-ended-period { margin: 4px 0 0; font-size: 15px; color: var(--react-text); font-variant-numeric: tabular-nums; }
+.room-heading .room-ended-note { margin: 2px 0 0; font-size: 13px; color: var(--react-muted); }
+.host-shell .room-workspace.room-ended-workspace, .room-workspace.room-ended-workspace { grid-template-columns: minmax(0, 1fr); }
+.room-ended-workspace .room-chat { height: min(60vh, 520px); }

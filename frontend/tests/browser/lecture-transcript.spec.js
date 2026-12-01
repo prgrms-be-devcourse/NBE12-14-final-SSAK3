@@ -29,14 +29,36 @@ const content = {
   evidencePolicy: '동일 시간대의 관찰은 인과관계를 의미하지 않습니다.',
 }
 
+const analyses = [
+  { analysisId: 1, windowStartAt: at(1), windowEndAt: at(1, 30), status: 'COMPLETED', completedAt: at(1, 38),
+    topicGroups: [{ topicGroupId: 401, topic: '트랜잭션 범위', category: 'QUESTION', summary: '범위 질문', messageCount: 1, sourceMessageIds: [11] }] },
+  { analysisId: 2, windowStartAt: at(2), windowEndAt: at(2, 30), status: 'COMPLETED', completedAt: at(2, 38),
+    topicGroups: [
+      { topicGroupId: 402, topic: '예제 요청', category: 'REQUEST', summary: '예제', messageCount: 1, sourceMessageIds: [12] },
+      { topicGroupId: 403, topic: '글씨 크기', category: 'OPINION', summary: '글씨', messageCount: 1, sourceMessageIds: [13] }] },
+]
+
 async function setup(context) {
   const { room } = await setupHostRoom(context, 'ENDED')
   room.records = { roomId: 10, segments: [segment(1, 1, 0, '트랜잭션을 시작합니다.'), segment(2, 2, 0, '체크 예외는 롤백되지 않아요.'),
     segment(3, 5, 0, '다음 예제로 넘어갈게요.')], gaps: [{ gapId: 7, sessionId: 1, startedAt: at(4, 10), endedAt: at(4, 40), reason: 'ERROR' }] }
   room.messages = [message(11, 1, 10, '범위가 어디까지예요?'), message(12, 2, 10, '예제 다시 보여 주세요'), message(13, 2, 20, '글씨가 작아요')]
-  await context.route(url => url.pathname.startsWith('/api/v1/rooms/10/polls') || url.pathname.startsWith('/api/v1/rooms/10/reports'), route => {
+  room.reportCalls = []
+  await context.route(url => ['polls', 'reports', 'ai'].some(part => url.pathname.startsWith(`/api/v1/rooms/10/${part}`)), route => {
     const { pathname, searchParams } = new URL(route.request().url())
     const ok = data => route.fulfill({ json: { data } })
+    if (pathname.includes('/reports')) room.reportCalls.push(pathname.replace('/api/v1/rooms/10', ''))
+    if (pathname.endsWith('/ai/analyses')) return ok({ roomId: 10, analyses: analyses.toReversed(), lastCompletedAt: at(3) })
+    if (pathname.endsWith('/ai/topic-groups/401/answer-status')) {
+      room.answers = [...(room.answers || []), route.request().postDataJSON()]
+      return ok({ topicGroupId: 401, analysisId: 1, topic: '트랜잭션 범위', summary: '범위 질문', messageCount: 1,
+        windowEndAt: at(1, 30), answerStatus: 'ANSWERED', answeredAt: at(30) })
+    }
+    if (pathname.endsWith('/ai/question-groups')) {
+      return ok({ roomId: 10, nextCursor: null, questionGroups: searchParams.get('answerStatus') === 'ANSWERED' ? []
+        : [{ topicGroupId: 401, analysisId: 1, topic: '트랜잭션 범위', summary: '범위 질문', messageCount: 1,
+          windowEndAt: at(1, 30), answerStatus: 'UNANSWERED', answeredAt: null }] })
+    }
     if (pathname.endsWith('/understanding-rounds')) return ok({ roomId: 10, ratio: 40, minCount: 3, rounds: [round] })
     if (pathname.endsWith('/polls') && searchParams.get('status') === 'CLOSED') {
       return ok({ polls: [{ pollId: 60, type: 'GENERAL', question: '어떤 예제를 볼까요?', status: 'CLOSED', options: [],
@@ -53,19 +75,65 @@ async function setup(context) {
   return room
 }
 
+test('종료 화면 위에서부터 수치 요약, 확인할 것, 전사 기록을 보여 주고 확인할 것에서 전사로 이동한다', async ({ page, context }) => {
+  const room = await setup(context)
+  await page.goto('/host/rooms/10')
+  const summary = page.getByRole('region', { name: '강연 수치 요약' })
+  const todo = page.getByRole('region', { name: /^확인할 것/ })
+  const section = page.getByRole('region', { name: '강연 전사 기록' })
+  const headings = page.locator('.ended-overview h2')
+  await expect(headings).toHaveText(['강연 수치 요약', '확인할 것 4', '강연 전사 기록'])
+
+  await expect(summary.locator('.ended-tiles > li')).toHaveText([/강연 시간1시간 0분/, /참여12명/, /청중 채팅3건/, /질문·요청2건/,
+    /이해도 체크1회이해 부족 1회/, /투표1회/])
+  await expect(summary.locator('.ended-flow')).toContainText('40%03:00 · 이해 부족')
+
+  await expect(todo.getByRole('listitem')).toHaveText([/이해 부족03:00 이해도 체크에서 이해 부족.*60%/,
+    /남은 질문트랜잭션 범위강연 중 답변 완료로 표시하지 않은 질문 1건.*다음 강연이나 보충 자료/, /요청예제 요청요청 1건/,
+    /기록 누락04:10 음성 인식 누락 \(30초\)/])
+  await todo.getByRole('button', { name: '트랜잭션 범위 전사에서 보기' }).click()
+  const panel = section.getByRole('complementary', { name: '질문 반응' })
+  await expect(panel.getByRole('heading', { name: '선택한 발언의 반응' })).toBeVisible()
+  await expect(panel).toContainText('범위가 어디까지예요?')
+  await panel.getByRole('button', { name: '선택 해제' }).click()
+
+  // 끝난 강연에서는 확인할 것에서 답변 완료를 누르게 하지 않는다.
+  await expect(todo.getByRole('button', { name: /답변 완료/ })).toHaveCount(0)
+  // 아래 질문 답변 관리에서 바꾼 상태는 확인할 것에 바로 반영된다.
+  const management = page.getByRole('region', { name: '종료된 강연 질문 답변 관리' })
+  await management.getByRole('article', { name: '트랜잭션 범위', exact: true }).getByRole('button', { name: '답변 완료', exact: true }).click()
+  await expect(page.locator('.ended-overview h2').nth(1)).toHaveText('확인할 것 3')
+  expect(room.answers).toEqual([{ answered: true }])
+
+  // 분당 채팅 막대를 누르면 그 분의 발언으로 이동한다.
+  await summary.getByRole('button', { name: '02:00 채팅 2건 · 이해 부족 구간' }).click()
+  await expect(panel.getByRole('heading', { name: '선택한 발언의 반응' })).toBeVisible()
+  await expect(panel).toContainText('체크 예외는 롤백되지 않아요.')
+  await panel.getByRole('button', { name: '선택 해제' }).click()
+
+  // 접힌 상태는 새로고침해도 유지한다.
+  await page.getByRole('button', { name: '강연 수치 요약 접기' }).click()
+  await expect(summary.locator('.ended-tiles')).toBeHidden()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '강연 수치 요약 보기' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('region', { name: '강연 수치 요약' }).locator('.ended-tiles')).toBeHidden()
+  await expect(page.getByRole('region', { name: '강연 전사 기록' }).getByRole('list', { name: '강연 전사 기록' })).toBeVisible()
+  // 종료 화면은 보고서 상태만 조회하고 본문은 읽지 않는다.
+  expect(room.reportCalls.every(call => call === '/reports/status')).toBe(true)
+})
+
 test('종료 화면에서 전사 기록의 질문·요청 발언을 강조하고 반응을 옆 패널에서 읽는다', async ({ page, context }) => {
   const room = await setup(context)
   await page.goto('/host/rooms/10')
   const section = page.getByRole('region', { name: '강연 전사 기록' })
   await expect(section).toBeVisible()
-  expect(room.events).not.toContain('GET /stt/segments')
-  await section.getByRole('button', { name: '저장된 발언 보기' }).click()
+  await expect(section.getByRole('button', { name: '저장된 발언 접기' })).toHaveAttribute('aria-expanded', 'true')
 
   const list = section.getByRole('list', { name: '강연 전사 기록' })
   await expect(list.locator(':scope > li')).toHaveText([/01:00.*트랜잭션을 시작합니다/, /02:00.*체크 예외는 롤백되지 않아요/,
     /이해도 체크.*03:00.*응답 10\/12명.*이해 부족.*60%/, /음성 인식 누락 · 04:10 ~ 04:40/, /05:00.*다음 예제로 넘어갈게요/,
     /투표.*05:30.*어떤 예제를 볼까요.*응답 9\/12명.*전파 5/])
-  await expect(section.getByText('질문·요청 분류는 완성된 회고 보고서의 AI 분석 결과를 사용했어요.', { exact: false })).toBeVisible()
+  await expect(section.getByText('질문·요청 분류는 저장된 AI 분석 중 최근 50개 구간(약 25분)까지만 반영돼요.', { exact: false })).toBeVisible()
 
   // 의견(글씨 크기)은 세지 않고 요청 한 건만 배지에 남는다.
   await section.getByRole('button', { name: '02:00 발언의 질문·요청 1건 보기' }).click()
@@ -95,7 +163,6 @@ test('모바일에서도 전사 기록이 가로로 넘치지 않는다', async 
   await setup(context)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/host/rooms/10')
-  await page.getByRole('button', { name: '저장된 발언 보기' }).click()
   await page.getByRole('button', { name: '01:00 발언의 질문·요청 1건 보기' }).click()
   await expect(page.getByRole('complementary', { name: '질문 반응' })).toContainText('범위가 어디까지예요?')
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
