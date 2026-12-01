@@ -11,7 +11,7 @@ Spring Boot Actuator와 Micrometer를 사용하여 서버, DB, WebSocket, 채팅
 Spring Boot 애플리케이션을 실행한 후 프로젝트 루트에서 다음 명령어를 실행한다.
 
 ```bash
-docker compose -f infra/monitoring/compose.monitoring.yaml up -d
+docker compose -f infra/monitoring/local/compose.monitoring.yaml up -d
 ```
 
 ## 접속 정보
@@ -58,7 +58,7 @@ Grafana 초기 로그인 정보는 admin / admin이며 최초 로그인 시 비�
 ## 종료 방법
 
 ```bash
-docker compose -f infra/monitoring/compose.monitoring.yaml down
+docker compose -f infra/monitoring/local/compose.monitoring.yaml down
 ```
 
 Prometheus 및 Grafana 데이터는 Docker named volume에 저장된다.

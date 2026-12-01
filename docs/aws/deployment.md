@@ -22,7 +22,10 @@
 
 Backend, Frontend, MySQL, Redis, Nginx Proxy Manager는 동일한 EC2에서 실행한다. MySQL은 별도의 RDS가 아닌 Docker 컨테이너를 사용한다.
 
-Prometheus·Grafana 모니터링 구성은 운영 Docker Compose와 분리되어 있으며, 현재 저장소에는 로컬 부하 테스트 및 개발 환경용 구성이 포함되어 있다. [로컬 모니터링 구성](../../infra/monitoring/)
+Prometheus·Grafana 모니터링 구성은 운영 Docker Compose와 분리하여 관리한다. 로컬 개발 및 부하 테스트 환경과 EC2 운영 모니터링 환경은 별도로 구성한다.
+
+- [로컬 모니터링 구성](../../infra/monitoring/local/)
+- [AWS 운영 모니터링 가이드](monitoring.md)
 
 ### 요청 처리 구조
 
@@ -62,9 +65,11 @@ Frontend, REST API, WebSocket은 동일한 도메인을 사용한다. 별도의 
 | `infra/deploy/deploy.sh` | 이미지 교체, 상태 확인 및 실패 시 롤백 시도 |
 | `infra/terraform/` | AWS 네트워크·보안 그룹·EC2 등 인프라 정의 |
 | `docker-compose.yml` | 로컬 개발 및 CI 검증용 구성(EC2 운영 배포에는 사용하지 않음) |
-| `infra/monitoring/` | 로컬 Prometheus·Grafana·MySQL exporter 구성 |
 | `infra/k6/` | 강연방 입장·WebSocket·채팅·투표·보고서 부하 테스트 |
 | `backend/src/main/resources/application.yml` | 공통 설정 및 서비스 운영 제한 |
+| `infra/monitoring/local/` | 로컬 Prometheus·Grafana·MySQL exporter 구성 |
+| `infra/monitoring/production/` | 운영 Prometheus·Grafana·Node Exporter 구성 |
+| `docs/aws/monitoring.md` | 운영 모니터링 설치 및 관리 가이드 |
 
 ## 2. 배포 검증 기록
 

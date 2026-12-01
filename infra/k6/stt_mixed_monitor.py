@@ -13,7 +13,7 @@ from urllib.request import ProxyHandler, build_opener
 
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra/monitoring/compose.stt-mixed.yaml")]
+COMPOSE = ["docker", "compose", "-f", str(ROOT / "infra/monitoring/local/compose.stt-mixed.yaml")]
 TARGETS = ROOT / "backend/build/reports/stt-mixed-monitor/targets"
 DASHBOARD = "stt-report-contention"
 HTTP = build_opener(ProxyHandler({}))

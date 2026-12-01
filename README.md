@@ -30,7 +30,9 @@ docs/            기획, 기능 정의, API 명세, ERD, 테스트 및 배포 �
 infra/
   terraform/     AWS 인프라 구성
   deploy/        운영 Docker Compose 및 배포 스크립트
-  monitoring/    로컬 Prometheus·Grafana·MySQL Exporter 구성
+  monitoring/    모니터링 구성
+    local/       로컬 개발 및 부하 테스트용 모니터링
+    production/  EC2 운영 환경용 모니터링
   k6/            부하 테스트 스크립트
 .github/workflows/  CI/CD 워크플로
 docker-compose.yml  mysql, redis, backend, web(Nginx)
@@ -106,7 +108,7 @@ npm test
 
 로컬 모니터링과 k6 부하 테스트:
 
-- [Prometheus·Grafana 구성](infra/monitoring/)
+- [Prometheus·Grafana 구성](infra/monitoring/local/)
 - [k6 부하 테스트 스크립트](infra/k6/)
 - [여러 강연 동시 종료 및 보고서 생성 부하 테스트](infra/k6/report-end.md)
 
