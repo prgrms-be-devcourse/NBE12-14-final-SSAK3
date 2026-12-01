@@ -1,0 +1,30 @@
+.report-transcript {
+  margin: 0 var(--review-gutter, 3.5%);
+  padding: 22px 0 28px;
+  border-top: 1px solid var(--report-line);
+}
+.report-transcript > h2 { margin: 0; font-size: 19px; letter-spacing: -.04em; }
+.report-transcript-intro { margin: 4px 0 0; color: var(--report-muted); font-size: 13px; }
+.report-transcript .lt-toolbar { margin-top: 14px; }
+.report-transcript .lt-search input { font-size: 14px; color: inherit; background: white; }
+.report-transcript .lt-notice:empty { display: none; }
+.report-transcript .lt-actions button { border: 1px solid var(--report-line); background: white; color: var(--report-ink); }
+.report-transcript .lt :is(.lt-filter, .lt-actions button) { border-radius: 6px; min-height: 34px; }
+.report-transcript .lt-panel { background: var(--report-paper); }
+.report-transcript .lt-inline-chat {
+  flex: 1;
+  min-width: 0;
+  margin-left: 38px;
+  border-left: 3px solid var(--report-forest);
+  padding: 3px 12px;
+}
+.report-transcript .lt-inline-chat p { margin: 3px 0; overflow-wrap: anywhere; }
+.report-transcript .lt .lt-context-button {
+  min-height: 30px; color: var(--report-forest); background: transparent; border: 0;
+  border-radius: 3px; font-size: 12px; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px;
+}
+.lt-focused-record { border-radius: 5px; outline: 2px solid var(--react-primary); outline-offset: 3px; }
+@media (max-width: 650px) {
+  .report-transcript { margin-inline: var(--review-gutter, 3.5%); }
+  .report-transcript .lt-inline-chat { margin-left: 18px; }
+}

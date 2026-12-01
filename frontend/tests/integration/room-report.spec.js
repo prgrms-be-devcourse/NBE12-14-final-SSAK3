@@ -69,10 +69,12 @@ for (const [kind, options, transcript] of [
       await expect(heading).toBeVisible()
       const review = page.getByRole('tabpanel', { name: '강연 회고' })
       await expect(review.getByRole('heading', { name: '강연 내용 요약' })).toBeVisible()
-      await review.locator('summary').filter({ hasText: /^후속 답변 후보$/ }).click()
-      const followUp = review.getByRole('region', { name: '후속 답변 후보' })
-      await expect(followUp.getByText('청중 기록에서 후속 검토할 질문을 찾지 못했습니다.')).toBeVisible()
+      const transcriptSection = review.getByRole('region', { name: '강연 전사 기록' })
+      await expect(transcriptSection).toBeVisible()
+      await expect(review.getByText('후속 답변 후보', { exact: true })).toHaveCount(0)
+      await expect(review.getByText('시간대별 상세 기록', { exact: true })).toHaveCount(0)
       if (transcript) {
+        await expect(transcriptSection.getByText(transcript, { exact: true })).toBeVisible()
         await review.locator('summary').filter({ hasText: '강연자 발언 보기' }).first().click()
         await expect(review.locator('.report-evidence[open] .report-original').first()).toHaveText(transcript)
       } else {

@@ -1,15 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon.jsx'
 import { ChatOriginal, ClockTime, SpeechOriginal } from './ReportOriginal.jsx'
 import { ReportFollowUp } from './ReportFollowUp.jsx'
 import { ReportMetrics } from './ReportMetrics.jsx'
 import { LectureReview } from './LectureReview.jsx'
+import { ReportTranscript } from './ReportTranscript.jsx'
 
 const groups = [['mainInterests', 'message', '주요 관심사'],
   ['reviewPoints', 'activity', '보충 설명 검토 지점'],
   ['suggestions', 'arrow-up-right', '다음 강연을 위한 제안']]
 const labels = { CHAT_MESSAGE: '청중 질문·의견', STT_SEGMENT: '강사 발언', POLL_RESULT: '투표·이해도 체크' }
 const choices = { UNDERSTOOD: '이해됨', CONFUSED: '헷갈림', NOT_UNDERSTOOD: '모르겠음' }
+const emptyTimeline = []
 export function elapsed(value, start) {
   const seconds = Math.floor((Date.parse(value) - Date.parse(start)) / 1000)
   if (!Number.isFinite(seconds) || seconds < 0) return '시각 확인 필요'
@@ -74,7 +76,7 @@ function RecordBody({ record, start, optionIds = [] }) {
   </div>
 }
 
-function Evidence({ item, recordIndex, timeline, room, jump, label = '근거 보기' }) {
+function Evidence({ item, recordIndex, timeline, room, jump, onLocate, label = '근거 보기' }) {
   return <details className="report-evidence"><summary>{label} <span>{item.evidence.length}건</span></summary>
     <div className="report-evidence-list">{item.evidence.map(ref => {
       const matches = recordIndex.get(keyOf(ref.type, ref.id)) || []
@@ -84,8 +86,11 @@ function Evidence({ item, recordIndex, timeline, room, jump, label = '근거 보
       return <div className="report-evidence-record" key={keyOf(ref.type, ref.id)}>
         <span className="report-tag">실제 기록 · {labels[ref.type] || ref.type}</span>
         {found ? <><RecordBody record={found.record} start={room.startedAt} optionIds={ref.optionIds} />
-          {related.map(({ record, index }) => <button className="report-text-button" key={index}
-                                                      onClick={() => jump(index, record, ref.optionIds)}>해당 시간대 기록 보기 · {elapsed(timeline[index].startAt, room.startedAt)} ↗</button>)}
+          {onLocate
+            ? <button type="button" className="report-text-button" onClick={() => onLocate(ref.type, ref.id)}>
+              전사에서 보기 · {elapsed(found.record.time, room.startedAt)} ↗</button>
+            : related.map(({ record, index }) => <button type="button" className="report-text-button" key={index}
+                onClick={() => jump(index, record, ref.optionIds)}>해당 시간대 기록 보기 · {elapsed(timeline[index].startAt, room.startedAt)} ↗</button>)}
         </> : <p>연결된 근거 기록을 확인할 수 없습니다.</p>}
       </div>
     })}</div>
@@ -95,15 +100,18 @@ function Evidence({ item, recordIndex, timeline, room, jump, label = '근거 보
 export function ReportView({ content, room, lessonSheet, understandingChart }) {
   const [opened, setOpened] = useState(new Set())
   const [highlight, setHighlight] = useState(null)
+  const [transcriptFocus, setTranscriptFocus] = useState(null)
   const highlightTimer = useRef(null)
-  const detailRef = useRef(null)
-  const timeline = content.timeline || []
-  const recordIndex = new Map()
-  timeline.forEach((row, index) => records(row).forEach(record => {
-    const key = keyOf(record.type, record.id)
-    const list = recordIndex.get(key) || []
-    list.push({ record, index }); recordIndex.set(key, list)
-  }))
+  const timeline = content.timeline ?? emptyTimeline
+  const recordIndex = useMemo(() => {
+    const byId = new Map()
+    timeline.forEach((row, index) => records(row).forEach(record => {
+      const key = keyOf(record.type, record.id)
+      if (!byId.has(key)) byId.set(key, [])
+      byId.get(key).push({ record, index })
+    }))
+    return byId
+  }, [timeline])
   useEffect(() => () => clearTimeout(highlightTimer.current), [])
   useEffect(() => {
     if (!highlight) return
@@ -114,18 +122,17 @@ export function ReportView({ content, room, lessonSheet, understandingChart }) {
     highlightTimer.current = setTimeout(() => setHighlight(null), 4000)
   }, [highlight])
   function jump(index, record, optionIds) {
-    if (detailRef.current) detailRef.current.open = true
     setOpened(previous => new Set([...previous, index]))
     const id = targetId(index, record.type, record.id)
     setHighlight({ id, optionIds })
   }
-  const hasRecords = timeline.some(row => records(row).length || row.sttGaps?.length || row.audienceOpinions?.length)
-  const detailTimeline = <Timeline {...{ timeline, hasRecords, opened, setOpened, room, highlight }} />
   if (content.review && lessonSheet) {
+    const onLocate = (type, id) => setTranscriptFocus({ type, id })
     return <LectureReview content={content} lessonSheet={lessonSheet} recordIndex={recordIndex}
-      evidence={(refs, label) => <Evidence item={{ evidence: refs }} {...{ recordIndex, timeline, room, jump, label }} />}
-      detailTimeline={detailTimeline} detailRef={detailRef} />
+      evidence={(refs, label) => <Evidence item={{ evidence: refs }} {...{ recordIndex, timeline, room, onLocate, label }} />}
+      onLocate={onLocate} transcript={<ReportTranscript content={content} room={room} focus={transcriptFocus} />} />
   }
+  const hasRecords = recordIndex.size > 0 || timeline.some(row => row.sttGaps?.length || row.audienceOpinions?.length)
   return <>
     <nav className="report-contents" aria-label="보고서 목차">
       <a href="#report-metrics-title"><Icon name="activity" size={16} />강연 수치</a>
@@ -160,7 +167,7 @@ export function ReportView({ content, room, lessonSheet, understandingChart }) {
     </div>}
     {content.followUp && <ReportFollowUp followUp={content.followUp}
                                          findRecord={(type, id) => recordIndex.get(keyOf(type, id))?.[0]?.record.data} />}
-    {detailTimeline}
+    <Timeline {...{ timeline, hasRecords, opened, setOpened, room, highlight }} />
   </>
 }
 function Timeline({ timeline, hasRecords, opened, setOpened, room, highlight }) {

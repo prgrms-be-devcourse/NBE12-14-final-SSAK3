@@ -2,6 +2,7 @@ import React from 'react'
 import { Link } from 'react-router-dom'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
+import { ClockTime } from './ReportOriginal.jsx'
 import { ReportView, elapsed } from './ReportView.jsx'
 import { useReport } from './useReport.js'
 import './report.css'
@@ -28,15 +29,44 @@ export function printReport() {
   window.print()
 }
 
-export function ReportLayout({ room, completed, backTo, lessonSheet, children }) {
+const lessonDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+function LessonHeader({ room, backTo, previewControls }) {
+  const start = Date.parse(room.startedAt), end = Date.parse(room.endedAt)
+  const startDate = Number.isFinite(start) ? lessonDate.format(start) : ''
+  const endDate = Number.isFinite(end) ? lessonDate.format(end) : ''
+  return <>
+    <nav className="review-topbar" aria-label="서비스">
+      <Link className="review-wordmark" to="/" aria-label="RE:ACT 홈">RE:ACT</Link>
+      <div className="review-crumb"><Link to="/host/rooms/history">강연 기록</Link><span aria-hidden="true">/</span><span aria-current="page">보고서</span></div>
+      {backTo && <Link className="review-back" to={backTo}><Icon name="arrow-right" size={14} />강연방으로 돌아가기</Link>}
+      {previewControls}
+    </nav>
+    <header className="report-header review-mast">
+      <div className="review-date">
+        <span className="review-status">{previewControls ? '예시 강연' : '보고서 완료'}</span>
+        {startDate && <span title="한국 시간">{startDate} · <ClockTime value={room.startedAt} minute/>
+          {endDate && <>–{endDate !== startDate && endDate + ' '}<ClockTime value={room.endedAt} minute/></>}</span>}
+      </div>
+      <h1>{room.title}</h1>
+    </header>
+  </>
+}
+
+export function ReportLayout({ room, completed, backTo, lessonSheet, previewControls, children }) {
+  if (lessonSheet) return <main className="report-page report-lesson-page" id="report-top">
+    <LessonHeader room={room} backTo={backTo} previewControls={previewControls}/>
+    {children}
+    <footer className="report-footer"><a href="#report-top">맨 위로 <Icon name="arrow-right" size={15} /></a></footer>
+  </main>
   const actualDate = room?.startedAt && Number.isFinite(Date.parse(room.startedAt))
     ? new Date(room.startedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short' }) : null
-  return <main className={lessonSheet ? 'report-page report-lesson-page' : 'report-page'} id="report-top">
+  return <main className="report-page" id="report-top">
     <nav className="report-brand" aria-label="서비스">
       <Link className="report-home" to="/" aria-label="RE:ACT 홈"><Brand /></Link>
       <div className="report-brand-actions">
         {backTo && <Link className="report-back" to={backTo}><Icon name="arrow-right" size={16} />강연방으로 돌아가기</Link>}
-        {completed && !lessonSheet && <button type="button" className="report-print" onClick={printReport}
+        {completed && <button type="button" className="report-print" onClick={printReport}
                               title="인쇄 창에서 대상을 ‘PDF로 저장’으로 고르세요.">
           <Icon name="download" size={16} />PDF로 저장</button>}
       </div>
@@ -58,10 +88,10 @@ export function ReportLayout({ room, completed, backTo, lessonSheet, children })
   </main>
 }
 
-export function ReportPage({ source, room }) {
+export function ReportPage({ source, room, previewControls }) {
   const state = useReport(source)
   const message = messages[state.status] || ['보고서 상태를 확인할 수 없습니다', '상태를 다시 확인해 주세요.']
-  return <ReportLayout room={room} completed={state.status === 'COMPLETED'} lessonSheet={state.content?.review && state.lessonSheet}>
+  return <ReportLayout room={room} completed={state.status === 'COMPLETED'} lessonSheet={state.content?.review && state.lessonSheet} previewControls={previewControls}>
     {state.error && <div className="report-error" role="alert"><p>{state.error}</p><button onClick={state.check} disabled={state.busy}>상태 확인</button></div>}
     {state.status === 'COMPLETED' && state.content ? <ReportView content={state.content} room={room} lessonSheet={state.lessonSheet} /> :
       <section className="report-state" aria-live="polite" aria-busy={state.busy}>

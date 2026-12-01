@@ -48,7 +48,7 @@ export const lessonPreview = {
   content: { review, timeline, dataLimitations: [], overview: { mainInterests: [], reviewPoints: [], suggestions: [] },
     followUp: { status: 'ALL_ANSWERED', groups: [] } },
   lessonSheet: { sections: [
-    { title: '기본 정보', lines: [lessonRoom.title, '강사명 · 김지우', '2026년 12월 1일 14:00–14:50 (한국 시간)',
+    { title: '기본 정보', lines: [`수업명 · ${lessonRoom.title}`, '강사명 · 김지우', '일시 · 2026년 12월 1일 14:00–14:50 (한국 시간)',
       '장소 · 미등록', '수강 대상 인원(예정) · 미등록', '실제 입장 인원 · 10명'] },
     { title: '수업 내용', lines: [summary] },
     { title: '수강생 반응', lines: ['결제 실패 시 주문도 롤백되는지 2명이 채팅 3건에서 물었다.',

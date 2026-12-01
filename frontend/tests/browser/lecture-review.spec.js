@@ -10,22 +10,40 @@ async function open(page, report = lessonPreview) {
   await expect(page.getByRole('tab', { name: '강연 회고' })).toHaveAttribute('aria-selected', 'true')
 }
 
-test('완료된 회고에서 답변·질문 원문을 확인하고 선택한 시간대로 이동한다', async ({ page }) => {
+test('완료된 회고에서 질문을 받은 시점과 답변 발언으로 이동하고 다섯 항목을 인쇄한다', async ({ page }) => {
   const requests = []
   page.on('request', request => { if (request.url().includes('/api/')) requests.push(request.url()) })
   await open(page)
   const review = page.getByRole('tabpanel', { name: '강연 회고' })
-  await expect(review.getByRole('heading', { level: 2 })).toHaveText(['강연 내용 요약', '반복 질문과 강연 보완점', '수업 평가'])
+  const transcript = review.getByRole('region', { name: '강연 전사 기록' })
+  await expect(review.getByRole('heading', { level: 2 }).filter({ hasText: /^(강연 내용 요약|반복 질문과 강연 보완점|수업 평가|강연 전사 기록)$/ }))
+    .toHaveText(['강연 내용 요약', '반복 질문과 강연 보완점', '수업 평가', '강연 전사 기록'])
+  await expect(review.getByText('시간대별 상세 기록', { exact: true })).toHaveCount(0)
+  await expect(review.getByText('후속 답변 후보', { exact: true })).toHaveCount(0)
   await expect(review.getByText('질문한 수강생 2명 · 관련 질문 3건')).toBeVisible()
+  await review.getByRole('button', { name: '전사에서 질문 보기' }).click()
+  const firstQuestion = transcript.locator('#lt-chat-11')
+  await expect(firstQuestion).toBeFocused()
+  await expect(firstQuestion.locator('time')).toContainText('22:00')
+  await expect(firstQuestion.locator('time')).toHaveAttribute('datetime', '2026-12-01T05:22:00.000Z')
+  await expect(firstQuestion).toContainText('결제가 실패하면 주문도 롤백되나요?')
+  await expect(transcript.getByRole('complementary', { name: '질문 반응' }).locator('blockquote'))
+    .toContainText('이번에는 결제를 별도 트랜잭션으로 실행하고')
   const answer = review.locator('details').filter({ has: page.locator('summary', { hasText: '답변 발언 보기' }) }).first()
   await expect(answer.locator('summary')).toContainText('14:29 답변 발언 보기')
   await answer.locator('summary').click()
   await expect(answer).toContainText('결제만 롤백됐습니다.')
-  await answer.getByRole('button', { name: /해당 시간대 기록 보기/ }).click()
-  await expect(page.locator('#report-record-29-STT_SEGMENT-3')).toBeFocused()
+  await answer.getByRole('button', { name: /전사에서 보기/ }).click()
+  await expect(transcript.locator('#lt-s3')).toBeFocused()
+  await expect(transcript.locator('#lt-s3')).toContainText('결제만 롤백됐습니다.')
   const questions = review.locator('.report-evidence').filter({ has: page.locator('summary', { hasText: '질문 원문 보기' }) })
   await questions.locator('summary').click()
   await expect(questions.locator('.report-original')).toHaveCount(3)
+  await questions.getByRole('button', { name: /전사에서 보기.*24:00/ }).click()
+  const secondQuestion = transcript.locator('#lt-chat-12')
+  await expect(secondQuestion).toBeFocused()
+  await expect(secondQuestion.locator('time')).toHaveAttribute('datetime', '2026-12-01T05:24:00.000Z')
+  await expect(secondQuestion).toContainText('결제만 새 트랜잭션이면 주문은 어떻게 돼요?')
   await expect(review.getByRole('region', { name: '이해도 체크', exact: true })).toContainText('응답 8/10명 (80%) · 미응답 2명')
   await expect(review.getByRole('region', { name: '이해도 체크', exact: true }).getByRole('listitem')).toHaveText([
     '이해됨4명 · 50%', '헷갈림3명 · 37.5%', '모르겠음1명 · 12.5%'])
@@ -47,6 +65,7 @@ test('완료된 회고에서 답변·질문 원문을 확인하고 선택한 시
   await expect(page.getByRole('button', { name: 'PDF로 저장' })).toHaveCount(0)
   await page.emulateMedia({ media: 'print' })
   await expect(page.locator('#report-panel-review')).toBeHidden()
+  await expect(transcript).toBeHidden()
   await expect(page.locator('.review-sheet')).toBeVisible()
   await expect(page.locator('.report-header')).toBeHidden()
   await page.emulateMedia({ media: 'screen' })
@@ -76,6 +95,10 @@ test('모바일 샘플에서 회고와 미리보기를 가로 넘침 없이 읽�
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/preview/reports')
   await expect(page.getByRole('tab', { name: '강연 회고' })).toBeVisible()
+  await page.getByRole('button', { name: '전사에서 질문 보기' }).click()
+  const highlightedQuestion = page.getByRole('region', { name: '강연 전사 기록' }).locator('#lt-chat-11')
+  await expect(highlightedQuestion).toBeFocused()
+  await expect(highlightedQuestion).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('tab', { name: /PDF 미리보기/ }).click()
   await expect(page.getByRole('heading', { name: '향후 지도 계획' })).toBeVisible()
@@ -95,6 +118,29 @@ test('발언만 남은 회고에서 발언을 읽고 청중 반응이 비어 있
   await expect(page.getByRole('region', { name: '이해도 체크', exact: true })).toContainText('미실시')
 })
 
+test('발언이 없어도 분류된 단일 질문은 작성 시각에 남고 미분류 채팅은 질문으로 세지 않는다', async ({ page }) => {
+  const report = structuredClone(lessonPreview)
+  const knownQuestion = '정리 자료는 언제 받을 수 있나요?'
+  const otherChat = '다음 시간에 봬요?'
+  const firstWindow = report.content.timeline[0]
+  firstWindow.chatMessages = [
+    { messageId: 44, createdAt: '2026-12-01T05:00:12Z', text: knownQuestion },
+    { messageId: 45, createdAt: '2026-12-01T05:00:18Z', text: otherChat },
+  ]
+  firstWindow.audienceOpinions = [
+    { status: 'COMPLETED', category: 'QUESTION', topic: '강의 자료', sourceMessageIds: [44] },
+  ]
+  report.content.timeline = [firstWindow]
+  report.content.review = { summary: [], repeatedQuestions: [], evaluation: { understood: [], difficult: [] }, plans: [] }
+  report.content.followUp = { status: 'UNAVAILABLE', groups: [] }
+  await open(page, report)
+  const transcript = page.getByRole('region', { name: '강연 전사 기록' })
+  await expect(transcript.locator('#lt-chat-44')).toContainText(knownQuestion)
+  await expect(transcript.locator('#lt-chat-44')).toContainText('00:12')
+  await expect(transcript.locator('#lt-chat-45')).toHaveCount(0)
+  await expect(transcript.locator('.lt-sentence')).toHaveCount(0)
+})
+
 test('9999 종료 화면에서 해당 강연의 질문·답변과 동일한 수업 보고서를 연다', async ({ page }) => {
   await page.goto('/host/rooms/9999')
   await page.getByRole('link', { name: '회고 보고서 보기' }).click()
@@ -106,6 +152,9 @@ test('9999 종료 화면에서 해당 강연의 질문·답변과 동일한 수�
   await expect(question.locator('.report-original').filter({ hasText: '체크 예외에도 롤백하려면 rollbackFor 속성을 지정해야 합니다.' })).toBeVisible()
   const privateMethod = review.getByRole('article').filter({ has: page.getByRole('heading', { name: /private 메서드/ }) })
   await expect(privateMethod.getByText('답변 확인 필요', { exact: true })).toBeVisible()
+  const transcript = review.getByRole('region', { name: '강연 전사 기록' })
+  // 이 누락 구간은 두 개의 1분 구간에 걸쳐 저장된다.
+  await expect(transcript.locator('.lt-gap').filter({ hasText: '09:35 ~ 10:35' })).toHaveCount(1)
   await expect(review.getByRole('region', { name: '일반 투표' })).toContainText('응답 15/18명 (83.3%)')
   await page.getByRole('tab', { name: /PDF 미리보기/ }).click()
   const sheet = page.getByRole('tabpanel', { name: /PDF 미리보기/ })
