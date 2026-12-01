@@ -37,18 +37,20 @@ function LessonHeader({ room, backTo, previewControls }) {
   const endDate = Number.isFinite(end) ? lessonDate.format(end) : ''
   return <>
     <nav className="review-topbar" aria-label="서비스">
-      <Link className="review-wordmark" to="/" aria-label="RE:ACT 홈">RE:ACT</Link>
+      <Link className="review-wordmark" to="/" aria-label="RE:ACT 홈"><Brand /></Link>
       <div className="review-crumb"><Link to="/host/rooms/history">강연 기록</Link><span aria-hidden="true">/</span><span aria-current="page">보고서</span></div>
-      {backTo && <Link className="review-back" to={backTo}><Icon name="arrow-right" size={14} />강연방으로 돌아가기</Link>}
+      {backTo && <Link className="review-back" to={backTo} aria-label="강연방으로 돌아가기">
+        <Icon name="arrow-right" size={14} /><span>강연방<span className="review-back-detail">으로 돌아가기</span></span>
+      </Link>}
       {previewControls}
     </nav>
     <header className="report-header review-mast">
-      <div className="review-date">
-        <span className="review-status">{previewControls ? '예시 강연' : '보고서 완료'}</span>
-        {startDate && <span title="한국 시간">{startDate} · <ClockTime value={room.startedAt} minute/>
-          {endDate && <>–{endDate !== startDate && endDate + ' '}<ClockTime value={room.endedAt} minute/></>}</span>}
-      </div>
+      <span className="review-status">{previewControls ? '예시 강연' : '보고서 완료'}</span>
       <h1>{room.title}</h1>
+      {startDate && <p className="review-date" title="한국 시간"><Icon name="calendar" size={15}/>
+        <span>{startDate} · <ClockTime value={room.startedAt} minute/>
+          {endDate && <>–{endDate !== startDate && endDate + ' '}<ClockTime value={room.endedAt} minute/></>}</span>
+      </p>}
     </header>
   </>
 }

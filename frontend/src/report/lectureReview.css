@@ -1,88 +1,101 @@
-/* The lecture review and its print preview share the wireframe's type, lines and spacing. */
+/* 강연자 화면과 같은 브랜드, 글꼴, 표면 색을 사용한다. */
 .report-app:has(.report-lesson-page) {
-    --report-ink: #202521;
-    --report-muted: #525c54;
-    --report-line: #d6dbd5;
-    --report-forest: #315647;
-    --report-paper: #fff;
-    --report-lime: #edf0eb;
-    --review-desk: #f5f6f3;
-    --review-gutter: 3.5%;
-    background: var(--report-paper);
+    --report-paper: var(--react-white);
+    --review-desk: var(--react-surface);
+    --review-gutter: max(clamp(16px, 4vw, 48px), calc((100% - 1160px) / 2));
+    background: var(--review-desk);
 }
 .report-app .report-lesson-page {
-    max-width: 1200px; padding: 0 0 22px; margin: 0 auto;
-    color: var(--report-ink); font: 14px/1.57 "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+    max-width: none; margin: 0; padding: 0 0 28px;
+    color: var(--react-text); font: 16px/1.6 Pretendard, system-ui, sans-serif;
 }
 .report-lesson-page :is(button, summary, a, select):focus-visible {
-    outline: 2px solid var(--report-forest); outline-offset: 3px;
+    outline: 3px solid var(--react-focus); outline-offset: 3px;
 }
 .review-topbar {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 17px; min-height: 43px;
-    border-bottom: 1px solid var(--report-line); padding: 6px var(--review-gutter);
-    color: var(--report-muted); font-size: 12px;
+    display: flex; align-items: center; gap: 18px; min-height: 70px;
+    padding: 10px var(--review-gutter); background: var(--report-paper); border-bottom: 1px solid var(--report-line);
+    color: var(--report-muted); font-size: 13px; font-weight: 600;
 }
 .review-topbar a { color: inherit; text-decoration: none; }
-.review-topbar a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.review-topbar .review-wordmark { color: var(--report-ink); font: 800 15px/1.1 Arial, sans-serif; letter-spacing: -.6px; }
-.review-crumb { display: flex; align-items: baseline; gap: 6px; padding-left: 16px; border-left: 1px solid var(--report-line); }
-.review-back, .review-topbar .review-scenarios { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.review-topbar a:hover { color: var(--react-primary); }
+.review-topbar .review-wordmark { display: inline-flex; align-items: center; color: var(--report-ink); }
+.review-crumb { display: flex; align-items: center; gap: 8px; padding-left: 18px; border-left: 1px solid var(--report-line); }
+.review-back, .review-topbar .review-scenarios { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.review-back { border: 1px solid var(--report-line); border-radius: var(--react-radius); padding: 7px 12px; background: var(--react-white); }
+.review-back:hover, .review-topbar select:hover { border-color: var(--react-primary-line); }
 .review-back svg { transform: rotate(180deg); }
 .review-topbar select {
-    max-width: min(41vw, 200px); min-height: 27px; padding: 2px 5px;
-    border: 1px solid var(--report-line); border-radius: 4px; background: var(--report-paper); color: inherit; font-size: 12px;
+    max-width: min(41vw, 210px); min-height: 36px; padding: 4px 9px;
+    border: 1px solid var(--react-input-line); border-radius: 8px; background: var(--report-paper); color: var(--react-text); font: inherit;
 }
 .report-app .report-lesson-page .review-mast {
-    padding: 22px var(--review-gutter) 0; background: transparent; color: var(--report-ink); border-radius: 0;
+    padding: 28px var(--review-gutter) 18px; background: transparent; color: var(--report-ink); border-radius: 0;
 }
 .review-mast::after { display: none; }
-.review-date { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; color: var(--report-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.review-status { background: var(--report-lime); padding: 1px 7px; border-radius: 4px; }
-.report-lesson-page .review-mast h1 {
-    max-width: none; margin: 5px 0 13px; font-size: clamp(21px, 3.1vw, 30px);
-    line-height: 1.4; font-weight: 700; letter-spacing: -.065em;
+.review-status {
+    display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 20px;
+    color: var(--react-primary); background: var(--react-primary-soft); font-size: 12px; font-weight: 700;
 }
+.review-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.report-lesson-page .review-mast h1 {
+    max-width: none; margin: 8px 0 5px; font-size: clamp(24px, 2.6vw, 32px); line-height: 1.3;
+    font-weight: 700; letter-spacing: -.045em;
+}
+.review-date { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--report-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .review-tabs {
-    display: flex; align-items: stretch; flex-wrap: wrap; gap: 18px; padding-inline: var(--review-gutter);
-    border-bottom: 1px solid var(--report-line);
+    display: inline-flex; max-width: calc(100% - 2 * var(--review-gutter)); margin-inline: var(--review-gutter);
+    gap: 3px; padding: 4px; border: 1px solid var(--report-line); border-radius: 12px; background: var(--report-paper);
 }
 .report-app .review-tabs button {
-    min-height: 42px; padding: 7px 0 8px; border: 0; border-bottom: 3px solid transparent; border-radius: 0;
-    background: transparent; font-size: 14px; font-weight: 500; color: var(--report-muted);
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 6px 16px;
+    border: 0; border-radius: 8px; background: transparent; color: var(--report-muted); font-size: 14px; font-weight: 600;
 }
-.report-app .review-tabs button[aria-selected="true"] { color: var(--report-ink); border-bottom-color: currentColor; font-weight: 700; }
-.report-app .review-tabs button:hover:not(:disabled) { background: transparent; color: var(--report-forest); }
+.report-app .review-tabs button[aria-selected="false"]:hover { background: var(--react-surface); color: var(--react-primary); }
+.report-app .review-tabs button[aria-selected="true"], .report-app .review-tabs button[aria-selected="true"]:hover {
+    color: var(--react-primary); background: var(--react-primary-soft);
+}
 .review-columns {
-    display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(232px, .95fr); align-items: start;
-    gap: clamp(16px, 3.6vw, 36px); padding: 18px var(--review-gutter) 22px;
+    display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(280px, 1fr); align-items: start;
+    gap: 20px; padding: 20px var(--review-gutter) 16px;
 }
-.review-narrative, .review-responses { min-width: 0; }
-.report-lesson-page .report-global-limit { margin: 10px var(--review-gutter) 0; }
-.report-lesson-page .report-global-limit summary { min-height: 0; padding: 2px 0; font-size: 12px; }
-.review-section { padding: 14px 0; border-top: 1px solid var(--report-line); }
-.review-section:first-child { border: 0; padding-top: 0; }
+.review-narrative { display: grid; gap: 16px; min-width: 0; }
+.review-section, .review-responses {
+    min-width: 0; padding: 22px clamp(18px, 2.4vw, 28px);
+    border: 1px solid var(--report-line); border-radius: var(--react-card-radius); background: var(--report-paper);
+}
+.report-lesson-page .report-global-limit { margin: 16px var(--review-gutter) 0; }
+.report-lesson-page .report-global-limit summary { padding: 4px 0; font-size: 13px; }
 .review-narrative :is(h2, h3, p, dl, dt, dd), .review-responses :is(h3, h4, p, ul) { margin: 0; }
-.review-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 5px; }
-.review-heading h2 { font-size: 18px; font-weight: 700; letter-spacing: -.04em; }
-.review-draft { padding: 0 5px; border: 1px solid var(--report-line); border-radius: 4px; color: var(--report-muted); font-size: 11px; }
-.review-entry + .review-entry { margin-top: 10px; }
-.review-entry h3 { font-size: 15px; letter-spacing: -.035em; }
-.review-question .report-muted, .review-date, .review-response-rate { font-variant-numeric: tabular-nums; }
-.review-answer-tools, .review-question-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
-.review-answer-tools > .report-muted { font-size: 12px; }
-.review-question .review-suggestion { margin-top: 6px; }
-.review-suggestion strong { margin-right: .7em; color: var(--report-forest); }
+.review-heading, .review-rail-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.review-heading { margin-bottom: 12px; }
+.review-heading-icon {
+    display: inline-grid; place-items: center; width: 32px; height: 32px; flex: none;
+    border-radius: 9px; background: var(--react-primary-soft); color: var(--react-primary);
+}
+.review-heading h2, .review-rail-title { font-size: 20px; color: var(--report-ink); line-height: 1.4; letter-spacing: -.04em; }
+.review-draft { padding: 2px 8px; border-radius: 6px; color: var(--react-primary); background: var(--react-primary-surface); border: 1px solid var(--react-primary-line); font-size: 11px; font-weight: 600; }
+.review-entry + .review-entry { margin-top: 14px; }
+.review-entry h3 { color: var(--report-ink); font-size: 17px; letter-spacing: -.035em; }
+.review-question .report-muted, .review-response-rate { font-variant-numeric: tabular-nums; }
+.review-answer-tools, .review-question-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.review-answer-tools { margin-top: 5px; }
+.review-answer-tools > .report-muted { font-size: 13px; }
+.review-question .review-suggestion {
+    margin: 12px 0; padding: 10px 14px; border-radius: 8px; background: var(--react-primary-surface); font-size: 14px;
+}
+.review-suggestion strong { margin-right: .65em; color: var(--react-primary); }
 .review-narrative details { margin-top: 6px; border: 0; }
 .review-narrative .report-evidence summary, .review-responses summary {
-    width: fit-content; min-height: 0; padding: 3px 2px; color: var(--report-muted); font-size: 12px; font-weight: 600;
+    width: fit-content; min-height: 0; padding: 5px 0; color: var(--report-muted); font-size: 13px; font-weight: 600;
 }
 .review-narrative .report-evidence summary span {
-    float: none; padding: 0; margin-left: 3px; color: var(--report-muted); background: none; font-size: inherit; font-weight: 400;
+    float: none; margin-left: 3px; padding: 0; color: inherit; background: none; font-size: inherit; font-weight: 400;
 }
-.review-answer-tools > .report-evidence { margin-top: 2px; }
+.review-answer-tools > .report-evidence, .review-question-tools > .report-evidence { margin-top: 0; }
 .review-answer-tools > .report-evidence > summary {
-    list-style: none; padding: 3px 8px; border: 1px solid var(--report-line); border-radius: 4px;
-    background: var(--report-lime); color: var(--report-forest); font-variant-numeric: tabular-nums;
+    list-style: none; padding: 4px 9px; border: 1px solid var(--react-primary-line); border-radius: 7px;
+    background: var(--react-primary-surface); color: var(--react-primary); font-variant-numeric: tabular-nums;
 }
 .review-answer-tools > .report-evidence > summary::-webkit-details-marker { display: none; }
 .review-answer-tools > .report-evidence > summary::after {
@@ -91,74 +104,81 @@
 }
 .review-answer-tools > .report-evidence[open] > summary::after { margin-bottom: -1px; transform: rotate(225deg); }
 .review-answer-tools > .report-evidence[open], .review-question-tools > .report-evidence[open] { flex-basis: 100%; }
-.review-narrative .report-evidence-list { margin: 5px 0 3px; }
+.review-narrative .report-evidence-list { margin: 6px 0; }
 .review-narrative .report-evidence-record {
-    margin: 0 0 3px; padding: 9px 12px; border-left: 2px solid #92a197;
-    border-radius: 0; background: var(--review-desk); font-size: 13px;
+    margin: 0 0 6px; padding: 10px 14px; border-left: 3px solid var(--react-primary-line);
+    border-radius: 6px; background: var(--react-surface); font-size: 14px;
 }
-.review-narrative .report-evidence-record .report-tag { background: transparent; padding: 0; color: var(--report-muted); font-size: 11px; }
+.review-narrative .report-evidence-record .report-tag { background: transparent; padding: 0; color: var(--report-muted); font-size: 12px; }
 .review-narrative .report-evidence-record p { margin: 2px 0; }
-.review-narrative .report-evidence-record .report-muted { font-size: 12px; }
-.report-lesson-page .review-locate, .review-narrative .report-evidence-record button {
-    display: inline-flex; align-items: center; gap: 4px; min-height: 0; padding: 4px 0;
-    border: 0; background: transparent; color: var(--report-forest); font-size: 12px; font-weight: 600;
+.review-narrative .report-evidence-record .report-muted { font-size: 13px; }
+.report-lesson-page .review-locate {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 5px 12px;
+    background: var(--react-primary); color: var(--react-white); border: 0; border-radius: 8px; font-size: 13px; font-weight: 600;
 }
-.report-lesson-page .review-locate:hover:not(:disabled), .review-narrative .report-evidence-record button:hover:not(:disabled) {
-    background: transparent; color: var(--report-forest); text-decoration: underline; text-underline-offset: 3px;
-}
-.review-assessment { display: grid; grid-template-columns: 104px 1fr; gap: 5px 10px; }
-.review-assessment dt { font-weight: 700; }
-.review-assessment dd { min-width: 0; }
-.review-assessment dd > div + div { margin-top: 5px; }
-.review-responses { padding: 14px 16px; border: 1px solid var(--report-line); border-radius: 7px; background: var(--review-desk); }
-.review-rail-title { font-size: 16px; letter-spacing: -.04em; }
-.review-poll-group { margin-top: 10px; }
-.review-poll-group + .review-poll-group, .review-more-rounds .review-poll {
-    margin-top: 13px; padding-top: 13px; border-top: 1px solid var(--report-line);
-}
-.review-measure-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
-.review-responses h4 { font-size: 15px; letter-spacing: -.035em; }
-.review-measure-heading time, .review-response-rate { color: var(--report-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.review-responses .review-caption { margin-top: 3px; font-size: 13px; }
-.review-stack { display: flex; height: 7px; gap: 2px; border-radius: 2px; overflow: hidden; margin: 8px 0; }
-.review-color-0 { background: #47584e; }
-.review-color-1 { background: #92a197; }
-.review-color-2 { background: #c9d1cb; }
-.review-color-3 { background: #687b6e; }
-.review-options { list-style: none; display: grid; gap: 3px; padding: 0; font-size: 13px; }
+.report-lesson-page .review-locate:hover:not(:disabled) { background: var(--react-primary-hover); }
+.review-narrative .report-evidence-record button { min-height: 32px; padding: 3px 0; color: var(--react-primary); }
+.review-assessment { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 18px; }
+.review-assessment dt { color: var(--report-ink); font-size: 14px; font-weight: 700; }
+.review-assessment dd > div + div { margin-top: 8px; }
+.review-poll-group { margin-top: 18px; }
+.review-poll-group + .review-poll-group, .review-more-rounds .review-poll { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--report-line); }
+.review-measure-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.review-responses h4 { color: var(--report-ink); font-size: 16px; letter-spacing: -.03em; }
+.review-measure-heading time, .review-response-rate { color: var(--report-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.review-responses .review-caption { margin: 4px 0 2px; font-size: 15px; }
+.review-stack { display: flex; height: 9px; gap: 2px; border-radius: 5px; overflow: hidden; margin: 10px 0; }
+.review-stack i, .review-dot { background: var(--understanding-tone, var(--review-choice)); }
+.review-color-0 { --review-choice: var(--react-primary); }
+.review-color-1 { --review-choice: #91b7a5; }
+.review-color-2 { --review-choice: #517b68; }
+.review-color-3 { --review-choice: var(--react-primary-line); }
+.review-options { list-style: none; display: grid; gap: 5px; padding: 0; font-size: 14px; }
 .review-options li { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.review-options strong { white-space: nowrap; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--report-muted); }
-.review-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; }
-.review-more-rounds, .review-measure-help { margin-top: 8px; }
-.review-measure-help p { margin-top: 3px; font-size: 12px; color: var(--report-muted); }
-.review-sheet-desk { padding: 16px var(--review-gutter) 22px; background: var(--review-desk); }
-.review-sheet-actions { max-width: 740px; margin: 0 auto 10px; text-align: right; }
+.review-options strong { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--react-text); }
+.review-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; }
+.review-more-rounds, .review-measure-help { margin-top: 10px; }
+.review-measure-help p { margin-top: 4px; font-size: 13px; color: var(--report-muted); }
+.review-sheet-desk { padding: 20px var(--review-gutter) 32px; background: var(--react-surface); }
+.review-sheet-actions { max-width: 780px; margin: 0 auto 14px; text-align: right; }
 .report-lesson-page .review-sheet-actions .report-print {
-    display: inline-flex; min-height: 0; align-items: center; gap: 6px; padding: 5px 11px; color: var(--report-forest);
-    background: var(--report-lime); border: 1px solid var(--report-line); border-radius: 5px; font-size: 13px;
+    display: inline-flex; min-height: 40px; align-items: center; gap: 8px; padding: 9px 16px;
+    border: 1px solid var(--react-primary); border-radius: var(--react-radius);
+    color: var(--react-white); background: var(--react-primary); font-size: 14px; font-weight: 600;
 }
-.report-lesson-page .review-sheet-actions .report-print:hover:not(:disabled) { background: #e2e7df; }
-.review-sheet { max-width: 740px; margin: 0 auto; padding: clamp(16px, 4.4vw, 42px); background: #fff; border: 1px solid var(--report-line); box-shadow: 0 3px 8px #141a1410; }
-.review-sheet header { padding-bottom: 13px; border-bottom: 2px solid var(--report-ink); }
-.review-sheet h2 { margin: 0; font-size: 23px; letter-spacing: -.04em; }
-.review-sheet section { display: grid; grid-template-columns: minmax(83px, .42fr) minmax(0, 1.58fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--report-line); }
+.report-lesson-page .review-sheet-actions .report-print:hover:not(:disabled) { background: var(--react-primary-hover); }
+.review-sheet {
+    max-width: 780px; margin: 0 auto; padding: clamp(18px, 4vw, 46px);
+    border: 1px solid var(--react-line); border-radius: var(--react-card-radius);
+    background: var(--react-white); color: var(--react-text); font-size: 15px; line-height: 1.65; overflow-wrap: anywhere;
+}
+.review-sheet header { padding-bottom: 18px; border-bottom: 2px solid var(--react-primary); }
+.review-sheet h2 { margin: 3px 0 0; color: var(--react-ink); font-size: clamp(23px, 2.2vw, 28px); line-height: 1.35; letter-spacing: -.04em; }
+.review-sheet section { display: grid; grid-template-columns: minmax(90px, .42fr) minmax(0, 1.58fr); gap: 16px; padding: 17px 0; border-bottom: 1px solid var(--react-line); }
 .review-sheet section:last-child { border: 0; padding-bottom: 0; }
 .review-sheet section > div { display: grid; gap: 4px; }
-.review-sheet h3 { margin: 0; font-size: 15px; letter-spacing: -.035em; }
+.review-sheet h3 { margin: 0; color: var(--react-ink); font-size: 16px; letter-spacing: -.025em; }
 .review-sheet p { margin: 0; white-space: pre-line; }
-.review-paper-brand, .review-fact > span:first-child { color: var(--report-muted); font-size: 13px; }
-.review-sheet section > .review-facts { grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 12px; }
+.review-paper-brand { color: var(--react-primary); font-size: 13px; font-weight: 700; }
+.review-fact > span:first-child { color: var(--react-muted); font-size: 14px; }
+.review-sheet section > .review-facts { grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 3px 14px; }
 .review-facts > p { grid-column: 1 / -1; }
 .review-fact { display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .review-fact-divider { position: absolute; opacity: 0; }
-.report-lesson-page .report-footer { margin: 12px var(--review-gutter) 0; }
+.report-lesson-page .report-footer { margin: 16px var(--review-gutter) 0; }
+@media (max-width: 800px) {
+    .review-columns { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 @media (max-width: 620px) {
-    .review-columns { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-    .review-tabs { gap: 14px; }
-    .review-topbar { gap: 3px 9px; }
-    .review-crumb { padding-left: 9px; }
+    .review-topbar { gap: 8px; min-height: 60px; flex-wrap: wrap; }
+    .review-wordmark .studio-brand { font-size: 23px; }
+    .review-crumb { gap: 4px; padding-left: 8px; font-size: 12px; }
+    .review-back { padding: 5px 8px; font-size: 12px; }
+    .review-tabs { display: flex; gap: 2px; }
+    .report-app .review-tabs button { flex: 1 1 auto; padding: 6px; gap: 5px; font-size: 13px; }
+    .review-section, .review-responses { padding: 18px 16px; }
     .review-topbar .review-scenarios {
-        position: relative; padding: 3px 8px; border: 1px solid var(--report-line); border-radius: 4px;
+        position: relative; padding: 5px 8px; border: 1px solid var(--report-line); border-radius: 8px;
     }
     .review-topbar .review-scenarios::after {
         content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0;
@@ -175,13 +195,21 @@
         min-height: 44px; align-content: center;
     }
 }
+@media (max-width: 375px) {
+    .review-back-detail { display: none; }
+    .review-topbar:has(.review-back) .review-crumb > span { display: none; }
+}
 @media print {
+    .report-app:has(.report-lesson-page) { background: var(--react-white); }
     .report-app .report-lesson-page { max-width: none; margin: 0; padding: 0; }
     .review-topbar, .report-lesson-page > .report-header, .report-lesson-page .review-tabs, #report-panel-review,
     .review-sheet-actions, .report-app:has(.report-lesson-page) .report-preview-bar { display: none !important; }
     #report-panel-sheet { display: block !important; }
     .review-sheet-desk, .review-sheet { display: block; margin: 0; padding: 0; border: 0; background: #fff; max-width: none; box-shadow: none; }
+    .review-sheet { border-radius: 0; font-size: 14px; line-height: 1.5; }
+    .review-sheet header { padding-bottom: 12px; }
     .review-sheet section, .review-sheet section > div { display: block; }
+    .review-sheet section { padding-block: 10px; }
     .review-fact { display: block; }
     .review-fact-divider { position: static; opacity: 1; }
     .review-sheet h2, .review-sheet h3 { break-after: avoid; }
