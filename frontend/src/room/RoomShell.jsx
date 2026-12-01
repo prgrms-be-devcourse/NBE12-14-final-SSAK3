@@ -249,6 +249,7 @@ export function RoomShell({
                             inviteOpen,
                             onToggleInvite,
                             navigationDisabled = false,
+                            headerStatus,
                             children,
                           }) {
   const drawer = useRef(null)
@@ -325,6 +326,7 @@ export function RoomShell({
       <span className="host-context">
         강연자 워크스페이스
       </span>
+      {headerStatus}
     </header>
 
     <aside className="host-rail">

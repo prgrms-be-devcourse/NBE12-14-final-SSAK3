@@ -174,6 +174,10 @@ async function setupAudience(page) {
                 : fail(401, 'UNAUTHENTICATED')
         }
 
+        if (path === `/api/v1/rooms/${roomId}/confusion-signals/me`) {
+            return ok({ expiresAt: null, serverTime: Date.now() })
+        }
+
         if (
             path === `/api/v1/public/rooms/${joinCode}/participants`
             && request.method() === 'POST'

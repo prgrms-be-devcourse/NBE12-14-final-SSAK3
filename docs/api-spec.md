@@ -16,7 +16,7 @@
 | [poll](api/poll.md) | POLL-01~03, 05~07 실시간 투표·이해도 체크 | A·B |
 | [stt](api/stt.md) | STT-01~05 발언 기록 | D |
 | [ai-chat](api/ai-chat.md) | AI-CHAT-01~08 청중 의견 분석 | C |
-| [dash](api/dash.md) | DASH-01~05 대시보드, STOMP 이벤트 | B(01~03)·C(04~05) |
+| [dash](api/dash.md) | 대시보드, 청중의 ‘헷갈려요’ 신호, STOMP 이벤트 | B(01~03)·C(04~05) |
 | [report](api/report.md) | REPORT-01~09 회고 보고서·후속 답변 후보 | D |
 
 ## 11. P0 기능 정의서 ↔ API 대응표
@@ -54,6 +54,7 @@
 | AI-CHAT-06 | GET `/rooms/{roomId}/ai/analyses` |
 | AI-CHAT-07, DASH-05 | GET 주제 그룹 관련 원문 조회 |
 | DASH-01~04 | 기존 조회 API + WebSocket 이벤트 |
+| DASH-11 | GET·POST `/rooms/{roomId}/confusion-signals/me`, 강연자 집계 조회와 `CONFUSION_SIGNALS_UPDATED` 이벤트 |
 | REPORT-01 | 최초 접수 POST `/rooms/{roomId}/reports`, 일시적 생성 실패·전송 결과 미확정 시 소유자 수동 재시도 POST `/rooms/{roomId}/reports/retry` (한 번), OpenAI 결과 알림 POST `/webhooks/openai` |
 | REPORT-02~05, 07 | 내부 데이터 수집·시간대 연결·LLM 초안 |
 | REPORT-06 | 상태 조회 GET `/rooms/{roomId}/reports/status`, 본문 조회 GET `/rooms/{roomId}/reports` |

@@ -25,12 +25,9 @@ public class StompSubscribeInterceptor implements ChannelInterceptor {
     /** 방별 채널. 방 번호는 숫자만 받고, 뒤의 종류는 허용 목록에 있는 것만 받는다. */
     private static final Pattern ROOM_TOPIC =
             Pattern.compile("^/topic/rooms/([1-9][0-9]{0,17})/(chat|status|polls)$");
-    /** 투표 결과 채널. 청중에게는 공개하지 않으므로 방 주인 강연자만 구독한다. */
-    private static final Pattern ROOM_POLL_RESULTS_TOPIC =
-            Pattern.compile("^/topic/rooms/([1-9][0-9]{0,17})/polls/results$");
-    /** AI 분석 결과는 방 주인 강연자만 구독한다. */
-    private static final Pattern ROOM_AI_TOPIC =
-            Pattern.compile("^/topic/rooms/([1-9][0-9]{0,17})/ai$");
+    /** 투표 결과·AI 분석·최근 헷갈림 인원은 방 주인 강연자만 구독한다. */
+    private static final Pattern HOST_ROOM_TOPIC =
+            Pattern.compile("^/topic/rooms/([1-9][0-9]{0,17})/(?:polls/results|ai|confusion-signals)$");
     /** 스프링이 로그인한 본인의 것만 전달해 주는 개인 우편함. */
     private static final String USER_QUEUE_PREFIX = "/user/queue/";
     /** 로컬 개발용 ping 확인 주소. 컨트롤러가 local 프로필에만 있다. */
@@ -62,24 +59,11 @@ public class StompSubscribeInterceptor implements ChannelInterceptor {
             return message;
         }
 
-        Matcher results = ROOM_POLL_RESULTS_TOPIC.matcher(destination);
-        if (results.matches()) {
-            long roomId = Long.parseLong(results.group(1));
+        Matcher hostRoom = HOST_ROOM_TOPIC.matcher(destination);
+        if (hostRoom.matches()) {
+            long roomId = Long.parseLong(hostRoom.group(1));
             subscriptions.track(accessor, roomId);
             StompActor actor = actors.resolveChat(roomId, accessor);
-            // 이 방의 청중은 신원이 확인되어도 결과 채널은 구독할 수 없다.
-            if (actor.type() != StompActor.Type.HOST) {
-                throw new BusinessException(ErrorCode.FORBIDDEN);
-            }
-            return message;
-        }
-
-        Matcher ai = ROOM_AI_TOPIC.matcher(destination);
-        if (ai.matches()) {
-            long roomId = Long.parseLong(ai.group(1));
-            subscriptions.track(accessor, roomId);
-            StompActor actor = actors.resolveChat(roomId, accessor);
-            // AI 분석 결과는 해당 방의 소유자 강연자만 구독한다.
             if (actor.type() != StompActor.Type.HOST) {
                 throw new BusinessException(ErrorCode.FORBIDDEN);
             }
