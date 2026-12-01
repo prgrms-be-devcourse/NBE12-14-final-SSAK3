@@ -55,9 +55,10 @@ class PdfReportRendererTest {
         var sheet = new LessonSheet(List.of(
                 new LessonSheet.Section("기본 정보", List.of("수업명 · 트랜잭션 <A&B>", "장소 · 미등록")),
                 new LessonSheet.Section("수업 내용", lessonLines),
-                new LessonSheet.Section("수강생 반응", List.of("응답 8/10명(80%)", "이해됨 4명(50%)")),
-                new LessonSheet.Section("수업 평가", List.of("평가 근거가 부족합니다.")),
-                new LessonSheet.Section("향후 지도 계획", List.of("두 호출 경로를 비교합니다."))));
+                new LessonSheet.Section("수강생 반응", List.of("예외가 전달되는 지점에 대한 질문이 반복되었음.")),
+                new LessonSheet.Section("수업 평가", List.of("응답자 일부가 두 경로를 구별하는 데 어려움을 표현했음.")),
+                new LessonSheet.Section("향후 지도 계획", List.of("두 호출 경로를 비교하는 예시를 제안함."))),
+                "수업 내용은 음성 기록이 남아 있는 구간을 바탕으로 작성했음.");
         var content = mapper.readTree("""
                 {"overview":{},"timeline":[{"chatMessages":[{"messageId":1,"text":"상세 기록 원문"}]}]}
                 """);
@@ -68,8 +69,9 @@ class PdfReportRendererTest {
             String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
             assertThat(document.getNumberOfPages()).isGreaterThan(1);
             assertThat(text).containsSubsequence("기본 정보", "수업명 · 트랜잭션 <A&B>", "장소 · 미등록",
-                    "수업 내용", "설명 1번째 문장", "설명 90번째 문장", "수강생 반응", "응답 8/10명(80%)",
-                    "이해됨 4명(50%)", "수업 평가", "평가 근거가 부족합니다.", "향후 지도 계획", "두 호출 경로를 비교합니다.");
+                    "수업 내용", "설명 1번째 문장", "설명 90번째 문장", "수강생 반응", "예외가 전달되는 지점에 대한 질문이 반복되었음.",
+                    "수업 평가", "응답자 일부가 두 경로를 구별하는 데 어려움을 표현했음.", "향후 지도 계획", "두 호출 경로를 비교하는 예시를 제안함.",
+                    "기록 참고", sheet.recordNote());
             assertThat(text).doesNotContain("기존 제목", "시간대별 상세 기록", "상세 기록 원문", "AI 회고 요약", "강연 회고 보고서",
                     ReportPrintFont.SUBSTITUTION_NOTE);
         }

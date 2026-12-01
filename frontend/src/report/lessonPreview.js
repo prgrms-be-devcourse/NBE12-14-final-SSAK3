@@ -21,13 +21,15 @@ const polls = [
   { pollId: 21, type: 'UNDERSTANDING', question: '지금 설명을 이해하셨나요?', openedAt: at(2100), closedAt: at(2130),
     counts: { UNDERSTOOD: 4, CONFUSED: 3, NOT_UNDERSTOOD: 1 } },
 ].map(poll => ({ ...poll, status: 'CLOSED', totalParticipants: 10, respondedParticipants: 8, unrespondedParticipants: 2 }))
-const summary = '주문과 결제를 예로 들어 두 메서드가 트랜잭션을 공유할 때와 결제를 별도로 실행할 때의 롤백 범위를 비교했다.'
-const understood = '한 참여자가 주문과 결제가 같은 트랜잭션에 참여한다는 설명을 이해했다고 답했다.'
-const difficult = '두 참여자가 결제 실패가 주문에 미치는 영향을 다시 물었다.'
-const plan = '다음 수업에서 두 호출 경로를 나란히 그린다. 결제 실패 뒤 주문이 남을지 먼저 투표하고 실행 결과와 비교한다.'
+const summary = '주문과 결제가 하나의 트랜잭션을 공유하는 경우와 결제를 별도 트랜잭션으로 실행하는 경우를 비교했음. 결제 예외를 주문 쪽에서 처리하는 예제를 통해 롤백 범위가 어떻게 달라지는지 설명했음.'
+const response = '결제가 실패해도 주문이 유지되는 조건에 관한 질문이 반복되었음. 추가로 보고 싶은 예시를 묻는 투표에서는 흐름도보다 실행 코드를 선택한 응답자가 많았음.'
+const understood = '주문과 결제가 같은 트랜잭션에 참여한다는 설명을 이해했다는 반응이 있었음.'
+const difficult = '결제 실패가 주문에 미치는 영향에 대해서는 추가 설명을 요청한 수강생이 있었음.'
+const plan = '다음 수업에서는 두 호출 경로를 나란히 그린 뒤, 각 경로에서 주문이 유지되는지 예측하고 실행 결과와 비교하는 활동을 제안함.'
 const evidence = id => ({ type: 'CHAT_MESSAGE', id })
 const review = {
-  summary: [{ text: summary, segmentIds: [1, 2] }],
+  summary: [{ text: summary, segmentIds: [1, 2, 3] }],
+  audienceResponse: { text: response, evidence: [evidence(11), evidence(12), evidence(13), { type: 'POLL_RESULT', id: 20 }] },
   repeatedQuestions: [{ title: '결제가 실패하면 주문도 롤백되나요?', participantCount: 2, requestIds: [11, 12, 13],
     answerSegmentIds: [3], suggestion: '두 호출 경로를 나란히 그리고 예외가 전달되는 지점을 표시해 주세요.' }],
   evaluation: { understood: [{ text: understood, evidence: [evidence(10)] }],
@@ -51,10 +53,8 @@ export const lessonPreview = {
     { title: '기본 정보', lines: [`수업명 · ${lessonRoom.title}`, '강사명 · 김지우', '일시 · 2026년 12월 1일 14:00–14:50 (한국 시간)',
       '장소 · 미등록', '수강 대상 인원(예정) · 미등록', '실제 입장 인원 · 10명'] },
     { title: '수업 내용', lines: [summary] },
-    { title: '수강생 반응', lines: ['결제 실패 시 주문도 롤백되는지 2명이 채팅 3건에서 물었다.',
-      '일반 투표 · 응답 8/10명 (80%) · 미응답 2명. 실행 코드 6명 (75%), 흐름도 2명 (25%).',
-      '이해도 체크 · 응답 8/10명 (80%) · 미응답 2명. 이해됨 4명 (50%), 헷갈림 3명 (37.5%), 모르겠음 1명 (12.5%).'] },
-    { title: '수업 평가', lines: [understood, difficult] },
+    { title: '수강생 반응', lines: [response] },
+    { title: '수업 평가', lines: [`${understood} ${difficult}`] },
     { title: '향후 지도 계획', lines: [plan] },
   ] },
 }

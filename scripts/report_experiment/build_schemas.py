@@ -71,9 +71,12 @@ def contracts():
     evidence = obj({'type': {'type': 'string', 'enum': ['CHAT_MESSAGE', 'STT_SEGMENT', 'POLL_RESULT']},
                     'id': identifier})
     note = obj({'text': text, 'evidence': array(evidence, minItems=1)})
+    audience_evidence = obj({'type': {'type': 'string', 'enum': ['CHAT_MESSAGE', 'POLL_RESULT']}, 'id': identifier})
+    audience_response = {'anyOf': [obj({'text': text, 'evidence': array(audience_evidence, minItems=1)}),
+                                    {'type': 'null'}]}
     summary = obj({'text': text, 'segmentIds': array(identifier, minItems=1)})
     review = {'summary': array(summary), 'evaluation': obj({'understood': array(note), 'difficult': array(note)}),
-              'plans': array(note, maxItems=3)}
+              'plans': array(note, maxItems=3), 'audienceResponse': audience_response}
     follow_up = legacy_draft['properties']['followUp']
     group = follow_up['properties']['groups']['items']
     group['properties']['suggestion'] = text
@@ -83,6 +86,7 @@ def contracts():
                     'participantCount': identifier, 'answerSegmentIds': array(identifier), 'suggestion': text})
     # Both earlier completed reports and provider jobs submitted under the previous schema remain readable.
     final['properties']['review'] = obj({**review, 'repeatedQuestions': array(repeated)})
+    final['properties']['review']['required'].remove('audienceResponse')  # Absent on earlier completed reports.
     local_time = {'type': ['string', 'null']}
     final['properties']['lessonInfo'] = {'anyOf': [{'type': 'null'}, obj({
         'title': text, 'hostName': text, 'startedAt': local_time, 'endedAt': local_time,
