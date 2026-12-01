@@ -374,3 +374,16 @@ test('청중 대기 상태 감시는 첫 CSRF 503 뒤 연결을 복구하고 강
   state.subscriptions.at(-1).send({ type: 'ROOM_STATUS_CHANGED', data: { roomId, status: 'LIVE' } })
   await expect(live(page)).toBeVisible()
 })
+
+test('청중 화면에 지금 참여 중인 청중 수를 표시하고 다른 방 인원은 건너뛴다', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto(invitation)
+  await submitNickname(page)
+  const socket = await waitForConnection(page, state)
+  const identity = page.getByText('다은님으로 입장했습니다.')
+  await expect(identity).toHaveText('다은님으로 입장했습니다.')
+  socket.send({ type: 'AUDIENCE_COUNT_UPDATED', data: { roomId: roomId + 1, count: 9 } })
+  socket.send({ type: 'AUDIENCE_COUNT_UPDATED', data: { roomId, count: 3 } })
+  await expect(identity).toHaveText('다은님으로 입장했습니다. · 지금 3명 참여 중')
+  await expect(waiting(page)).toBeVisible()
+})

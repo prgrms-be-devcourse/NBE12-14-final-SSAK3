@@ -79,6 +79,41 @@ class RoomSubscriptionsTest {
         assertThat(subscriptions.connectedParticipants(10)).isEmpty();
     }
 
+    @Test
+    void 구독이_바뀐_강연방의_접속_청중_수를_한_번씩_알린다() throws Exception {
+        var phone = socket("phone");
+        var host = socket("host");
+        var phoneChat = headers(phone, "chat");
+        subscriptions.track(phoneChat, 10);
+        subscriptions.identifyParticipant(phoneChat, 1);
+        // 강연자가 구독해도 현재 인원을 받을 수 있게 알린다.
+        subscriptions.track(headers(host, "status"), 11);
+
+        assertThat(subscriptions.drainChangedAudienceCounts()).isEqualTo(Map.of(10L, 1, 11L, 0));
+        assertThat(subscriptions.drainChangedAudienceCounts()).isEmpty();
+
+        subscriptions.disconnected("phone");
+        assertThat(subscriptions.drainChangedAudienceCounts()).isEqualTo(Map.of(10L, 0));
+
+        // 청중이 없는 연결이 끊겨도 인원은 그대로라 알리지 않는다.
+        subscriptions.disconnected("host");
+        assertThat(subscriptions.drainChangedAudienceCounts()).isEmpty();
+    }
+
+    @Test
+    void 청중이_구독을_해제하면_인원이_바뀐_것으로_본다() throws Exception {
+        var phone = socket("phone");
+        var chat = headers(phone, "chat");
+        subscriptions.track(chat, 10);
+        subscriptions.identifyParticipant(chat, 1);
+        subscriptions.track(headers(phone, "status"), 10);
+        subscriptions.drainChangedAudienceCounts();
+
+        subscriptions.unsubscribe(chat);
+
+        assertThat(subscriptions.drainChangedAudienceCounts()).isEqualTo(Map.of(10L, 0));
+    }
+
     private WebSocketSession socket(String id) {
         var socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(id);

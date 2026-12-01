@@ -185,6 +185,7 @@ function JoinRoomPage({ code }) {
 
 function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant }) {
   const [connected, setConnected] = useState(false)
+  const [audienceCount, setAudienceCount] = useState(null)
   const watcher = useRef(null)
   const heading = useRef(null)
 
@@ -200,6 +201,7 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
       onEnded: finish,
       onParticipant: setParticipant,
       onConnection: setConnected,
+      onAudienceCount: setAudienceCount,
     })
 
     watcher.current = subscription
@@ -226,6 +228,8 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
       <p className="participation-identity">
         <Icon name="users" size={16} />
         {participant.nickname}님으로 입장했습니다.
+        {/* 연결이 끊긴 동안의 인원은 오래된 값일 수 있어 숨긴다. */}
+        {connected && audienceCount !== null && ` · 지금 ${audienceCount}명 참여 중`}
       </p>
     </div>
 

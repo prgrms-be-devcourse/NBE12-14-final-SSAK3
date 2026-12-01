@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** 연결이 여러 방을 구독할 수 있으므로 실제 구독 중인 소켓만 정리한다. 청중 정원 계산에 쓰도록 구독한 청중도 기억한다. */
+/** 연결이 여러 방을 구독할 수 있으므로 실제 구독 중인 소켓만 정리한다. 청중 정원 계산과 접속 인원 표시에 쓰도록 구독한 청중도 기억한다. */
 @Component
 public class RoomSubscriptions {
     // participants 는 구독 ID → 청중 ID. 강연자 구독은 담지 않는다.
@@ -21,6 +21,8 @@ public class RoomSubscriptions {
                           Map<String, Long> participants) {}
 
     private final Map<String, Socket> sockets = new HashMap<>();
+    // 마지막으로 접속 인원을 알린 뒤 구독이 바뀐 강연방. 새로 구독한 화면도 현재 인원을 받도록 구독만 늘어도 담는다.
+    private final Set<Long> changedRooms = new HashSet<>();
 
     // 먼저 추적한 뒤 DB에서 방 권한을 확인한다. 동시에 방이 삭제되어도 구독이 남지 않는다.
     synchronized void track(StompHeaderAccessor headers, long roomId) {
@@ -35,13 +37,14 @@ public class RoomSubscriptions {
         if (socket.subscriptions.putIfAbsent(headers.getSubscriptionId(), roomId) != null) {
             throw new AccessDeniedException("이미 사용 중인 구독 ID입니다.");
         }
+        changedRooms.add(roomId);
     }
 
     synchronized void unsubscribe(StompHeaderAccessor headers) {
         Socket socket = sockets.get(headers.getSessionId());
         if (socket != null) {
-            socket.subscriptions.remove(headers.getSubscriptionId());
-            socket.participants.remove(headers.getSubscriptionId());
+            Long roomId = socket.subscriptions.remove(headers.getSubscriptionId());
+            if (socket.participants.remove(headers.getSubscriptionId()) != null) changedRooms.add(roomId);
             if (socket.subscriptions.isEmpty()) sockets.remove(socket.id);
         }
     }
@@ -51,6 +54,7 @@ public class RoomSubscriptions {
         Socket socket = sockets.get(headers.getSessionId());
         if (socket != null && socket.subscriptions.containsKey(headers.getSubscriptionId())) {
             socket.participants.put(headers.getSubscriptionId(), participantId);
+            changedRooms.add(socket.subscriptions.get(headers.getSubscriptionId()));
         }
     }
 
@@ -67,8 +71,21 @@ public class RoomSubscriptions {
         return participantIds;
     }
 
+    /** 마지막 호출 뒤 구독이 바뀐 강연방과 그 방의 접속 중인 청중 수. 돌려준 방은 다시 바뀔 때까지 담지 않는다. */
+    public synchronized Map<Long, Integer> drainChangedAudienceCounts() {
+        Map<Long, Integer> counts = new HashMap<>();
+        for (Long roomId : changedRooms) {
+            counts.put(roomId, connectedParticipants(roomId).size());
+        }
+        changedRooms.clear();
+        return counts;
+    }
+
     public synchronized void disconnected(String socketId) {
-        sockets.remove(socketId);
+        Socket socket = sockets.remove(socketId);
+        if (socket != null) {
+            socket.participants.keySet().forEach(subscriptionId -> changedRooms.add(socket.subscriptions.get(subscriptionId)));
+        }
     }
 
     @TransactionalEventListener
