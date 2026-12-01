@@ -70,6 +70,9 @@ function elapsed(startedAt, now) {
     ).join(':')
 }
 
+const formatSeconds = seconds =>
+    `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
 function percent(value) {
     return Number.isFinite(value)
         ? `${value.toFixed(1)}%`
@@ -341,6 +344,7 @@ function LatestUnderstanding({
 export function LiveRoomWorkspace({
                                       room,
                                       userId,
+                                      user = null,
                                       onRecorder,
                                       ending,
                                       offline = false,
@@ -383,6 +387,30 @@ export function LiveRoomWorkspace({
 
     const creationTool =
         tool === 'poll' || tool === 'understanding'
+
+    // 진행 중인 투표·이해도 체크. 하단 버튼에 남은 시간을 보여 주고, 끝나면 열린 창을 닫는다.
+    const [livePoll, setLivePoll] = useState(null)
+    const [clock, setClock] = useState(() => Date.now())
+    useEffect(() => {
+        if (!livePoll) return
+        setClock(Date.now())
+        const timer = window.setInterval(() => setClock(Date.now()), 1000)
+        return () => window.clearInterval(timer)
+    }, [livePoll])
+    const pollSeconds = livePoll
+        ? Math.max(0, Math.ceil((livePoll.deadline - clock) / 1000))
+        : 0
+    const runningType = livePoll && pollSeconds > 0 ? livePoll.type : null
+    const runningPollId = runningType ? livePoll.pollId : null
+    const previousRunning = useRef(null)
+    useEffect(() => {
+        const was = previousRunning.current
+        previousRunning.current = runningPollId
+        // 진행 중이던 투표가 마감되면(시간 만료·직접 마감·강연 종료) 투표 창을 닫는다.
+        if (was !== null && runningPollId === null && creationTool) {
+            dialog.current?.close()
+        }
+    }, [runningPollId, creationTool])
 
     useEffect(() => {
         const node = dialog.current
@@ -522,20 +550,28 @@ export function LiveRoomWorkspace({
                         type="button"
                         className="room-secondary rl-button rl-primary"
                         disabled={ending}
+                        aria-label="투표 만들기"
+                        aria-describedby={runningType === 'GENERAL' ? 'rl-running-poll' : undefined}
                         onClick={() => setTool('poll')}
                     >
                         <Icon name="chart" size={21} />
                         투표 만들기
+                        {runningType === 'GENERAL' && <span id="rl-running-poll" className="rl-running-tag">
+                            진행 중 · {formatSeconds(pollSeconds)}</span>}
                     </button>
 
                     <button
                         type="button"
                         className="room-secondary rl-button"
                         disabled={ending}
+                        aria-label="이해도 체크"
+                        aria-describedby={runningType === 'UNDERSTANDING' ? 'rl-running-check' : undefined}
                         onClick={() => setTool('understanding')}
                     >
                         <Icon name="check" size={21} />
                         이해도 체크
+                        {runningType === 'UNDERSTANDING' && <span id="rl-running-check" className="rl-running-tag">
+                            진행 중 · {formatSeconds(pollSeconds)}</span>}
                     </button>
 
                     <button
@@ -571,6 +607,7 @@ export function LiveRoomWorkspace({
                         type: 'HOST',
                         id: userId,
                     }}
+                    viewerProfile={user}
                     since={room.startedAt}
                     onAccessError={onAccessError}
                 />
@@ -615,6 +652,7 @@ export function LiveRoomWorkspace({
                                     : 'GENERAL'
                             }
                             onOpenOther={openPollType}
+                            onActiveChange={setLivePoll}
                         />
 
                     </div>

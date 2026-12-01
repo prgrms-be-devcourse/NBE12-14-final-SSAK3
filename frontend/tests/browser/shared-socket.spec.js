@@ -108,9 +108,7 @@ test('연결이 끊겼다 다시 맺어지면 한 연결에 모든 구독을 다
   state.poll = null
   state.push(topics.polls, { type: 'POLL_CLOSED', data: { pollId: 51, roomId, closedAt: new Date().toISOString(), closeReason: 'HOST' } })
 
+  // 마감 이벤트를 받으면 투표 창이 사라진다.
   const panel = page.locator('.participation-poll')
-  await expect(panel.getByText('투표가 마감되었습니다.', { exact: false })).toBeVisible()
-  await expect(panel.getByText('가장 쓰는 언어는?')).toHaveCount(0)
-
-  await expect(panel.getByText('현재 진행 중인 투표가 없습니다.')).toBeVisible({ timeout: 10000 })
+  await expect(panel).toHaveCount(0)
 })

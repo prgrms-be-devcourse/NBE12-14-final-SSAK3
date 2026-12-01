@@ -16,6 +16,7 @@ export function PollCreatePanel({
                                     ending = false,
                                     mode = 'GENERAL',
                                     onOpenOther,
+                                    onActiveChange,
                                 }) {
     const understanding = mode === 'UNDERSTANDING'
 
@@ -114,6 +115,18 @@ export function PollCreatePanel({
 
         return () => window.clearInterval(timer)
     }, [])
+
+    // 강연 화면이 진행 중 표시와 '끝나면 창 닫기'에 쓰도록 진행 중인 투표를 알린다.
+    // deadline 은 서버 시각 차이를 반영한 이 브라우저 기준 마감 시각(ms)이다.
+    const activeChange = useRef(onActiveChange)
+    activeChange.current = onActiveChange
+    useEffect(() => {
+        activeChange.current?.(activePoll && {
+            pollId: activePoll.pollId,
+            type: activePoll.type,
+            deadline: Date.parse(activePoll.closesAt) - offset.current,
+        })
+    }, [activePoll])
 
     function reload() {
         setRevision(value => value + 1)

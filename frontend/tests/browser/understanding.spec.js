@@ -12,7 +12,8 @@ const understanding = {
   options, closesAt: '2026-11-21T03:01:00Z', serverTime: '2026-11-21T03:00:00Z',
 }
 const card = page => page.getByRole('region', { name: '지금 설명을 이해하셨나요?' })
-const ended = page => page.getByText('이해도 체크가 마감되었어요.')
+// 체크가 마감되면 체크 창이 사라진다.
+const ended = page => page.locator('section.understanding')
 
 async function setup(page, { polls = [], mine = null } = {}) {
   // 같은 토픽의 구독. 한 연결에 구독이 여러 개 실릴 수 있어 연결과 구독 id 의 쌍으로 모은다.
@@ -87,7 +88,7 @@ test('이해도 체크가 열리면 버튼이 나타나고 마감 전에는 선�
   expect(state.puts).toEqual([2, 1])
 
   state.push({ type: 'POLL_CLOSED', data: { pollId: 501, roomId, closedAt: '2026-11-21T03:00:40Z', closeReason: 'HOST' } })
-  await expect(ended(page)).toBeVisible()
+  await expect(ended(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: '이해됨' })).toHaveCount(0)
 })
 
@@ -108,7 +109,7 @@ test('새로고침한 청중은 진행 중인 이해도 체크와 내 선택을 
   await expect(card(page).getByRole('button', { name: '이해됨' })).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('서버가 이미 마감됐다고 거부하면 선택을 반영하지 않고 마감 안내로 바뀐다', async ({ page }) => {
+test('서버가 이미 마감됐다고 거부하면 선택을 반영하지 않고 체크 창이 사라진다', async ({ page }) => {
   const state = await setup(page)
   state.push({ type: 'POLL_CREATED', data: understanding })
   await expect(card(page)).toBeVisible()
@@ -116,7 +117,7 @@ test('서버가 이미 마감됐다고 거부하면 선택을 반영하지 않�
   state.putFailure = { status: 409, json: { code: 'POLL_CLOSED' } }
   state.polls = []
   await card(page).getByRole('button', { name: '모르겠음' }).click()
-  await expect(ended(page)).toBeVisible()
+  await expect(ended(page)).toHaveCount(0)
   expect(state.puts).toEqual([3])
 })
 

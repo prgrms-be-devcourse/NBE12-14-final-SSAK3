@@ -1,11 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { request } from '../../stt/api.js'
-import { readHistory } from '../../chat/history.js'
 import { Icon } from '../../ui/Icon.jsx'
-import { terminal } from '../state.js'
 import {
-  buildTranscript, categoriesFromAnalyses, categoriesFromReport, categoryLabels, checkSummary, elapsed, fileName,
-  filterItems, gapReasons, lackText, questionTotals, topSentences, transcriptText,
+  categoryLabels, checkSummary, elapsed, fileName, filterItems, gapReasons, lackText, questionTotals, topSentences,
+  transcriptText,
 } from './transcript.js'
 import './transcript.css'
 
@@ -14,34 +11,6 @@ const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCyc
 const at = value => Number.isFinite(value) ? clock.format(new Date(value)) : '시각 확인 필요'
 const narrow = () => window.matchMedia('(max-width: 960px)').matches
 const filters = [['all', '전체'], ['questions', '질문·요청 있는 발언'], ['low', '이해 부족 구간'], ['markers', '체크·투표 시점']]
-
-// 선택 입력은 실패해도 전사 기록은 보여 준다.
-const optional = promise => promise.catch(() => null)
-
-async function load(roomId, active) {
-  const base = `/rooms/${encodeURIComponent(roomId)}`
-  const [records, messages, rounds, closed, report] = await Promise.all([
-    request(`${base}/stt/segments`),
-    readHistory(cursor => request(`${base}/messages?size=100${cursor ? `&cursor=${cursor}` : ''}`), 0, active),
-    optional(request(`${base}/polls/understanding-rounds`)),
-    optional(request(`${base}/polls?status=CLOSED`)),
-    optional(request(`${base}/reports`)),
-  ])
-  if (!Array.isArray(records?.segments) || !Array.isArray(records?.gaps)) throw new Error('INVALID_STT_RECORDS')
-  let categories, source
-  if (report?.status === 'COMPLETED' && report.content) {
-    categories = categoriesFromReport(report.content)
-    source = 'report'
-  } else {
-    const analyses = await optional(request(`${base}/ai/analyses?limit=50`))
-    categories = categoriesFromAnalyses(analyses?.analyses)
-    source = analyses ? 'analyses' : 'none'
-  }
-  const generals = (closed?.polls || []).filter(poll => poll.type !== 'UNDERSTANDING')
-  const polls = await Promise.all(generals.map(async poll => ({ ...poll,
-    results: await optional(request(`${base}/polls/${poll.pollId}/results`)) })))
-  return { records, messages, rounds: rounds?.rounds || [], polls, categories, source }
-}
 
 function Marked({ text, query }) {
   const needle = query.trim()
@@ -146,40 +115,19 @@ function Marker({ item, startedAt }) {
   </div>
 }
 
-export function LectureTranscript({ room, onAccessError }) {
-  const [open, setOpen] = useState(false)
-  const [data, setData] = useState(null)
-  const [error, setError] = useState(false)
-  const [attempt, setAttempt] = useState(0)
+// 종료 화면이 이미 읽은 기록(view)을 받아 그린다. focus 가 바뀌면 그 위치로 이동해 반응 패널을 연다.
+export function TranscriptBody({ room, view, analysisNote, focus }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState(null)
   const [notice, setNotice] = useState('')
-  const access = useRef(onAccessError)
-  access.current = onAccessError
   const panelRef = useRef(null)
 
-  useEffect(() => {
-    if (!open || data) return
-    let active = true
-    setError(false)
-    load(room.roomId, () => active).then(value => { if (active) setData(value) }).catch(e => {
-      if (!active) return
-      if (terminal(e)) access.current(e)
-      else setError(true)
-    })
-    return () => { active = false }
-  }, [room.roomId, open, data, attempt])
-
-  const view = useMemo(() => data && buildTranscript({ startedAt: room.startedAt, segments: data.records.segments,
-    gaps: data.records.gaps, messages: data.messages, rounds: data.rounds, polls: data.polls,
-    categories: data.categories }), [data, room.startedAt])
-  const shown = useMemo(() => view ? filterItems(view.items, { filter, query }) : [], [view, filter, query])
-  const totals = useMemo(() => view ? questionTotals(view.items) : null, [view])
+  const shown = useMemo(() => filterItems(view.items, { filter, query }), [view, filter, query])
+  const totals = useMemo(() => questionTotals(view.items), [view])
 
   const targets = useMemo(() => {
     const map = new Map()
-    if (!view) return map
     for (const item of view.items) {
       if (item.type === 'block') item.sentences.forEach(s => map.set(s.key, { ...s, kind: 'sentence' }))
       if (item.type === 'gap') map.set(item.key, { ...item, kind: 'gap', text: '음성 인식 누락 구간 (발언 기록 없음)', low: null })
@@ -219,24 +167,17 @@ export function LectureTranscript({ room, onAccessError }) {
     setNotice('.txt 파일을 내려받았어요.')
   }
 
-  const sourceNote = data?.source === 'report' ? '질문·요청 분류는 완성된 회고 보고서의 AI 분석 결과를 사용했어요.'
-    : data?.source === 'analyses' ? '질문·요청 분류는 저장된 AI 분석 중 최근 50개 구간까지만 반영돼요. 보고서가 완성되면 전체 구간이 반영돼요.'
-      : 'AI 분석 결과를 불러오지 못해 질문·요청 표시 없이 전사만 보여 줘요.'
+  useEffect(() => {
+    if (!focus?.key || !targets.has(focus.key)) return
+    setFilter('all')
+    setQuery('')
+    setSelectedKey(focus.key)
+    requestAnimationFrame(() => document.getElementById(`lt-${focus.key}`)?.scrollIntoView({ block: 'center' }))
+  }, [focus, targets])
 
-  return <section className="room-card lt" aria-labelledby="lt-title">
-    <div className="lt-head">
-      <div>
-        <h2 id="lt-title">강연 전사 기록</h2>
-        <p className="lt-muted">음성 인식으로 저장된 발언을 강연 시작 기준 시각과 함께 보여 줘요.</p>
-      </div>
-      <button className="room-secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? '저장된 발언 접기' : '저장된 발언 보기'}</button>
-    </div>
-    {open && (error ? <p role="alert">발언 기록을 불러오지 못했습니다.{' '}
-        <button onClick={() => setAttempt(n => n + 1)}>다시 불러오기</button></p>
-      : !view ? <p role="status">발언 기록을 불러오고 있습니다.</p>
-      : !view.items.length && !view.before.length ? <p>저장된 발언이나 누락 구간이 없습니다.</p>
-      : <>
+  if (!view.items.length && !view.before.length) return <p>저장된 발언이나 누락 구간이 없습니다.</p>
+  return <div className="lt">
+    <>
         <div className="lt-toolbar">
           <label className="lt-search">
             <span className="lt-visually-hidden">발언 검색</span>
@@ -254,7 +195,7 @@ export function LectureTranscript({ room, onAccessError }) {
           <li><span className="lt-chip lt-chip-dark">이해도 체크</span><span className="lt-chip">투표</span>연 시점</li>
           <li><span className="lt-swatch lt-swatch-gap" />음성 인식 누락</li>
         </ul>
-        <p className="lt-muted">{sourceNote} 의견은 표시하지 않아요. 같은 시간대의 반응일 뿐 원인으로 단정하지 않아요.</p>
+        <p className="lt-muted">{analysisNote} 의견은 표시하지 않아요. 같은 시간대의 반응일 뿐 원인으로 단정하지 않아요.</p>
         <div className="lt-filters" role="group" aria-label="전사 필터">
           {filters.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id}
                                                 className={filter === id ? 'lt-filter lt-filter-on' : 'lt-filter'}
@@ -299,6 +240,6 @@ export function LectureTranscript({ room, onAccessError }) {
                    onSelect={select} onClose={() => setSelectedKey(null)} />
           </div>
         </div>
-      </>)}
-  </section>
+    </>
+  </div>
 }

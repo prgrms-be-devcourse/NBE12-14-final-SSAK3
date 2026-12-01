@@ -87,15 +87,12 @@ for (const [device, viewport] of [
     await expect(status).toBeVisible()
 
     const banner = page.getByText('종료된 강연입니다. 새로운 참여는 불가능합니다.')
-    const below = device === '모바일' ? page.getByRole('tab', { name: 'AI 요약' })
-        : page.getByRole('heading', { name: 'AI 질문·의견 분석' })
+    // 종료 안내 → 보고서 상태 → 강연 수치 요약 순서로 놓인다.
+    const below = page.getByRole('heading', { name: '강연 수치 요약' })
+    await expect(below).toBeVisible()
     const bounds = await Promise.all([banner, status, below].map(locator => locator.boundingBox()))
     expect(bounds[0].y + bounds[0].height).toBeLessThanOrEqual(bounds[1].y)
     expect(bounds[1].y + bounds[1].height).toBeLessThanOrEqual(bounds[2].y)
-    if (device === '모바일') {
-      await page.getByRole('tab', { name: '채팅' }).click()
-      await expect(status).toBeVisible()
-    }
     report.status = 'PROCESSING'
     await page.clock.fastForward(reportPoll + 100)
     await expect(page.getByText('회고 보고서를 만들고 있어요.', { exact: true })).toBeVisible()

@@ -115,8 +115,17 @@ test('강연자는 이해도 체크를 제한 시간과 함께 시작하고 직�
   // 진행 중에는 시작 버튼 대신 마감 버튼이 보인다.
   await expect(panel(page).getByRole('button', { name: '이해도 체크 시작' })).toHaveCount(0)
 
+  // 하단 '이해도 체크' 버튼에 진행 중과 남은 시간을 표시한다. 버튼 이름은 그대로다.
+  const toolbar = page.getByRole('navigation', { name: '강연 진행 도구' })
+  await expect(toolbar.getByRole('button', { name: '이해도 체크', exact: true }).locator('.rl-running-tag'))
+    .toHaveText(/진행 중 · 1:[23]\d/)
+
   await panel(page).getByRole('button', { name: '이해도 체크 마감' }).click()
   await expect.poll(() => state.closes).toEqual([700])
+  // 진행 중이던 체크가 마감되면 창이 닫히고, 다시 열면 새 체크를 시작할 수 있다.
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(toolbar.locator('.rl-running-tag')).toHaveCount(0)
+  await openUnderstanding(page)
   await expect(panel(page).getByRole('button', { name: '이해도 체크 시작' })).toBeVisible()
 })
 
@@ -196,9 +205,9 @@ test('이해도 체크를 시작해도 작성 중이던 일반 투표 입력은 
   await panel(page).getByRole('button', { name: '이해도 체크 마감' }).click()
 
   await expect.poll(() => state.closes).toEqual([700])
-  await expect(panel(page).getByRole('button', { name: '이해도 체크 시작' })).toBeVisible()
+  // 체크가 마감되면 창이 저절로 닫힌다.
+  await expect(page.getByRole('dialog')).toBeHidden()
 
-  await closeDialog(page)
   await openGeneralPoll(page)
 
   // 기존 작성값이 보존되어야 한다.

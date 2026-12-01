@@ -1715,3 +1715,208 @@
         transition: none;
     }
 }
+
+/* 강연자 본인 메시지의 프로필 사진(사진이 없으면 이름 첫 글자) */
+.react-live-room .rl-chat-avatar-photo {
+    overflow: hidden;
+    background: #008780;
+    color: #ffffff;
+}
+
+.react-live-room .rl-chat-avatar-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+/* 하단 도구 버튼의 진행 중 표시 */
+.react-live-room .rl-running-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 15px;
+    background: #fff1b8;
+    color: #6a4d00;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.react-live-room .rl-primary .rl-running-tag {
+    background: #ffffff;
+    color: var(--react-primary);
+}
+
+/* 새 질문 드롭다운 */
+.react-live-room .rl-new-wrap {
+    position: relative;
+    flex-shrink: 0;
+}
+
+.react-live-room .rl-new-wrap .rl-chevron-open {
+    transform: rotate(90deg);
+}
+
+.react-live-room .rl-question-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 20;
+    width: min(380px, 86vw);
+    max-height: 420px;
+    overflow: auto;
+    padding: 8px;
+    border: 1px solid var(--react-line);
+    border-radius: 12px;
+    background: #ffffff;
+    box-shadow: 0 10px 28px rgba(21, 33, 47, .14);
+}
+
+.react-live-room .rl-question-menu-head {
+    margin: 4px 8px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--react-muted);
+}
+
+.react-live-room .rl-question-menu-empty {
+    margin: 8px;
+    font-size: 14px;
+    color: var(--react-muted);
+}
+
+.react-live-room .rl-question-menu ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.react-live-room .rl-question-menu li + li {
+    border-top: 1px solid var(--react-line);
+}
+
+.react-live-room .rl-question-menu li button {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--react-ink);
+    text-align: left;
+    font-weight: 400;
+}
+
+.react-live-room .rl-question-menu li button:hover {
+    background: var(--react-surface);
+}
+
+.react-live-room .rl-question-menu-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.react-live-room .rl-question-menu-summary {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    color: var(--react-muted);
+}
+
+/* 알림에서 이동한 질문 카드 강조 */
+.react-live-room .rl-topic.rl-topic-flash {
+    outline: 3px solid #f0c64a;
+    outline-offset: 2px;
+    background: #fffbe8;
+    scroll-margin: 90px;
+}
+
+/* 질문 카드: 제목 아래 AI 요약 */
+.react-live-room .rl-topic-summary {
+    margin: 4px 0 6px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #44525f;
+}
+
+.react-live-room .rl-ai-label {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 6px;
+    border-radius: 4px;
+    background: var(--react-primary-soft);
+    color: var(--react-primary);
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: 1px;
+}
+
+/* 유형 칩·정렬 */
+.react-live-room .rl-filters {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    margin: 12px 0 4px;
+}
+
+.react-live-room .rl-filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.react-live-room button.rl-filter-chip {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 16px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.react-live-room button.rl-filter-chip span {
+    margin-left: 2px;
+    color: var(--react-muted);
+}
+
+.react-live-room button.rl-filter-chip[aria-pressed="true"] {
+    background: var(--react-primary);
+    border-color: var(--react-primary);
+    color: #ffffff;
+}
+
+.react-live-room button.rl-filter-chip[aria-pressed="true"] span {
+    color: #e5efe9;
+}
+
+.react-live-room .rl-sort select {
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--react-input-line);
+    border-radius: 8px;
+    background: #ffffff;
+    font: inherit;
+    font-size: 13px;
+}
+
+.react-live-room .rl-visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+.react-live-room .rl-filter-empty {
+    margin: 16px 0;
+    font-size: 14px;
+    color: var(--react-muted);
+}

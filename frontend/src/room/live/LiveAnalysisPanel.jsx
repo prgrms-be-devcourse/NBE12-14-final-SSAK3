@@ -243,12 +243,14 @@ function TopicCard({
                        onToggle,
                        disabled = false,
                        saving = false,
+                       flash = false,
                    }) {
     const id = topic.topicGroupId
     const open = state.openIds.includes(id)
     const source = state.sources[id]
 
-    return <article className={`rl-topic${done ? ' rl-topic-done' : ''}`}>
+    return <article id={`rl-topic-${id}`} tabIndex={-1}
+                    className={`rl-topic${done ? ' rl-topic-done' : ''}${flash ? ' rl-topic-flash' : ''}`}>
 
         <div className="rl-topic-row">
 
@@ -257,6 +259,12 @@ function TopicCard({
             <div className="rl-topic-content">
 
                 <h3>{topic.topic}</h3>
+
+                {/* AI 요약은 토글 없이 제목 아래에 바로 보여 준다. */}
+                {topic.summary && <p className="rl-topic-summary">
+                    <span className="rl-ai-label">AI 요약</span>
+                    {topic.summary}
+                </p>}
 
                 <div className="rl-topic-meta">
                     <Icon name="message" size={15} />
@@ -292,11 +300,6 @@ function TopicCard({
         </div>
 
         <div className="rl-topic-tools">
-
-            <details>
-                <summary>AI 요약 보기</summary>
-                <p>{topic.summary}</p>
-            </details>
 
             <button
                 type="button"
@@ -418,11 +421,38 @@ export function LiveAnalysisPanel({
 
     const selected = tab === 'waiting' ? waiting : finished
 
+    // 유형 칩과 정렬. 최신순은 새 질문을 먼저 두고 분석 구간이 늦은 순, 원문 많은 순은 관련 원문 수가 많은 순이다.
+    const [category, setCategory] = useState('ALL')
+    const [sort, setSort] = useState('latest')
+    const topicTime = new Map()
+    for (const analysis of state.analyses) {
+        for (const topic of analysis.topicGroups || []) {
+            topicTime.set(topic.topicGroupId, Date.parse(analysis.windowEndAt) || 0)
+        }
+    }
+    const timeOf = topic => Date.parse(topic.windowEndAt) || topicTime.get(topic.topicGroupId) || 0
+    const categoryCounts = selected.reduce((counts, topic) => {
+        counts[topic.category] = (counts[topic.category] || 0) + 1
+        return counts
+    }, {})
+    const shown = selected
+        .filter(topic => category === 'ALL' || topic.category === category)
+        .map((topic, index) => ({ topic, index }))
+        .sort((a, b) => sort === 'count'
+            ? (b.topic.messageCount ?? 0) - (a.topic.messageCount ?? 0) || a.index - b.index
+            : Number(prioritized.has(b.topic.topicGroupId)) - Number(prioritized.has(a.topic.topicGroupId))
+            || timeOf(b.topic) - timeOf(a.topic) || a.index - b.index)
+        .map(entry => entry.topic)
+
     const keywords = [...new Set(
         (state.current?.topicGroups || []).map(topic => topic.topic),
     )].slice(0, 3)
 
+    // 새 질문 알림을 누르면 새 질문을 목록 위로 올리고, 그 카드로 이동해 강조하고 원문을 펼친다.
     function showNewQuestions() {
+        const target = waitingQuestions.find(question => notifications.unread.has(question.topicGroupId))
+            ?? [...notifications.unread][0]
+
         setPrioritized(new Set(notifications.unread))
 
         actions.showLatest()
@@ -434,7 +464,65 @@ export function LiveAnalysisPanel({
         if (!questions.loaded || questions.error) {
             void questions.refresh()
         }
+
+        if (target !== undefined) {
+            jumpTo(typeof target === 'number' ? target : target.topicGroupId)
+        }
     }
+
+    // 질문 카드로 이동해 잠시 강조하고 원문을 펼친다. 카드가 아직 목록에 없으면 목록이 갱신될 때 이동한다.
+    const [flash, setFlash] = useState(null)
+    const jumped = useRef(null)
+
+    function jumpTo(id) {
+        setMenuOpen(false)
+        setCategory('ALL')
+        notifications.markRead(id)
+        if (tab !== 'waiting' && !questions.answered.some(question => question.topicGroupId === id)) {
+            setTab('waiting')
+        }
+        jumped.current = null
+        setFlash(id)
+    }
+
+    useEffect(() => {
+        if (flash === null || jumped.current === flash) return
+        const card = document.getElementById(`rl-topic-${flash}`)
+        if (!card) return
+        jumped.current = flash
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        card.focus({ preventScroll: true })
+        if (!state.openIds.includes(flash)) actions.toggleSource(flash)
+    })
+
+    useEffect(() => {
+        if (flash === null) return
+        // 강조는 잠시만 보여 준다. 카드를 기다리는 동안 목록이 늦게 와도 넉넉하게 둔다.
+        const timer = window.setTimeout(() => setFlash(null), 4000)
+        return () => window.clearTimeout(timer)
+    }, [flash])
+
+    // '새 질문' 버튼 아래 드롭다운: 확인할 질문의 제목·AI 한 줄 요약, 새 질문이면 NEW.
+    const [menuOpen, setMenuOpen] = useState(false)
+    const menuRef = useRef(null)
+    useEffect(() => {
+        if (!menuOpen) return
+        function outside(event) {
+            if (!menuRef.current?.contains(event.target)) setMenuOpen(false)
+        }
+        function escape(event) {
+            if (event.key === 'Escape') setMenuOpen(false)
+        }
+        document.addEventListener('mousedown', outside)
+        document.addEventListener('keydown', escape)
+        return () => {
+            document.removeEventListener('mousedown', outside)
+            document.removeEventListener('keydown', escape)
+        }
+    }, [menuOpen])
+    const menuQuestions = [...questions.unanswered].sort((a, b) =>
+        Number(notifications.unread.has(b.topicGroupId)) - Number(notifications.unread.has(a.topicGroupId))
+        || Date.parse(b.windowEndAt) - Date.parse(a.windowEndAt))
 
     function changeTab(next) {
         if (tab === next) return
@@ -496,20 +584,43 @@ export function LiveAnalysisPanel({
                 </p>
             </div>
 
-            <button
-                type="button"
-                className="room-secondary rl-new-button"
-                disabled={!state.loaded || state.error}
-                onClick={showNewQuestions}
-            >
-                <BellIcon />
+            <div className="rl-new-wrap" ref={menuRef}>
+                <button
+                    type="button"
+                    className="room-secondary rl-new-button"
+                    disabled={!state.loaded || state.error}
+                    aria-expanded={menuOpen}
+                    aria-controls="rl-question-menu"
+                    onClick={() => setMenuOpen(open => !open)}
+                >
+                    <BellIcon />
 
-                {notifications.unread.size
-                    ? `새 질문 ${notifications.unread.size}개`
-                    : '새 질문 없음'}
+                    {notifications.unread.size
+                        ? `새 질문 ${notifications.unread.size}개`
+                        : '새 질문 없음'}
 
-                <Icon name="chevron-right" size={17} />
-            </button>
+                    <Icon name="chevron-right" size={17} className={menuOpen ? 'rl-chevron-open' : 'rl-chevron'} />
+                </button>
+
+                {menuOpen && <div id="rl-question-menu" className="rl-question-menu" role="region" aria-label="확인할 질문 목록">
+                    <p className="rl-question-menu-head">
+                        확인할 질문 {menuQuestions.length}개
+                        {notifications.unread.size > 0 && ` · 새 질문 ${notifications.unread.size}개`}
+                    </p>
+                    {!questions.loaded ? <p className="rl-question-menu-empty" role="status">질문 목록을 불러오고 있습니다.</p>
+                        : menuQuestions.length === 0 ? <p className="rl-question-menu-empty">아직 확인할 질문이 없어요.</p>
+                            : <ul>{menuQuestions.map(question => <li key={question.topicGroupId}>
+                                <button type="button" onClick={() => jumpTo(question.topicGroupId)}>
+                                    <span className="rl-question-menu-title">
+                                        {question.topic}
+                                        {notifications.unread.has(question.topicGroupId) &&
+                                            <span className="rl-new-tag">NEW</span>}
+                                    </span>
+                                    <span className="rl-question-menu-summary">{question.summary}</span>
+                                </button>
+                            </li>)}</ul>}
+                </div>}
+            </div>
 
         </div>
 
@@ -650,6 +761,31 @@ export function LiveAnalysisPanel({
 
         </nav>
 
+        {selected.length > 0 && <div className="rl-filters">
+            <div className="rl-filter-chips" role="group" aria-label="유형 필터">
+                {[['ALL', '전체', selected.length],
+                    ...Object.entries(categories)
+                        .filter(([key]) => categoryCounts[key])
+                        .map(([key, label]) => [key, label, categoryCounts[key]])]
+                    .map(([key, label, count]) => <button
+                        key={key}
+                        type="button"
+                        className="room-secondary rl-filter-chip"
+                        aria-pressed={category === key}
+                        onClick={() => setCategory(key)}
+                    >
+                        {label} <span>{count}</span>
+                    </button>)}
+            </div>
+            <label className="rl-sort">
+                <span className="rl-visually-hidden">정렬</span>
+                <select value={sort} onChange={event => setSort(event.target.value)} aria-label="정렬">
+                    <option value="latest">최신순</option>
+                    <option value="count">원문 많은 순</option>
+                </select>
+            </label>
+        </div>}
+
         {keywords.length > 0 && <div className="rl-summary">
 
             <Icon name="message" size={29} />
@@ -705,9 +841,16 @@ export function LiveAnalysisPanel({
 
             </div>}
 
+        {selected.length > 0 && shown.length === 0 && <p className="rl-filter-empty">
+            이 유형의 항목이 없어요.{' '}
+            <button type="button" className="room-secondary rl-source-button" onClick={() => setCategory('ALL')}>
+                전체 보기
+            </button>
+        </p>}
+
         <div className="rl-question-list">
 
-            {selected.map(topic => {
+            {shown.map(topic => {
                 const question = topic.category === 'QUESTION'
 
                 const done = question
@@ -721,6 +864,7 @@ export function LiveAnalysisPanel({
                     actions={actions}
                     done={done}
                     isNew={notifications.unread.has(topic.topicGroupId)}
+                    flash={flash === topic.topicGroupId}
                     onToggle={toggleCompleted}
                     disabled={
                         question && (
