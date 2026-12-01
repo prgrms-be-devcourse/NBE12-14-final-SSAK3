@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useLayoutEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
@@ -12,6 +12,10 @@ const features = [
 
 export function StudioLayout({ audience = false, children }) {
   const location = useLocation()
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [location.pathname])
+
   return <div className="auth-app">
     <header className="studio-header"><div className="studio-header-inner">
       <Link to="/" className="studio-logo" aria-label="RE:ACT 홈"><Brand /></Link>
