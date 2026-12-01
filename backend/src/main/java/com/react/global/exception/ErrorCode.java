@@ -56,6 +56,7 @@ public enum ErrorCode {
 
     // 요청 제한: 429
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청 횟수가 초과되었습니다."),
+    LOGIN_RATE_LIMIT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "현재 로그인을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 
     // 서버 및 외부 서비스 오류
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."),

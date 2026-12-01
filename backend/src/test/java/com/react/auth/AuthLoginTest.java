@@ -209,6 +209,26 @@ class AuthLoginTest {
                 .andExpect(authenticated().withUsername(email));
     }
 
+    @Test
+    void DB에서_동일하게_조회되더라도_다른_이메일이면_로그인할_수_없다()
+            throws Exception {
+
+        String alias = email.replaceFirst("login-", "lógin-");
+
+        // MySQL Collation에 의해 실제 계정이 조회되는지 확인
+        assertThat(userRepository.findByEmail(alias))
+                .isPresent();
+
+        // 올바른 비밀번호라도 다른 이메일이면 인증 거절
+        mvc.perform(post(LOGIN_URL)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request(alias, PASSWORD)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code")
+                        .value("INVALID_CREDENTIALS"));
+    }
+
     private String request(
             String email,
             String password

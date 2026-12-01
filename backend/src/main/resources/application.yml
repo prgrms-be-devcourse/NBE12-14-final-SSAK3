@@ -73,6 +73,24 @@ app:
   auth:
     public-url: ${AUTH_PUBLIC_URL:${ROOM_JOIN_BASE_URL:http://localhost:5173}}
     mail-from: ${AUTH_MAIL_FROM:}
+
+    # Redis 기반 로그인 요청 및 실패 횟수 제한
+    login-rate-limit:
+      enabled: true
+      key-prefix: auth:login:v1
+      ip:
+        capacity: 15
+        refill-interval: 2s
+        ttl: 60s
+      failure:
+        threshold: 5
+        lock-durations:
+          - 5m
+          - 10m
+          - 1h
+          - 24h
+        state-ttl: 30d
+
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 
