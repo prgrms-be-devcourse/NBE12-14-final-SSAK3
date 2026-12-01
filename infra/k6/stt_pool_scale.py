@@ -1,4 +1,4 @@
-"""Compare a shared ten-connection pool with zero and two background reports at matched room counts."""
+"""Compare zero and two background reports at matched room counts and a fixed shared pool size."""
 
 import argparse
 import json
@@ -78,10 +78,10 @@ def report_window(stats, db, expected, start, end):
             and max(p["startMs"] for p in periods) < min(p["endMs"] for p in periods))
 
 
-def measure(output, experiment, monitor, rooms, audience, round_id, variant):
+def measure(output, experiment, monitor, rooms, audience, round_id, variant, pool_size=10):
     folder = output / f"{round_id:02d}-{rooms}rooms-{variant}"
     folder.mkdir()
-    settings = {"MAX_LIVE_ROOMS": str(rooms + 2), "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "10",
+    settings = {"MAX_LIVE_ROOMS": str(rooms + 2), "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": str(pool_size),
                 "REPORT_LOAD_STT_POOL_TIMING": "true"}
     with load_environment(
             folder, f"{experiment}-{round_id}-{variant.lower()}",
@@ -126,6 +126,8 @@ def measure(output, experiment, monitor, rooms, audience, round_id, variant):
                   "sttScheduleLagP95Ms": metric("stt_dispatch_lag_ms", "p(95)"),
                   "plannedToAckP95Ms": metric("stt_scheduled_to_ack_ms", "p(95)"),
                   "burstSttP95Ms": metric("burst_ms", "p(95)"), "burstSamples": metric("burst_success"),
+                  "voteP95Ms": metric("vote_ms", "p(95)"), "chatP95Ms": metric("chat_ms", "p(95)"),
+                  "voteAcquireP95Ms": metric("vote_acquire_ms", "p(95)"), "voteAcquireSamples": metric("vote_acquire_ms"),
                   "votesSent": metric("vote_attempts"), "votesAck": metric("votes_success"),
                   "votesInWindow": metric("votes_in_window"), "chatSent": metric("chat_sent"),
                   "chatReceived": metric("chat_received"), "roomReceipts": receipt_count,
@@ -135,7 +137,8 @@ def measure(output, experiment, monitor, rooms, audience, round_id, variant):
             result["votesSent"] == rooms * min(40, audience) and result["chatSent"] == rooms * min(10, audience) * 6)
         result["measurementValid"] = (window_ok and receipt_count == rooms and result["matchedOfferedLoad"]
             and result["sttAcquireSamples"] == result["sttAck"] and result["sttAck"] > 0
-            and hikari["poolMax"] == 10 and hikari["extendedCoverageSufficient"]
+            and result["voteAcquireSamples"] == result["votesAck"] and result["votesAck"] > 0
+            and hikari["poolMax"] == pool_size and hikari["extendedCoverageSufficient"]
             and (variant == "A" or (lifecycle is not None and lifecycle["extendedCoverageSufficient"])))
         write_json(folder / "result.json", result)
         print(f"{rooms} rooms / {variant}: STT {result['sttAck']}/{result['sttPlanned']}, "
@@ -144,14 +147,14 @@ def measure(output, experiment, monitor, rooms, audience, round_id, variant):
         return result
 
 
-def run(levels, audience, repeats, order):
+def run(levels, audience, repeats, order, pool_size=10):
     experiment = f"pool-{datetime.now():%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     output = RESULTS / experiment
     output.mkdir(parents=True)
     print(f"Results: {output}", flush=True)
     with mixed_monitor(output, experiment) as monitor:
         report = {"experiment": experiment, "roomLevels": levels, "audiencePerRoom": audience,
-                  "pool": 10, "remoteDelayMs": PROVIDER_DELAY_MS, "windowMs": WINDOW_MS,
+                  "pool": pool_size, "remoteDelayMs": PROVIDER_DELAY_MS, "windowMs": WINDOW_MS,
                   "grafana": monitor.grafana_url, "runs": []}
         path = output / "comparison.json"
         write_json(path, report)
@@ -161,7 +164,7 @@ def run(levels, audience, repeats, order):
                 pair += 1
                 comparable = True
                 for variant in (order if pair % 2 else order[::-1]):
-                    row = measure(output, experiment, monitor, rooms, audience, pair, variant)
+                    row = measure(output, experiment, monitor, rooms, audience, pair, variant, pool_size)
                     report["runs"].append(row)
                     write_json(path, report)
                     comparable = comparable and row["measurementValid"]
@@ -175,11 +178,12 @@ if __name__ == "__main__":
     parser.add_argument("--rooms", nargs="+", type=int, default=[6, 12, 24, 48])
     parser.add_argument("--audience", type=int, choices=range(1, 51), metavar="1..50", default=50)
     parser.add_argument("--repeats", type=int, default=1)
+    parser.add_argument("--pool-size", type=int, default=10, help="shared Hikari maximum pool size")
     parser.add_argument("--order", choices=["AB", "BA"], default="AB")
     args = parser.parse_args()
-    if min(args.rooms + [args.repeats]) < 1:
-        parser.error("positive room counts and repeats required")
+    if min(args.rooms + [args.repeats, args.pool_size]) < 1:
+        parser.error("positive room counts, pool size and repeats required")
     try:
-        run(args.rooms, args.audience, args.repeats, args.order)
+        run(args.rooms, args.audience, args.repeats, args.order, args.pool_size)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
