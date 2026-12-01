@@ -10,6 +10,7 @@ import org.springframework.web.socket.WebSocketSession;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 class RoomSubscriptionsTest {
@@ -32,6 +33,50 @@ class RoomSubscriptionsTest {
         verify(waiting).close(CloseStatus.POLICY_VIOLATION);
         verify(left, never()).close(any());
         verify(unaffected, never()).close(any());
+    }
+
+    @Test
+    void 강연방을_구독_중인_청중만_접속_중으로_센다() throws Exception {
+        var phone = socket("phone");
+        var laptop = socket("laptop");
+        var other = socket("other");
+        var host = socket("host");
+        var left = socket("left");
+        var phoneChat = headers(phone, "chat");
+        subscriptions.track(phoneChat, 10);
+        subscriptions.identifyParticipant(phoneChat, 1);
+        var phoneStatus = headers(phone, "status");
+        subscriptions.track(phoneStatus, 10);
+        subscriptions.identifyParticipant(phoneStatus, 1);
+        var laptopChat = headers(laptop, "chat");
+        subscriptions.track(laptopChat, 10);
+        subscriptions.identifyParticipant(laptopChat, 2);
+        var otherRoom = headers(other, "chat");
+        subscriptions.track(otherRoom, 11);
+        subscriptions.identifyParticipant(otherRoom, 3);
+        subscriptions.track(headers(host, "chat"), 10);
+        var leftChat = headers(left, "chat");
+        subscriptions.track(leftChat, 10);
+        subscriptions.identifyParticipant(leftChat, 4);
+        subscriptions.unsubscribe(leftChat);
+
+        assertThat(subscriptions.connectedParticipants(10)).containsExactlyInAnyOrder(1L, 2L);
+
+        subscriptions.disconnected("laptop");
+        assertThat(subscriptions.connectedParticipants(10)).containsExactly(1L);
+    }
+
+    @Test
+    void 구독이_해제된_뒤에는_청중_ID를_붙이지_않는다() throws Exception {
+        var phone = socket("phone");
+        var chat = headers(phone, "chat");
+        subscriptions.track(chat, 10);
+        subscriptions.track(headers(phone, "status"), 10);
+        subscriptions.unsubscribe(chat);
+
+        subscriptions.identifyParticipant(chat, 1);
+
+        assertThat(subscriptions.connectedParticipants(10)).isEmpty();
     }
 
     private WebSocketSession socket(String id) {

@@ -20,8 +20,9 @@ class StompSubscribeInterceptorTest {
 
     private final StompActorResolver actors = mock(StompActorResolver.class);
     private final MessageChannel channel = mock(MessageChannel.class);
+    private final RoomSubscriptions subscriptions = mock(RoomSubscriptions.class);
     private final StompSubscribeInterceptor interceptor =
-            new StompSubscribeInterceptor(actors, mock(RoomSubscriptions.class));
+            new StompSubscribeInterceptor(actors, subscriptions);
 
     @ParameterizedTest
     @ValueSource(strings = {
@@ -41,6 +42,19 @@ class StompSubscribeInterceptorTest {
                 eq(10L),
                 any(SimpMessageHeaderAccessor.class)
         );
+        // 접속 중인 청중으로 정원 계산에 들어간다.
+        verify(subscriptions).identifyParticipant(any(StompHeaderAccessor.class), eq(1L));
+    }
+
+    @Test
+    void 강연자의_공개_채널_구독은_청중_정원에_넣지_않는다() {
+        when(actors.resolveChat(eq(10L), any(SimpMessageHeaderAccessor.class)))
+                .thenReturn(StompActor.host(1L));
+
+        Message<byte[]> message = subscribeMessage("/topic/rooms/10/chat", "HOST");
+
+        assertThat(interceptor.preSend(message, channel)).isSameAs(message);
+        verify(subscriptions, never()).identifyParticipant(any(), anyLong());
     }
 
     @Test
