@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Icon } from '../ui/Icon.jsx'
 import { StudioLayout } from './StudioLayout.jsx'
 
-export function JoinCodeForm() {
+// 메인화면처럼 제목을 따로 두는 곳에서는 heading={false} 로 제목을 뺀다.
+export function JoinCodeForm({ heading = true }) {
   const [code, setCode] = useState('')
   const [invalid, setInvalid] = useState(false)
   const input = useRef(null)
@@ -21,7 +22,7 @@ export function JoinCodeForm() {
   }
 
   return <>
-    <div className="auth-heading"><h1>강연에 참여하기</h1><p>강연자가 공유한 참여 코드를 입력해 주세요.</p></div>
+    {heading && <div className="auth-heading"><h1>강연에 참여하기</h1><p>강연자가 공유한 참여 코드를 입력해 주세요.</p></div>}
     <form className="studio-form" onSubmit={join} noValidate>
       <div className="auth-field"><label htmlFor="join-code">참여 코드</label>
         <div className="auth-input"><Icon name="qr" size={18} />

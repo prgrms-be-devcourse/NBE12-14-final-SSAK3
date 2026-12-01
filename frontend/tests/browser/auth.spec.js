@@ -234,29 +234,41 @@ test('auth pages fit mobile and use the agreed font', async ({ page }, testInfo)
   await page.screenshot({ path: testInfo.outputPath('signup-mobile.png'), fullPage: true })
 })
 
-for (const signedIn of [false, true]) test(`root routes by server session: ${signedIn}`, async ({ page }) => {
+for (const signedIn of [false, true]) test(`root shows landing page and header follows server session: ${signedIn}`, async ({ page }) => {
   const state = await setup(page); state.authenticated = signedIn
   await page.goto('/')
-  await expect(page).toHaveURL(signedIn ? /\/host\/rooms$/ : /\/login$/)
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/청중의 반응이\s*강연을 바꿉니다/)
+  await expect(page.getByLabel('참여 코드')).toBeVisible()
   await expect(page.getByText('강연자 STT 연결 확인')).toHaveCount(0)
-  if (signedIn) await expect(page.getByRole('heading', { name: '강연자 홈', exact: true })).toBeVisible()
-  else await expect(page.getByLabel('이메일')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: '계정' })
+  if (signedIn) {
+    await expect(nav.getByRole('link', { name: '내 강연방' })).toHaveAttribute('href', '/host/rooms')
+    await expect(nav.getByRole('link', { name: '로그인' })).toHaveCount(0)
+  } else {
+    await expect(nav.getByRole('link', { name: '로그인' })).toHaveAttribute('href', '/login')
+    await expect(nav.getByRole('link', { name: '시작하기' })).toHaveAttribute('href', '/signup')
+  }
 })
 
-test('root connection failure stays on entry and retries without assuming signed-out', async ({ page }) => {
+test('root landing stays usable when session check fails and joins by code', async ({ page }, testInfo) => {
   const state = await setup(page); state.meError = 500
   await page.goto('/')
-  await expect(page.getByText('로그인 상태를 확인하지 못했습니다. 서버 연결을 확인해 주세요.')).toBeVisible()
-  await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByLabel('비밀번호', { exact: true })).toHaveCount(0)
-  state.meError = 0; state.authenticated = true
-  await page.getByRole('button', { name: '다시 확인' }).click()
-  await expect(page).toHaveURL(/\/host\/rooms$/)
+  await expect(page.getByRole('navigation', { name: '계정' }).getByRole('link', { name: '로그인' })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: testInfo.outputPath('landing-desktop.png'), fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await expect(page.getByLabel('참여 코드')).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath('landing-mobile.png'), fullPage: true })
+  await page.getByLabel('참여 코드').fill('ab12')
+  await page.getByRole('button', { name: '강연방 입장' }).click()
+  await expect(page).toHaveURL(/\/join\/AB12$/)
 })
 
 test('unknown route does not expose STT demo', async ({ page }) => {
   await setup(page)
   await page.goto('/not-a-page')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL(/\/$/)
   await expect(page.getByText('강연자 STT 연결 확인')).toHaveCount(0)
 })

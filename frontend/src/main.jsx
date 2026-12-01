@@ -14,7 +14,7 @@ import { HostReportPage } from './report/HostReportPage.jsx'
 import { RoomApp } from './room/RoomApp.jsx'
 import { AuthPage } from './auth/AuthPage.jsx'
 import { RecoveryPage } from './auth/RecoveryPage.jsx'
-import { EntryPage } from './auth/EntryPage.jsx'
+import { LandingPage } from './landing/LandingPage.jsx'
 import { JoinCodePage } from './auth/JoinCodeForm.jsx'
 import { AudienceAnalysisPage } from './ai/AudienceAnalysisPage.jsx'
 
@@ -32,7 +32,7 @@ const render = () => createRoot(document.getElementById('root')).render(
 
           <Route
               path="/"
-              element={<EntryPage />}
+              element={<LandingPage />}
           />
 
           <Route
