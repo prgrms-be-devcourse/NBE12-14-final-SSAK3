@@ -27,34 +27,79 @@ test('같은 탭에서 사용한 재설정 링크를 다시 열면 새 링크를
   await expect(page.getByRole('heading', { name: '비밀번호 찾기', exact: true })).toBeVisible()
 })
 
-test('소셜 신규 가입은 제공자 세션과 이메일 인증, 약관 동의를 함께 제출한다', async ({ page }) => {
-  const email = 'social@example.test'
-  let completed
+async function startSocialSignup(page, provider, email, duplicate = false) {
+  const state = { mailRequests: [], submissions: [], authenticated: false }
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname
     const data = value => route.fulfill({ json: { data: value } })
     if (path.endsWith('/csrf')) return data({ headerName: 'X-CSRF-TOKEN', token: 'test' })
-    if (path.endsWith('/social/pending')) return data({ provider: 'google', name: '테스트 강연자', email, pendingToken: 'pending' })
-    if (path.endsWith('/email/send')) return route.fulfill({ status: 204 })
-    if (path.endsWith('/email/verify')) return data({ verificationToken: 'proof' })
+    if (path.endsWith('/social/pending')) return data({ provider, name: '테스트 강연자', email, pendingToken: 'pending' })
+    if (path.includes('/email/')) {
+      state.mailRequests.push({ path, body: route.request().postDataJSON() })
+      return path.endsWith('/verify') ? data({ verificationToken: 'proof' }) : route.fulfill({ status: 204 })
+    }
     if (path.endsWith('/social/complete')) {
-      completed = route.request().postDataJSON()
+      const body = route.request().postDataJSON()
+      state.submissions.push(body)
+      if (duplicate && !body.email) return route.fulfill({ status: 409, json: { code: 'EMAIL_ALREADY_EXISTS' } })
+      state.authenticated = true
       return data({ returnTo: '/host/profile' })
     }
-    if (path.endsWith('/me') && completed) return data({ userId: 12, name: '테스트 강연자', email, hasAvatar: false })
+    if (path.endsWith('/me') && state.authenticated) return data({ userId: 12, name: '테스트 강연자', email, hasAvatar: false })
     return route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } })
   })
   await page.goto('/social-signup')
-  await expect(page.getByLabel('이메일', { exact: true })).toHaveValue(email)
+  return state
+}
+
+const socialSignupBody = { name: '테스트 강연자', pendingToken: 'pending', termsVersion: '2026-11-30', privacyVersion: '2026-11-30' }
+
+async function acceptTerms(page) {
+  await page.getByRole('checkbox', { name: /서비스 이용약관/ }).check()
+  await page.getByRole('checkbox', { name: /개인정보 수집/ }).check()
+}
+
+for (const provider of ['google', 'naver']) test(`${provider}에서 받은 이메일로 약관에 동의하면 바로 가입할 수 있다`, async ({ page }) => {
+  const email = 'social@example.test'
+  const state = await startSocialSignup(page, provider, email)
+  const address = page.getByLabel('이메일', { exact: true })
+  await expect(address).toHaveValue(email)
+  await expect(address).not.toBeEditable()
+  await expect(page.getByRole('button', { name: '인증번호 받기' })).toHaveCount(0)
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: '회원가입', exact: true }).click()
+  await expect(page.getByRole('checkbox', { name: /서비스 이용약관/ })).toBeFocused()
+  expect(state.submissions).toHaveLength(0)
+  await acceptTerms(page)
+  await page.getByRole('button', { name: '회원가입', exact: true }).click()
+  await expect(page).toHaveURL(/\/host\/profile$/)
+  expect(state.submissions).toEqual([socialSignupBody])
+  expect(state.mailRequests).toEqual([])
+})
+
+for (const duplicate of [false, true]) test(`제공자 이메일 ${duplicate ? '중복' : '누락'} 시 직접 입력한 주소는 인증 후 가입한다`, async ({ page }) => {
+  const state = await startSocialSignup(page, 'naver', duplicate ? 'taken@example.test' : '', duplicate)
+  await acceptTerms(page)
+  const signup = page.getByRole('button', { name: '회원가입', exact: true })
+  if (duplicate) {
+    await signup.click()
+    await expect(page.getByRole('button', { name: '기존 가입 방법으로 로그인' })).toBeVisible()
+    await page.getByRole('button', { name: '다른 이메일로 가입' }).click()
+  } else await expect(page.getByText(/소셜 계정에서 사용할 수 있는 이메일/)).toBeVisible()
+  const email = 'alternate@example.test'
+  await page.getByLabel('이메일', { exact: true }).fill(email)
+  await signup.click()
+  await expect(page.getByText('이메일 인증을 먼저 진행해 주세요.')).toBeVisible()
+  expect(state.submissions).toHaveLength(duplicate ? 1 : 0)
   await page.getByRole('button', { name: '인증번호 받기' }).click()
   await page.getByLabel('인증번호', { exact: true }).fill('123456')
   await page.getByRole('button', { name: '인증 확인' }).click()
   await expect(page.getByText('인증 완료', { exact: true })).toBeVisible()
-  await page.getByRole('checkbox', { name: /서비스 이용약관/ }).check()
-  await page.getByRole('checkbox', { name: /개인정보 수집/ }).check()
-  await page.getByRole('button', { name: '회원가입', exact: true }).click()
+  await signup.click()
   await expect(page).toHaveURL(/\/host\/profile$/)
-  expect(completed).toEqual({ name: '테스트 강연자', email, pendingToken: 'pending', verificationToken: 'proof',
-    termsVersion: '2026-11-30', privacyVersion: '2026-11-30' })
+  expect(state.submissions.at(-1)).toEqual({ ...socialSignupBody, email, verificationToken: 'proof' })
+  expect(state.mailRequests).toEqual([
+    { path: '/api/v1/auth/email/send', body: { email } },
+    { path: '/api/v1/auth/email/verify', body: { email, code: '123456' } },
+  ])
 })

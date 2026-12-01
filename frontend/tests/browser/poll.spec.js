@@ -326,6 +326,7 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
         }
 
         // 청중 세션
+        if (path === `${base}/confusion-signals/me`) return ok({ expiresAt: null, serverTime: Date.now() })
         if (path === `${base}/participants/me`) {
             return ok({
                 roomId: 42,

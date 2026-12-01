@@ -1,6 +1,8 @@
 package com.react.auth.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.mail.internet.AddressException;
+import jakarta.mail.internet.InternetAddress;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.env.Environment;
@@ -48,7 +50,11 @@ public class SocialProviderClient {
         }
     }
 
-    public record Profile(Provider provider, String subject, String name, String email) {}
+    public record Profile(Provider provider, String subject, String name, String email) {
+        public Profile {
+            email = contactEmail(email);
+        }
+    }
 
     private final Environment environment;
     private final String publicUrl;
@@ -124,7 +130,25 @@ public class SocialProviderClient {
             throw invalidResponse();
         }
         String name = fields.path("name").asText(fields.path("nickname").asText(""));
-        return new Profile(provider, subject, name, fields.path("email").asText(""));
+        JsonNode verified = fields.path("email_verified");
+        boolean acceptsContact = provider == Provider.NAVER || (verified.isBoolean() && verified.booleanValue());
+        return new Profile(provider, subject, name, acceptsContact ? fields.path("email").textValue() : null);
+    }
+
+    // 연락처가 없거나 사용할 수 없어도 기존 회원은 제공자 식별자로 로그인한다.
+    private static String contactEmail(String value) {
+        if (value == null) return "";
+        String email = AuthService.normalizeEmail(value);
+        int at = email.indexOf('@');
+        if (email.length() > 255 || at < 1 || at > 64 || email.indexOf('.', at) < at + 2
+                || email.chars().anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c))) return "";
+        try {
+            var address = new InternetAddress(email, true);
+            address.validate();
+            return !address.isGroup() && email.equals(address.getAddress()) ? email : "";
+        } catch (AddressException invalid) {
+            return "";
+        }
     }
 
     private static RestClientException invalidResponse() {

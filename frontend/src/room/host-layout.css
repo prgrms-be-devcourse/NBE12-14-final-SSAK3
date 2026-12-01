@@ -49,6 +49,37 @@
     font-weight: 600;
 }
 
+.host-shell .host-confusion {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 6px;
+    margin-left: auto;
+    padding: 4px 8px;
+    border-radius: 6px;
+    color: var(--host-muted);
+    font-size: 13px;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 180ms ease;
+}
+
+.host-confusion strong {
+    color: var(--host-ink);
+    white-space: nowrap;
+}
+
+.host-shell .host-confusion.is-highlighted {
+    background-color: #fff0cb;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .host-shell .host-confusion {
+        transition: none;
+    }
+}
+
 /* 왼쪽 사이드바 */
 
 .host-rail {

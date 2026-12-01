@@ -7,6 +7,7 @@ Table users {
   id bigint [pk, increment]
   email varchar(255) [not null, unique]
   password_hash varchar(255) [not null]
+  email_password_setup_required boolean [not null, default: false]
   name varchar(100) [not null]
   created_at datetime [not null]
   terms_version varchar(16)
