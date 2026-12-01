@@ -36,7 +36,7 @@ class AiQuestionGroupIntegrationTest {
     @Autowired AiQuestionGroupService service;
     @Autowired AiQuestionGroupRepository questions;
     String email;
-    long room, otherRoom, group, opinion, otherGroup, analysis, pendingGroup;
+    long room, otherRoom, group, mixed, opinion, otherGroup, analysis, pendingGroup;
 
     @BeforeEach
     void setUp() {
@@ -49,6 +49,7 @@ class AiQuestionGroupIntegrationTest {
         otherRoom = room(other, "other-" + key, "LIVE");
         analysis = analysis(room);
         group = group(analysis, "QUESTION", "첫 질문");
+        mixed = group(analysis, "MIXED", "Redis를 꼭 도입해야 하나요? 의견도 궁금합니다.");
         opinion = group(analysis, "OPINION", "의견");
         pendingGroup = group(analysis(room, "PENDING"), "QUESTION", "진행 중 질문");
         otherGroup = group(analysis(otherRoom), "QUESTION", "다른 방 질문");
@@ -94,6 +95,20 @@ class AiQuestionGroupIntegrationTest {
                 .content("{\"answered\":true}")).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room).param("limit", "51").with(host()))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void MIXED_그룹은_완료_분석에_저장되고_완료_이벤트에는_포함될_수_있지만_DASH_09_질문_목록과_답변_완료_대상에서는_제외된다() throws Exception {
+        var unanswered = service.list(room, email, "UNANSWERED", 20, null);
+        assertThat(unanswered.questionGroups()).extracting(item -> item.topicGroupId())
+                .containsExactly(group)
+                .doesNotContain(mixed);
+
+        mvc.perform(put(path(room, mixed)).with(host()).with(csrf()).contentType("application/json")
+                        .content("{\"answered\":true}"))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.sql("SELECT answered_at FROM ai_topic_groups WHERE id=?").param(mixed)
+                .query(java.time.LocalDateTime.class).optional()).isEmpty();
     }
 
     @Test
