@@ -2,6 +2,7 @@ package com.react.room.service;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
+import com.react.global.websocket.RoomSubscriptions;
 import com.react.room.entity.LectureParticipant;
 import com.react.room.entity.LectureRoom;
 import com.react.room.entity.LectureRoomStatus;
@@ -12,23 +13,36 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class ParticipantJoinWriteService {
 
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+
+    // 입장 직후 WebSocket 을 연결하기 전까지 정원을 잡아 두는 시간.
+    static final Duration JOIN_GRACE = Duration.ofSeconds(60);
+
     private final LectureRoomRepository roomRepository;
     private final LectureParticipantRepository participantRepository;
+    private final RoomSubscriptions roomSubscriptions;
     private final int maxParticipantsPerRoom;
 
     public ParticipantJoinWriteService(
             LectureRoomRepository roomRepository,
             LectureParticipantRepository participantRepository,
+            RoomSubscriptions roomSubscriptions,
             @Value("${app.limits.max-participants-per-room:50}")
             int maxParticipantsPerRoom
     ) {
         this.roomRepository = roomRepository;
         this.participantRepository = participantRepository;
+        this.roomSubscriptions = roomSubscriptions;
         this.maxParticipantsPerRoom = maxParticipantsPerRoom;
     }
 
@@ -71,10 +85,19 @@ public class ParticipantJoinWriteService {
 
         // 기존 청중의 재입장은 정원에 영향을 주지 않는다.
         // 신규 참여자를 저장할 때만 최대 청중 수를 확인한다.
-        long participantCount =
-                participantRepository.countByLectureRoom_Id(roomId);
+        // 정원은 지금 접속 중인 청중과, 방금 입장해 아직 접속 전일 수 있는 청중을 합쳐 센다.
+        // 다른 브라우저로 다시 들어와 남은 이전 참여자처럼 떠난 기록은 정원을 차지하지 않는다.
+        Set<Long> activeParticipants =
+                new HashSet<>(roomSubscriptions.connectedParticipants(roomId));
 
-        if (participantCount >= maxParticipantsPerRoom) {
+        activeParticipants.addAll(
+                participantRepository.findIdsJoinedSince(
+                        roomId,
+                        LocalDateTime.now(SEOUL).minus(JOIN_GRACE)
+                )
+        );
+
+        if (activeParticipants.size() >= maxParticipantsPerRoom) {
             throw new BusinessException(ErrorCode.ROOM_PARTICIPANT_LIMIT_EXCEEDED);
         }
 
