@@ -1,10 +1,24 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { clearWithdrawnAccount, handleProfileSessionError, profileRequest } from './session.js'
 
 const endpoint = '/auth/me/withdrawal'
+const providerNames = { google: 'Google', naver: '네이버' }
+const returnMessages = {
+  verified: '계정 확인 유효 시간이 지났습니다. 다시 인증해 주세요.',
+  mismatch: '다른 계정을 선택했습니다. 가입할 때 사용한 계정으로 다시 인증해 주세요.',
+  cancelled: '계정 확인을 취소했습니다.',
+  expired: '계정 확인 유효 시간이 지났습니다. 다시 인증해 주세요.',
+  failed: '계정을 확인하지 못했습니다. 다시 시도해 주세요.',
+  unavailable: '현재 소셜 계정 확인을 이용할 수 없습니다. 잠시 후 다시 시도해 주세요.',
+}
 
-export function WithdrawalDialog({ userId, onClose }) {
+export function withdrawalReturnStatus(search) {
+  const value = new URLSearchParams(search).get('withdrawal')
+  return Object.hasOwn(returnMessages, value) ? value : null
+}
+
+export function WithdrawalDialog({ userId, returnStatus, onClose }) {
   const dialog = useRef(null)
   const passwordInput = useRef(null)
   const submitting = useRef(false)
@@ -16,6 +30,14 @@ export function WithdrawalDialog({ userId, onClose }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [uncertain, setUncertain] = useState(false)
+  const provider = summary?.socialProvider
+  const providerName = Object.hasOwn(providerNames, provider) ? providerNames[provider] : null
+  const socialVerified = summary?.socialReauthenticated === true
+  const canConfirm = summary?.liveCount === 0 && !!summary.confirmationToken
+    && (provider ? !!providerName && socialVerified : !!password)
+  const refresh = useCallback(() => {
+    setError(''); setPassword(''); setSummary(null); setRevision(value => value + 1)
+  }, [])
 
   useEffect(() => {
     const element = dialog.current
@@ -31,22 +53,33 @@ export function WithdrawalDialog({ userId, onClose }) {
     })
     return () => { active = false }
   }, [revision, userId])
-  function refresh() {
-    setError(''); setPassword(''); setSummary(null); setRevision(value => value + 1)
-  }
+  useEffect(() => {
+    function restore(event) {
+      if (event.persisted && !uncertain && !submitting.current) refresh()
+    }
+    window.addEventListener('pageshow', restore)
+    return () => window.removeEventListener('pageshow', restore)
+  }, [refresh, uncertain])
   async function submit(event) {
     event.preventDefault()
-    if (submitting.current || !password || !summary?.confirmationToken || summary.liveCount || uncertain) return
+    if (submitting.current || !canConfirm || uncertain) return
     submitting.current = true
     setBusy(true); setError(''); setNotice('')
     try {
-      await profileRequest(userId, endpoint, { method: 'POST', body: { password, confirmationToken: summary.confirmationToken } })
+      const body = { confirmationToken: summary.confirmationToken }
+      if (!provider) body.password = password
+      await profileRequest(userId, endpoint, { method: 'POST', body })
     } catch (e) {
-      setPassword(''); setBusy(false); submitting.current = false
-      if (await handleProfileSessionError(e, userId)) return
+      setPassword('')
+      const sessionHandled = await handleProfileSessionError(e, userId)
+      setBusy(false); submitting.current = false
+      if (sessionHandled) return
       if (e.code === 'INVALID_PASSWORD') {
         setError('현재 비밀번호가 일치하지 않습니다.')
         requestAnimationFrame(() => passwordInput.current?.focus())
+      } else if (e.code === 'SOCIAL_REAUTHENTICATION_REQUIRED') {
+        setNotice('탈퇴하려면 소셜 계정을 다시 확인해 주세요.')
+        refresh()
       } else if (e.code === 'WITHDRAWAL_CHANGED' || e.code === 'LIVE_ROOM_EXISTS') {
         setNotice('강연 기록이 변경되었습니다. 최신 내역을 다시 확인해 주세요.')
         refresh()
@@ -71,12 +104,17 @@ export function WithdrawalDialog({ userId, onClose }) {
           {' '}{summary.liveRoomId && <Link to={`/host/rooms/${summary.liveRoomId}`}>{summary.liveRoomTitle} 강연방으로 이동</Link>}</p>
           : <><p>계정과 위 기록을 영구 삭제합니다. 참여했던 청중도 채팅과 투표 기록을 다시 볼 수 없습니다. 탈퇴 후에는 복구할 수 없습니다.</p>
             <p className="profile-hint">개인 기기에 내려받은 파일은 각 기기에 남습니다.</p>
-            <label htmlFor="withdrawal-password">현재 비밀번호</label>
-            <p className="profile-hint">소셜 가입 후 RE:ACT 비밀번호를 설정한 적이 없다면
-              {' '}<Link to="/forgot-password?returnTo=%2Fhost%2Fprofile">가입 이메일로 비밀번호 설정</Link>을 이용해 주세요.
-              메일의 링크는 소셜 로그인한 이 브라우저에서 열어 주세요.</p>
-            <input ref={passwordInput} id="withdrawal-password" type="password" autoComplete="current-password"
-              value={password} onChange={event => { setPassword(event.target.value); setError('') }} required disabled={busy} />
+            {providerName && socialVerified && <p className="profile-status" role="status">{providerName} 계정 확인을 마쳤습니다. 삭제할 기록을 확인한 뒤 탈퇴를 확정해 주세요.</p>}
+            {providerName && !socialVerified && <>
+              {returnStatus && !notice && <p className="profile-error" role="alert">{returnMessages[returnStatus]}</p>}
+              <p className="profile-hint">탈퇴를 진행하려면 가입할 때 사용한 {providerName} 계정을 확인해 주세요.</p>
+            </>}
+            {provider && !providerName && <p role="alert">계정 인증 방법을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.</p>}
+            {!provider && <>
+              <label htmlFor="withdrawal-password">현재 비밀번호</label>
+              <input ref={passwordInput} id="withdrawal-password" type="password" autoComplete="current-password"
+                value={password} onChange={event => { setPassword(event.target.value); setError('') }} required disabled={busy} />
+            </>}
           </>}
       </>}
       {error && <p className="profile-error" role="alert">{error}</p>}
@@ -84,7 +122,9 @@ export function WithdrawalDialog({ userId, onClose }) {
         <button className="room-secondary" type="button" autoFocus onClick={onClose} disabled={busy}>취소</button>
         {uncertain ? <Link to="/login?returnTo=%2Fhost%2Fprofile" replace>로그인 상태 확인</Link>
           : !summary && error ? <button type="button" onClick={refresh}>다시 불러오기</button>
-          : summary?.liveCount === 0 && <button className="profile-danger" disabled={busy || !password || !summary.confirmationToken}>
+          : summary?.liveCount === 0 && providerName && !socialVerified
+            ? <a className="withdrawal-verify" href={`/api/v1/auth/social/${provider}/withdrawal/start`}>{providerName} 계정 확인</a>
+          : summary?.liveCount === 0 && <button className="profile-danger" disabled={busy || !canConfirm}>
             {busy ? '접수 중…' : '계정과 강연 기록 영구 삭제'}</button>}
       </div>
     </form>

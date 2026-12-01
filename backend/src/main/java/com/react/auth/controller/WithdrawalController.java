@@ -6,6 +6,7 @@ import com.react.auth.security.HostPrincipal;
 import com.react.auth.security.HostSessionCookie;
 import com.react.auth.service.WithdrawalService;
 import com.react.global.response.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -26,15 +27,15 @@ public class WithdrawalController {
     private final HostSessionCookie sessionCookie;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<WithdrawalPreview>> preview(Authentication authentication) {
-        var preview = withdrawals.preview(HostPrincipal.requireUserId(authentication));
+    public ResponseEntity<ApiResponse<WithdrawalPreview>> preview(Authentication authentication, HttpServletRequest request) {
+        var preview = withdrawals.preview(HostPrincipal.requireUserId(authentication), request.getSession(false));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(ApiResponse.of(preview));
     }
 
     @PostMapping
     public ResponseEntity<Void> withdraw(Authentication authentication, @Valid @RequestBody WithdrawalRequest request,
-                                         HttpServletResponse response) {
-        withdrawals.withdraw(HostPrincipal.requireUserId(authentication), request);
+                                         HttpServletRequest servletRequest, HttpServletResponse response) {
+        withdrawals.withdraw(HostPrincipal.requireUserId(authentication), request, servletRequest.getSession(false));
         sessionCookie.expire(response);
         return ResponseEntity.accepted().build();
     }
