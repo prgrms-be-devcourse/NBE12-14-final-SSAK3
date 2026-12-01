@@ -1,7 +1,7 @@
 import { openRoomSocket } from '../ws/roomSocket.js'
 import { endReason, readParticipation } from './participation.js'
 
-export function watchRoom({ code, roomId, onStatus, onEnded, onParticipant, onConnection }) {
+export function watchRoom({ code, roomId, onStatus, onEnded, onParticipant, onConnection, onAudienceCount }) {
   let active = true
   let checking = false
   let needsAnotherCheck = false
@@ -16,6 +16,10 @@ export function watchRoom({ code, roomId, onStatus, onEnded, onParticipant, onCo
         let event
         try { event = JSON.parse(message.body) } catch { return }
         if (event?.data?.roomId !== roomId) return
+        if (event.type === 'AUDIENCE_COUNT_UPDATED') {
+          if (Number.isSafeInteger(event.data.count) && event.data.count >= 0) onAudienceCount?.(event.data.count)
+          return
+        }
         if (event.type === 'ROOM_DELETED') finish('unavailable')
         if (event.type !== 'ROOM_STATUS_CHANGED') return
         if (event.data.status === 'ENDED') finish('ended')

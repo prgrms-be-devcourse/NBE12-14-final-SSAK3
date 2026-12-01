@@ -58,6 +58,9 @@
 .chat-panel .chat-composer p, .chat-panel .chat-feedback { color: #82420e; font-size: 13px; margin: 0; }
 .chat-panel .chat-feedback { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 18px; }
 .chat-panel .chat-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* 왼쪽 요소가 길어도 보내기 버튼은 줄어들지 않고, 왼쪽 요소가 남는 폭 안에서 줄을 바꾼다. */
+.chat-panel .chat-composer-start { flex: 1 1 auto; min-width: 0; margin-right: auto; }
+.chat-panel .chat-composer-start ~ button { flex: none; align-self: flex-start; }
 .chat-panel .chat-actions button, .chat-panel .chat-feedback button {
   margin: 0; width: auto; padding: 7px 12px; border: 0; border-radius: 8px; min-height: 36px;
   background: var(--react-primary); color: white; font: inherit; font-weight: 600;

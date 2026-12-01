@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.react.auth.entity.User;
 import com.react.auth.repository.UserRepository;
+import com.react.global.websocket.RoomSubscriptions;
 import com.react.room.entity.LectureRoom;
 import com.react.room.repository.LectureRoomRepository;
 import com.react.room.service.LectureRoomExpiryScheduler;
@@ -24,6 +25,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -35,6 +37,7 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -44,6 +47,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -84,6 +88,10 @@ class RoomOperationLimitsIntegrationTest {
 
     @Autowired
     private SttSessionService sttService;
+
+    // MockMvc 테스트에는 WebSocket 연결이 없으므로 접속 중인 청중은 테스트에서 정한다.
+    @MockitoBean
+    private RoomSubscriptions roomSubscriptions;
 
     @Value("${app.limits.max-lecture-duration}")
     private Duration maxLectureDuration;
@@ -195,6 +203,48 @@ class RoomOperationLimitsIntegrationTest {
         }
 
         assertThat(participantCount(room)).isEqualTo(50L);
+
+        assertConflict(
+                join(room, "51번째 청중"),
+                "ROOM_PARTICIPANT_LIMIT_EXCEEDED"
+        );
+
+        assertThat(participantCount(room)).isEqualTo(50L);
+    }
+
+    @Test
+    void 접속하지_않고_입장_후_시간이_지난_청중은_정원을_차지하지_않는다()
+            throws Exception {
+
+        RoomRef room = createRoom(createHost());
+
+        for (int i = 1; i <= 50; i++) {
+            assertThat(status(join(room, "청중" + i))).isEqualTo(201);
+        }
+
+        // 다른 브라우저로 다시 들어와 연결이 끊긴 채 남은 기록과 같다.
+        ageParticipants(room);
+
+        assertThat(status(join(room, "다른 브라우저로 다시 들어온 청중")))
+                .isEqualTo(201);
+
+        assertThat(participantCount(room)).isEqualTo(51L);
+    }
+
+    @Test
+    void 접속_중인_청중은_입장한_지_오래되어도_정원에_포함한다()
+            throws Exception {
+
+        RoomRef room = createRoom(createHost());
+
+        for (int i = 1; i <= 50; i++) {
+            assertThat(status(join(room, "청중" + i))).isEqualTo(201);
+        }
+
+        ageParticipants(room);
+
+        when(roomSubscriptions.connectedParticipants(room.id()))
+                .thenReturn(Set.copyOf(participantIds(room)));
 
         assertConflict(
                 join(room, "51번째 청중"),
@@ -747,6 +797,30 @@ class RoomOperationLimitsIntegrationTest {
                 .param(host.getId())
                 .query(Long.class)
                 .single();
+    }
+
+    // 입장 직후 정원을 잡아 두는 시간이 지난 것으로 만든다.
+    private void ageParticipants(RoomRef room) {
+
+        jdbc.sql("""
+                UPDATE lecture_participants
+                SET joined_at = joined_at - INTERVAL 2 MINUTE
+                WHERE lecture_room_id = ?
+                """)
+                .param(room.id())
+                .update();
+    }
+
+    private List<Long> participantIds(RoomRef room) {
+
+        return jdbc.sql("""
+                SELECT id
+                FROM lecture_participants
+                WHERE lecture_room_id = ?
+                """)
+                .param(room.id())
+                .query(Long.class)
+                .list();
     }
 
     private long participantCount(RoomRef room) {

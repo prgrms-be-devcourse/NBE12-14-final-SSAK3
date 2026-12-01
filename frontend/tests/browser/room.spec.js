@@ -123,7 +123,7 @@ test.describe('home live rooms', () => {
   test('home shows all returned rooms in newest-first order with KST start times and opens the selected room in its current state', async ({ page }, testInfo) => {
     const state = await setup(page)
     state.liveRooms = [afternoon, morning]
-    await page.goto('/')
+    await page.goto('/studio')
     const list = page.getByRole('region', { name: '진행 중인 내 강연' })
     await expect(list.getByText(morning.title, { exact: true })).toBeVisible()
     await expect(list.getByText(afternoon.title, { exact: true })).toBeVisible()
@@ -524,6 +524,7 @@ test('desktop invitation opens beside the menu without moving the room, supports
 test('returnTo never redirects to external destinations', async ({ page }) => {
   await setup(page)
   await page.goto('/?returnTo=https://example.com')
+  await page.getByRole('link', { name: '강연자 스튜디오', exact: true }).click()
   await expect(page).toHaveURL(/\/host\/rooms$/)
   await expect(page.getByRole('heading', { name: '강연자 홈', exact: true })).toBeVisible()
 })

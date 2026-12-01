@@ -365,13 +365,17 @@ function demoReview() {
   }
   return {
     summary: [
-      { text: '프록시를 거치는 호출과 클래스 내부 호출을 비교한 뒤 REQUIRED와 REQUIRES_NEW의 트랜잭션 범위를 설명했다.',
+      { text: '프록시를 거치는 호출과 클래스 내부 호출을 비교하고 REQUIRED와 REQUIRES_NEW의 트랜잭션 범위를 설명했음.',
         segmentIds: [5005, 5006, 5013, 5014] },
-      { text: '체크 예외의 롤백 규칙을 살피고, 예외가 바깥 메서드에 전달된 뒤 잡히는 경우를 그림으로 설명했다.',
+      { text: '이어서 체크 예외의 롤백 규칙을 살피고, 바깥 메서드가 예외를 처리해도 롤백되는 과정을 그림으로 설명했음.',
         segmentIds: [5019, 5020, 5022, 5033, 5034] },
-      { text: '주문 저장에 실패했을 때의 보상 작업을 예로 들고, 읽기 전용 옵션과 데이터베이스 격리 수준을 다뤘다.',
+      { text: '마지막으로 주문 저장 실패 시의 보상 작업을 예로 들고 읽기 전용 옵션과 데이터베이스 격리 수준을 다루었음.',
         segmentIds: [5042, 5045, 5050] },
     ],
+    audienceResponse: {
+      text: '체크 예외가 발생했을 때의 커밋 여부와 클래스 내부 호출에 트랜잭션이 적용되는 조건에 관한 질문이 반복되었음. 다음 실습을 고르는 투표에서는 주문과 결제의 롤백 예시가 가장 많은 응답을 받았음.',
+      evidence: [chat(7003), chat(7004), chat(7009), chat(7010), { type: 'POLL_RESULT', id: 603 }],
+    },
     repeatedQuestions: [
       repeatedQuestion('체크 예외가 발생하면 트랜잭션은 커밋되나요?', [7009, 7010], [5021, 5022],
         'IOException을 던지는 메서드를 준비하고 rollbackFor 설정 전후의 저장 결과를 비교해 보세요.'),
@@ -379,15 +383,15 @@ function demoReview() {
         '프록시를 거치는 호출과 같은 클래스 안에서 호출하는 경우를 예제 코드로 나누어 설명해 보세요.'),
     ],
     evaluation: {
-      understood: [{ text: '14시 14분에 한 수강생이 “이제 좀 이해됐어요!”라고 남겼습니다. 어느 설명을 가리키는지는 이 반응만으로 특정하기 어렵습니다.',
+      understood: [{ text: '설명을 이해했다는 반응이 있었으나 해당 수강생이 이해한 주제를 구체적으로 언급하지는 않았음.',
         evidence: [chat(7021)] }],
-      difficult: [{ text: '체크 예외가 발생했을 때의 커밋 여부를 두 명이 물었고, 한 명은 롤백 기준이 헷갈린다고 남겼습니다.',
+      difficult: [{ text: '체크 예외의 커밋 여부를 묻는 질문과 롤백 기준이 헷갈린다는 반응이 함께 나타났음.',
         evidence: [chat(7009), chat(7010), chat(7011)] }],
     },
     plans: [
-      { text: '체크 예외가 발생하는 호출을 먼저 실행해 결과를 확인하고, rollbackFor를 설정해 같은 예제를 다시 실행한다.',
+      { text: '다음 시간에는 체크 예외가 발생하는 코드를 실행하고 rollbackFor 설정 전후의 저장 결과를 비교하는 실습을 제안함.',
         evidence: [chat(7009), chat(7010), chat(7012)] },
-      { text: '격리 수준별 차이를 정리한 표와 두 세션 예제로 팬텀 리드와 갭 락을 설명한다.',
+      { text: '격리 수준별 차이를 표로 정리한 뒤 두 세션에서 팬텀 리드와 갭 락의 동작을 살펴보는 활동을 제안함.',
         evidence: [chat(7027), chat(7028), chat(7029)] },
     ],
   }
@@ -398,19 +402,14 @@ export function demoLessonSheet(content) {
   const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
   const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long' })
   const when = value => clock.format(new Date(value))
-  const totals = polls.map(poll => {
-    const result = pollResults(poll)
-    const choices = result.options.map(o => `${o.content} ${o.count}명 (${o.percentageOfResponses}%)`).join(' · ')
-    return `${when(poll.createdAt)} · ${poll.question} · 응답 ${result.respondedParticipants}/${result.totalParticipants}명 (${result.responseRate}%) · 미응답 ${result.unrespondedParticipants}명 · ${choices}`
-  })
+  const paragraph = items => items.map(item => item.text).join(' ')
   return { sections: [
     { title: '기본 정보', lines: [`수업명 · ${demoRoom.title}`, `강사명 · ${demoUser.name}`,
       `${date.format(new Date(demoRoom.startedAt))} · ${when(demoRoom.startedAt)}–${when(demoRoom.endedAt)} (한국 시간)`,
       '장소 · 미등록', '수강 대상 인원(예정) · 미등록', `실제 입장 인원 · ${participantCount}명`] },
-    { title: '수업 내용', lines: [...review.summary.map(item => item.text), ...content.dataLimitations] },
-    { title: '수강생 반응', lines: [...review.repeatedQuestions.map(group =>
-      `${group.title} · 질문한 수강생 ${group.participantCount}명 · 관련 질문 ${group.requestIds.length}건`), ...totals] },
-    { title: '수업 평가', lines: [...review.evaluation.understood, ...review.evaluation.difficult].map(item => item.text) },
-    { title: '향후 지도 계획', lines: review.plans.map(item => item.text) },
-  ] }
+    { title: '수업 내용', lines: [paragraph(review.summary)] },
+    { title: '수강생 반응', lines: [review.audienceResponse.text] },
+    { title: '수업 평가', lines: [paragraph([...review.evaluation.understood, ...review.evaluation.difficult])] },
+    { title: '향후 지도 계획', lines: [paragraph(review.plans)] },
+  ], recordNote: '수업 내용은 음성 기록이 남아 있는 구간을 바탕으로 작성했음.' }
 }

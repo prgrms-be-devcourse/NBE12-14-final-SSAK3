@@ -94,10 +94,14 @@ public class AuthService {
                         ErrorCode.INVALID_CREDENTIALS
                 ));
 
-        if (user.isEmailPasswordSetupRequired() || !passwordEncoder.matches(
+        // DB Collation과 Redis 이메일 식별 기준의 불일치 방지
+        if (!normalizeEmail(user.getEmail()).equals(email)
+                || user.isEmailPasswordSetupRequired()
+                || !passwordEncoder.matches(
                 request.password(),
                 user.getPasswordHash()
         )) {
+
             throw new BusinessException(
                     ErrorCode.INVALID_CREDENTIALS
             );

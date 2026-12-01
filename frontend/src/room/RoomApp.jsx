@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { RoomWorkspace } from './RoomWorkspace.jsx'
+import { AudienceCountIndicator } from './live/AudienceCountIndicator.jsx'
 import { ConfusionIndicator } from './live/ConfusionIndicator.jsx'
 import { RoomControls } from './RoomControls.jsx'
 import { RoomReportStatus } from './RoomReportStatus.jsx'
@@ -668,7 +669,10 @@ function RoomDetail({ id, userId, shell, logoutNotice }) {
 
   return <RoomShell
       {...shell}
-      headerStatus={live && <ConfusionIndicator roomId={room.roomId} />}
+      headerStatus={live && <>
+        <AudienceCountIndicator roomId={room.roomId} />
+        <ConfusionIndicator roomId={room.roomId} />
+      </>}
       onNavigate={selectMenu}
       canInvite={canInvite}
       inviteOpen={canInvite && inviteOpen}
