@@ -70,23 +70,6 @@
   font-weight: 600;
 }
 
-.studio-preview {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-  padding: 9px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.studio-preview:hover {
-  background: var(--lime);
-  color: var(--forest);
-}
-
 /* 본문 레이아웃 */
 
 .studio-main {
@@ -332,12 +315,6 @@
   margin: 0;
 }
 
-.auth-password-hint {
-  margin: 5px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 /* 로그인, 회원가입, 강연방 입장 버튼 */
 
 .auth-app .auth-submit {
@@ -390,6 +367,63 @@
 
 .studio-form > .auth-text-button {
   justify-self: start;
+}
+
+.auth-recovery, .auth-providers, .auth-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.auth-recovery, .auth-divider {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.auth-recovery a:hover, .auth-provider:hover { text-decoration: underline; }
+.recovery-back { margin-top: 20px; }
+.auth-divider { margin: 22px 0 12px; }
+.auth-divider::before, .auth-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
+
+.auth-providers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 17px; }
+.auth-app .auth-provider {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border: 1px solid #747775;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: white;
+  color: #1f1f1f;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.auth-provider-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.auth-provider-naver .auth-provider-mark {
+  background-image: url('/images/naver-login.png');
+  background-size: 48px;
+}
+.auth-provider-google { font-family: "Google Sans", Arial, Pretendard, sans-serif; }
+.auth-provider-google .auth-provider-mark {
+  background-image: url('/images/google-g.png');
+  background-size: contain;
+}
+@media (max-width: 420px) {
+  .auth-providers { grid-template-columns: 1fr; }
 }
 
 /* 세션 및 참여 코드 안내 */
@@ -547,12 +581,6 @@
 
   .studio-descriptor {
     display: none;
-  }
-
-  .studio-preview {
-    gap: 5px;
-    padding: 7px 10px;
-    font-size: 12px;
   }
 
   .studio-main {

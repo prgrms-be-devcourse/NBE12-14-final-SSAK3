@@ -1,6 +1,7 @@
 package com.react.auth.security;
 
 import com.react.auth.event.AccountWithdrawn;
+import com.react.auth.event.PasswordChanged;
 import com.react.auth.repository.UserRepository;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
@@ -47,9 +48,18 @@ public class HostSessions {
 
     @TransactionalEventListener
     public void revoke(AccountWithdrawn event) {
+        revokeSessions(event.userId());
+    }
+
+    @TransactionalEventListener
+    public void revoke(PasswordChanged event) {
+        revokeSessions(event.userId());
+    }
+
+    private void revokeSessions(long userId) {
         List<Binding> sessions;
         synchronized (accounts) {
-            Account account = accounts.remove(event.userId());
+            Account account = accounts.remove(userId);
             if (account == null) return;
             account.withdrawn = true;
             sessions = List.copyOf(account.sessions);

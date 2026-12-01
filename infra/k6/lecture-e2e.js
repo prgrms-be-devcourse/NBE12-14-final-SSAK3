@@ -101,7 +101,8 @@ export function setup() {
         const email = `e2e-${RUN_ID}-${i}@example.test`;
         let token = csrf(jar);
         let r = http.post(`${BASE_URL}/api/v1/auth/signup`,
-            JSON.stringify({ email, password: PASSWORD, name: `E2E 강연자${i}` }), json(token, jar));
+            JSON.stringify({ email, password: PASSWORD, name: `E2E 강연자${i}`, verificationToken: `fixture-${email}`,
+                termsVersion: '2026-11-30', privacyVersion: '2026-11-30' }), json(token, jar));
         if (r.status !== 201) throw new Error(`signup ${r.status} ${r.body}`);
         token = csrf(jar);
         r = http.post(`${BASE_URL}/api/v1/auth/login`, JSON.stringify({ email, password: PASSWORD }), json(token, jar));

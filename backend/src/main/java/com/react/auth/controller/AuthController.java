@@ -7,9 +7,8 @@ import com.react.auth.dto.SignupResponse;
 import com.react.auth.service.AuthService;
 import com.react.auth.security.HostPrincipal;
 import com.react.auth.security.HostSessionCookie;
-import com.react.auth.security.HostSessions;
+import com.react.auth.security.HostLogin;
 import com.react.global.response.ApiResponse;
-import com.react.global.websocket.HttpSessionWebSocketLinks;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -17,15 +16,11 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -33,9 +28,8 @@ import java.util.List;
 public class AuthController {
 
     private final AuthService authService;
-    private final SecurityContextRepository securityContextRepository;
+    private final HostLogin hostLogin;
     private final HostSessionCookie sessionCookie;
-    private final HostSessions hostSessions;
 
     @PostMapping("/signup")
     public ResponseEntity<ApiResponse<SignupResponse>> signup(
@@ -49,6 +43,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
+    @Transactional
     public ApiResponse<LoginResponse> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest,
@@ -56,30 +51,7 @@ public class AuthController {
     ) {
         LoginResponse response = authService.login(request);
 
-        Authentication authentication =
-                UsernamePasswordAuthenticationToken.authenticated(
-                        new HostPrincipal(response.userId(), response.email()),
-                        null,
-                        List.of(
-                                new SimpleGrantedAuthority("ROLE_HOST")
-                        )
-                );
-
-        SecurityContext context =
-                SecurityContextHolder.createEmptyContext();
-
-        context.setAuthentication(authentication);
-        HttpSession existingSession = servletRequest.getSession(false);
-        HttpSession session = servletRequest.getSession(true);
-        synchronized (session) {
-            if (existingSession != null) {
-                session.removeAttribute(HttpSessionWebSocketLinks.SESSION_ATTRIBUTE);
-                servletRequest.changeSessionId();
-            }
-            hostSessions.bind(session, response.userId());
-            SecurityContextHolder.setContext(context);
-            securityContextRepository.saveContext(context, servletRequest, servletResponse);
-        }
+        hostLogin.signIn(response, servletRequest, servletResponse);
 
         return ApiResponse.of(response);
     }
