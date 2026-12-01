@@ -84,6 +84,19 @@ public class SocialProviderClient {
     }
 
     public URI authorization(Provider provider, String state, String verifier) {
+        return authorizationRequest(provider, state, verifier).build().encode().toUri();
+    }
+
+    public URI withdrawalAuthorization(Provider provider, String state, String verifier) {
+        var uri = authorizationRequest(provider, state, verifier);
+        switch (provider) {
+            case NAVER -> uri.queryParam("auth_type", "reauthenticate");
+            case GOOGLE -> uri.queryParam("prompt", "select_account");
+        }
+        return uri.build().encode().toUri();
+    }
+
+    private UriComponentsBuilder authorizationRequest(Provider provider, String state, String verifier) {
         var uri = UriComponentsBuilder.fromUriString(provider.authorization)
                 .queryParam("response_type", "code").queryParam("client_id", setting(provider, "CLIENT_ID"))
                 .queryParam("redirect_uri", callback(provider)).queryParam("state", state);
@@ -91,7 +104,7 @@ public class SocialProviderClient {
             uri.queryParam("scope", "openid email profile");
             uri.queryParam("code_challenge", challenge(verifier)).queryParam("code_challenge_method", "S256");
         }
-        return uri.build().encode().toUri();
+        return uri;
     }
 
     public Profile exchange(Provider provider, String code, String state, String verifier) {

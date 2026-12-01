@@ -42,6 +42,8 @@ public class SecurityConfig {
     ) throws Exception {
 
         var openAiWebhook = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/webhooks/openai");
+        var withdrawalStart = PathPatternRequestMatcher.withDefaults()
+                .matcher(HttpMethod.GET, "/api/v1/auth/social/{provider}/withdrawal/start");
         return http
                 .addFilterAfter(new HostSessionFilter(), SecurityContextHolderFilter.class)
                 .csrf(csrf -> csrf
@@ -61,12 +63,13 @@ public class SecurityConfig {
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(
-                                (request, response, exception) ->
-                                        writeError(
-                                                response,
-                                                ErrorCode.UNAUTHENTICATED,
-                                                objectMapper
-                                        )
+                                (request, response, exception) -> {
+                                    if (withdrawalStart.matches(request)) {
+                                        response.sendRedirect("/login?returnTo=%2Fhost%2Fprofile");
+                                        return;
+                                    }
+                                    writeError(response, ErrorCode.UNAUTHENTICATED, objectMapper);
+                                }
                         )
                         .accessDeniedHandler(
                                 (request, response, exception) ->

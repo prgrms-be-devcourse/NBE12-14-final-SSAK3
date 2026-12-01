@@ -27,6 +27,9 @@
 .profile-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .profile-dialog { line-height: 1.6; }
 .profile-dialog .profile-danger { background: var(--react-danger); }
+.profile-dialog .withdrawal-verify { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px;
+  border-radius: 8px; background: var(--react-primary); color: white; text-decoration: none; font-weight: 600; }
+.profile-dialog .withdrawal-verify:focus-visible { outline: 3px solid var(--react-focus); outline-offset: 3px; }
 .profile-dialog p { margin: 14px 0; }
 @media (max-width: 560px) {
   .profile-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
