@@ -428,7 +428,7 @@ public class LectureRoomService {
     }
 
     // 강연방 소유자 확인 (조회용)
-    private LectureRoom findOwnedRoom(
+    LectureRoom findOwnedRoom(
             Long roomId,
             Authentication authentication
     ) {

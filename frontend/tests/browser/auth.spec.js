@@ -77,6 +77,8 @@ test('signup hands only email to login and retains return target without automat
   await expect(page.getByLabel('이메일')).toHaveValue('host@example.com')
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveValue('')
   expect(state.posts).toHaveLength(3)
+  expect(state.posts[0]).toEqual({ path: '/api/v1/auth/email/send', body: { email: 'host@example.com' } })
+  expect(state.posts[1]).toEqual({ path: '/api/v1/auth/email/verify', body: { email: 'host@example.com', code: '123456' } })
   expect(state.posts[2].body).toEqual({ email: 'host@example.com', name: '강연자', password: 'password123',
     verificationToken: 'email-proof', termsVersion: '2026-11-30', privacyVersion: '2026-11-30' })
   const persisted = await page.evaluate(() => JSON.stringify({ history: history.state, local: { ...localStorage }, session: { ...sessionStorage } }))

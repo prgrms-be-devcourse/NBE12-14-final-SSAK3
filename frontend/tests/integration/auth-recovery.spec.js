@@ -41,7 +41,7 @@ test('메일로 아이디를 확인하고 비밀번호를 한 번 변경하면 �
     await expect.poll(async () => (await signedIn.request.get('/api/v1/auth/me')).status()).toBe(401)
     const replay = await guest.newPage()
     await submitNewPassword(replay, randomUUID())
-    await expect(replay.getByRole('alert')).toContainText('유효한 재설정 링크가 필요합니다.')
+    await expect(replay.getByRole('alert')).toContainText('재설정 링크를 사용할 수 없습니다.')
 
     await page.getByRole('link', { name: '로그인으로 돌아가기' }).click()
     await page.getByLabel('이메일', { exact: true }).fill(email)

@@ -135,8 +135,11 @@ public class SecurityConfig {
                         // HOST_SESSION 로그인이 없어도 요청이 Controller에 도달해야 한다.
                         .requestMatchers(
                                 HttpMethod.GET,
-                                "/api/v1/rooms/*/participants/me"
+                                "/api/v1/rooms/*/participants/me",
+                                "/api/v1/rooms/*/confusion-signals/me"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/rooms/*/confusion-signals/me").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/rooms/*/confusion-signals").hasRole("HOST")
 
                         // 청중 투표 응답·내 응답 조회·투표 목록: 방별 PARTICIPANT_SESSION 쿠키는
                         // Controller 에서 검증한다(목록은 HOST 세션도 허용). CSRF 는 그대로 적용한다.

@@ -68,25 +68,27 @@ class StompSubscribeInterceptorTest {
                 .isInstanceOf(BusinessException.class);
     }
 
-    @Test
-    void 강연자는_본인_방의_AI_채널을_구독할_수_있다() {
+    @ParameterizedTest
+    @ValueSource(strings = {"/topic/rooms/10/ai", "/topic/rooms/10/confusion-signals"})
+    void 강연자는_본인_방의_청중_분석과_헷갈림_인원을_구독할_수_있다(String destination) {
         when(actors.resolveChat(eq(10L), any(SimpMessageHeaderAccessor.class)))
                 .thenReturn(StompActor.host(1L));
 
         Message<byte[]> message = subscribeMessage(
-                "/topic/rooms/10/ai", "HOST"
+                destination, "HOST"
         );
 
         assertThat(interceptor.preSend(message, channel)).isSameAs(message);
     }
 
-    @Test
-    void 청중은_AI_채널을_구독할_수_없다() {
+    @ParameterizedTest
+    @ValueSource(strings = {"/topic/rooms/10/ai", "/topic/rooms/10/confusion-signals"})
+    void 청중은_청중_분석과_헷갈림_인원을_구독할_수_없다(String destination) {
         when(actors.resolveChat(eq(10L), any(SimpMessageHeaderAccessor.class)))
                 .thenReturn(StompActor.participant(2L));
 
         Message<byte[]> message = subscribeMessage(
-                "/topic/rooms/10/ai", "PARTICIPANT"
+                destination, "PARTICIPANT"
         );
 
         assertThatThrownBy(() -> interceptor.preSend(message, channel))

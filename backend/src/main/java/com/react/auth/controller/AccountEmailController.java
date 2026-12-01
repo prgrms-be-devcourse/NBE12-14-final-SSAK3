@@ -1,6 +1,7 @@
 package com.react.auth.controller;
 
 import com.react.auth.service.AccountEmailService;
+import com.react.auth.security.HostPrincipal;
 import com.react.global.response.ApiResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -9,6 +10,7 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -43,13 +45,18 @@ public class AccountEmailController {
 
     @PostMapping("/password/forgot")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void forgot(@Valid @RequestBody Address request) {
-        emails.requestReset(request.email());
+    public void forgot(@Valid @RequestBody Address request, Authentication authentication) {
+        emails.requestReset(request.email(), hostId(authentication));
     }
 
     @PostMapping("/password/reset")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void reset(@Valid @RequestBody PasswordReset request) {
-        emails.resetPassword(request.token(), request.password());
+    public void reset(@Valid @RequestBody PasswordReset request, Authentication authentication) {
+        emails.resetPassword(request.token(), request.password(), hostId(authentication));
+    }
+
+    private static Long hostId(Authentication authentication) {
+        if (authentication == null || !(authentication.getPrincipal() instanceof HostPrincipal)) return null;
+        return HostPrincipal.requireUserId(authentication);
     }
 }

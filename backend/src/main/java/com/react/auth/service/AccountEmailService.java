@@ -79,34 +79,48 @@ public class AccountEmailService {
         mail.requireConfigured();
         reserve("find", email);
         String body = exactAccount(users.findByEmail(email), email)
+                .filter(user -> !user.isEmailPasswordSetupRequired())
                 .map(user -> "강연자 로그인에 사용하는 이메일은 " + user.getEmail() + "입니다.").orElse(null);
         mail.sendRecoveryAfterCommit(email, "가입 이메일 안내", body);
     }
 
-    public void requestReset(String address) {
+    public void requestReset(String address, Long signedInUserId) {
         String email = AuthService.normalizeEmail(address);
         mail.requireConfigured();
         if (publicUrl.isBlank()) throw new BusinessException(ErrorCode.MAIL_UNAVAILABLE);
         // 탈퇴·재설정과 같은 순서로 계정을 먼저 잠그고 해당 계정에 속한 토큰을 변경한다.
         Optional<User> account = exactAccount(users.findForEmailAuthentication(email), email);
-        String key = reserve("reset", email);
-        String body = account.map(user -> {
+        Optional<User> recipient = account.filter(user -> maySetPassword(user, signedInUserId));
+        String purpose = "reset";
+        if (account.filter(User::isEmailPasswordSetupRequired).isPresent()) {
+            // 다른 브라우저의 복구 요청은 소유자의 첫 설정 링크와 재발송 대기에 영향을 주지 않는다.
+            purpose = recipient.isPresent() ? "password-setup" : "password-setup-unavailable";
+        }
+        String key = reserve(purpose, email);
+        String body = recipient.map(user -> {
             String secret = token();
             challenges.storeReset(key, digest(secret), user.getId());
-            return "아래 링크에서 15분 이내에 새 비밀번호를 설정해 주세요.\n"
+            String instruction = user.isEmailPasswordSetupRequired()
+                    ? "이 소셜 계정으로 로그인한 브라우저에서 아래 링크를 열고 15분 이내에 첫 비밀번호를 설정해 주세요."
+                    : "아래 링크에서 15분 이내에 새 비밀번호를 설정해 주세요.";
+            return instruction + "\n"
                     + publicUrl + "/reset-password#token=" + secret + "\n직접 요청하지 않았다면 이 메일을 무시해 주세요.";
         }).orElse(null);
         mail.sendRecoveryAfterCommit(email, "비밀번호 재설정", body);
     }
 
-    public void resetPassword(String secret, String password) {
+    public void resetPassword(String secret, String password, Long signedInUserId) {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw new BusinessException(ErrorCode.INVALID_INPUT);
         String tokenHash = digest(secret);
         long userId = challenges.resetUser(tokenHash).orElseThrow(AccountEmailService::invalidReset);
         User user = users.findForUpdate(userId).orElseThrow(AccountEmailService::invalidReset);
-        if (!challenges.consumeReset(tokenHash, userId)) throw invalidReset();
+        if (!maySetPassword(user, signedInUserId) || !challenges.consumeReset(tokenHash, userId)) throw invalidReset();
         user.changePasswordHash(passwords.encode(password));
         events.publishEvent(new PasswordChanged(userId));
+    }
+
+    private static boolean maySetPassword(User user, Long signedInUserId) {
+        return !user.isEmailPasswordSetupRequired() || user.getId().equals(signedInUserId);
     }
 
     private Optional<User> exactAccount(Optional<User> candidate, String email) {

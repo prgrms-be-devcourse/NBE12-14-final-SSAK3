@@ -24,6 +24,7 @@ async function setup(page, context, { poll }) {
     if (path === '/api/v1/auth/csrf') return ok({ headerName: 'X-CSRF-TOKEN', token: 'test-csrf-token' })
     if (path === '/api/v1/public/rooms/WORKSHOP') return ok({ roomId, title: '실시간 투표 강연', status: 'LIVE', canJoin: true })
     if (path === `${base}/participants/me`) return ok({ roomId, participantId: 7, nickname: '청중', joinedAt: '2026-11-21T01:00:00Z' })
+    if (path === `${base}/confusion-signals/me`) return ok({ expiresAt: null, serverTime: Date.now() })
     if (path === `${base}/messages`) return ok({ messages: [], nextCursor: null, hasNext: false })
     if (path === `${base}/polls`) {
       state.listReads++

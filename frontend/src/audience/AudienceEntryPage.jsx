@@ -6,6 +6,7 @@ import { UnderstandingCheck } from '../poll/UnderstandingCheck.jsx'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { randomUuid } from '../uuid.js'
+import { ConfusionSignal } from './ConfusionSignal.jsx'
 import { clearAttempt, endReason, joinRoom, loadAttempt, readParticipation, saveAttempt } from './participation.js'
 import { watchRoom } from './watchRoom.js'
 import './participation.css'
@@ -233,6 +234,12 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
     </p>}
 
     {live ? <>
+      <ConfusionSignal
+          key={participant.participantId}
+          roomId={room.roomId}
+          connected={connected}
+          onAccessError={() => watcher.current?.reconcile()}
+      />
       <nav className="participation-jumps" aria-label="청중 참여 도구">
         <a href="#audience-votes">
           <Icon name="chart" size={16} />투표
