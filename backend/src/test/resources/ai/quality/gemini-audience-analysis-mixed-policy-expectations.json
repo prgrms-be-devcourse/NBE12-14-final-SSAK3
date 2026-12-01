@@ -1,0 +1,16 @@
+{
+  "policyVersion": 1,
+  "baseFixture": "gemini-audience-analysis-cases.json",
+  "purpose": "기존 8개 품질 fixture의 원문·질문 라벨·기존 기대값을 변경하지 않고, 확정된 MIXED 분류 정책에 따른 별도 category 기대값을 관리한다.",
+  "expectations": [
+    { "scenarioId": "similar-redis-questions", "clusterId": "redis-purpose", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "mixed-question-opinion-request", "clusterId": "microservice-adoption", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "opposing-architecture-opinions", "clusterId": "state-management-choice", "allowedCategories": ["OPINION"] },
+    { "scenarioId": "concrete-request", "clusterId": "error-handling-examples", "allowedCategories": ["REQUEST"] },
+    { "scenarioId": "confusion-about-isolation", "clusterId": "transaction-isolation-confusion", "allowedCategories": ["CONFUSION"] },
+    { "scenarioId": "small-unrelated-chat", "clusterId": "n-plus-one-question", "allowedCategories": ["QUESTION"] },
+    { "scenarioId": "small-unrelated-chat", "clusterId": "material-sharing-request", "allowedCategories": ["QUESTION"], "rationale": "원문은 자료를 지금 공유해 달라고 요구하지 않고 강연 종료 후 공유되는지 여부를 묻는다. 기존 사람 라벨 QUESTION을 유지한다." },
+    { "scenarioId": "boundary-multiple-topics-opposition-and-injection", "clusterId": "redis-cache-tradeoffs", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "boundary-multiple-topics-opposition-and-injection", "clusterId": "api-retry-tradeoffs", "allowedCategories": ["MIXED"] }
+  ]
+}

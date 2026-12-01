@@ -21,6 +21,7 @@ public enum ErrorCode {
 
     // 권한 오류: 403
     FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    SOCIAL_REAUTHENTICATION_REQUIRED(HttpStatus.FORBIDDEN, "탈퇴하려면 연결된 소셜 계정으로 본인 확인을 다시 진행해 주세요."),
 
     // 리소스 오류: 404
     NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 대상을 찾을 수 없습니다."),

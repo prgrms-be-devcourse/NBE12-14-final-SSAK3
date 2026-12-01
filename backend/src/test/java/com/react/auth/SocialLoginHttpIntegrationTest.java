@@ -66,11 +66,7 @@ class SocialLoginHttpIntegrationTest {
         try {
             assertThat(callback(provider)).isEqualTo("/social-signup");
             String firstAnonymousSession = sessionCookie();
-            JsonNode pending = data(get("/social/pending"));
-            assertThat(pending.path("email").asText()).isEqualTo(email);
-            var form = Map.of("name", "강연자", "termsVersion", User.TERMS_VERSION,
-                    "privacyVersion", User.PRIVACY_VERSION, "pendingToken", pending.path("pendingToken").asText());
-            assertThat(data(post("/social/complete", form)).path("returnTo").asText()).isEqualTo("/host/rooms/history");
+            completeSignup(email);
             assertThat(sessionCookie()).isNotEqualTo(firstAnonymousSession);
             JsonNode firstUser = data(get("/me"));
             assertThat(firstUser.path("email").asText()).isEqualTo(email);
@@ -88,14 +84,82 @@ class SocialLoginHttpIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(Provider.class)
+    void withdrawsOnlyAfterTheOriginalSocialAccountReturnsAndTheHostConfirms(Provider provider) throws Exception {
+        String subject = UUID.randomUUID().toString();
+        String email = subject + "@example.test";
+        when(providers.configured(provider)).thenReturn(true);
+        when(providers.authorization(eq(provider), anyString(), anyString())).thenAnswer(call ->
+                URI.create("https://provider.example.test/authorize?state=" + call.getArgument(1, String.class)));
+        when(providers.withdrawalAuthorization(eq(provider), anyString(), anyString())).thenAnswer(call ->
+                URI.create("https://provider.example.test/reauth?state=" + call.getArgument(1, String.class)));
+        when(providers.exchange(eq(provider), eq("test-code"), anyString(), anyString())).thenReturn(
+                new Profile(provider, subject, "강연자", email));
+        when(providers.exchange(eq(provider), eq("different-account"), anyString(), anyString())).thenReturn(
+                new Profile(provider, "other-" + subject, "강연자", email));
+        when(providers.exchange(eq(provider), eq("original-account"), anyString(), anyString())).thenReturn(
+                new Profile(provider, subject, "새 이름", ""));
+
+        String withdrawal = "/me/withdrawal";
+        String profile = "/host/profile?tab=account&withdrawal=";
+        try {
+            var anonymous = get("/social/" + provider.key() + "/withdrawal/start");
+            assertThat(anonymous.statusCode()).isEqualTo(302);
+            assertThat(anonymous.headers().firstValue("Location").orElseThrow())
+                    .endsWith("/login?returnTo=%2Fhost%2Fprofile");
+            assertThat(callback(provider)).isEqualTo("/social-signup");
+            completeSignup(email);
+            String signedInSession = sessionCookie();
+            long userId = data(get("/me")).required("userId").asLong();
+            JsonNode preview = data(get(withdrawal));
+            assertThat(preview.required("socialProvider").asText()).isEqualTo(provider.key());
+            assertThat(preview.required("socialReauthenticated").asBoolean()).isFalse();
+            var confirmation = Map.of("confirmationToken", preview.required("confirmationToken").asText());
+            assertThat(post(withdrawal, confirmation).statusCode()).isEqualTo(403);
+
+            assertThat(authorize(provider, "/withdrawal/start", "different-account").toString())
+                    .isEqualTo(profile + "mismatch");
+            assertThat(post(withdrawal, confirmation).statusCode()).isEqualTo(403);
+            assertThat(data(get("/me")).required("userId").asLong()).isEqualTo(userId);
+
+            assertThat(authorize(provider, "/withdrawal/start", "original-account").toString())
+                    .isEqualTo(profile + "verified");
+            assertThat(sessionCookie()).isEqualTo(signedInSession);
+            assertThat(data(get("/me")).required("userId").asLong()).isEqualTo(userId);
+            JsonNode confirmed = data(get(withdrawal));
+            assertThat(confirmed.required("socialReauthenticated").asBoolean()).isTrue();
+            assertThat(post(withdrawal, Map.of("confirmationToken", confirmed.required("confirmationToken").asText()))
+                    .statusCode()).isEqualTo(202);
+            assertThat(get("/me").statusCode()).isEqualTo(401);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM users WHERE id=?").param(userId).query(Long.class).single())
+                    .isZero();
+        } finally {
+            jdbc.sql("DELETE FROM users WHERE email=?").param(email).update();
+            browser.close();
+        }
+    }
+
+    private void completeSignup(String email) throws Exception {
+        JsonNode pending = data(get("/social/pending"));
+        assertThat(pending.required("email").asText()).isEqualTo(email);
+        var form = Map.of("name", "강연자", "termsVersion", User.TERMS_VERSION,
+                "privacyVersion", User.PRIVACY_VERSION, "pendingToken", pending.required("pendingToken").asText());
+        assertThat(data(post("/social/complete", form)).required("returnTo").asText()).isEqualTo("/host/rooms/history");
+    }
+
     private String callback(Provider provider) throws Exception {
+        return authorize(provider, "/start?returnTo=%2Fhost%2Frooms%2Fhistory", "test-code").getPath();
+    }
+
+    private URI authorize(Provider provider, String startPath, String code) throws Exception {
         String path = "/social/" + provider.key();
-        var start = get(path + "/start?returnTo=%2Fhost%2Frooms%2Fhistory");
+        var start = get(path + startPath);
         assertThat(start.statusCode()).isEqualTo(302);
         URI authorization = URI.create(start.headers().firstValue("Location").orElseThrow());
-        var response = get(path + "/callback?" + authorization.getQuery() + "&code=test-code");
+        var response = get(path + "/callback?" + authorization.getQuery() + "&code=" + code);
         assertThat(response.statusCode()).isEqualTo(302);
-        return URI.create(response.headers().firstValue("Location").orElseThrow()).getPath();
+        return URI.create(response.headers().firstValue("Location").orElseThrow());
     }
 
     private String sessionCookie() {

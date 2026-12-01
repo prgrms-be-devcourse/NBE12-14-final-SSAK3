@@ -118,9 +118,16 @@ Response — 200 OK
 
 ### [AUTH-07] 회원 탈퇴
 
-`GET /api/v1/auth/me/withdrawal`은 현재 계정에 속한 강연방과 보고서를 조회한다. `data`의 필드는 `readyCount`, `liveCount`, `endedCount`, `reportCount`, `liveRoomId`, `liveRoomTitle`, `confirmationToken`이다. 진행 중인 강연이 없으면 방 ID와 제목은 null이다.
+`GET /api/v1/auth/me/withdrawal`은 현재 계정의 삭제 범위(`readyCount`, `liveCount`, `endedCount`, `reportCount`, `liveRoomId`, `liveRoomTitle`, `confirmationToken`)와 인증 상태(`socialProvider`, `socialReauthenticated`)를 반환한다. 진행 중인 강연이 없으면 방 ID와 제목은 null이다.
 
-`POST /api/v1/auth/me/withdrawal`은 현재 `password`와 안내에서 받은 `confirmationToken`을 JSON으로 받는다. 비밀번호 오류는 `400 INVALID_PASSWORD`, 진행 중인 강연은 `409 LIVE_ROOM_EXISTS`, 삭제 범위 변경은 `409 WITHDRAWAL_CHANGED`다. 충돌 시 안내를 다시 조회한다.
+| 가입 방식 | 본인 확인 | 최종 요청 본문 |
+| --- | --- | --- |
+| 이메일 (`socialProvider: null`) | 현재 RE:ACT 비밀번호 입력 | `{"confirmationToken":"…","password":"…"}` |
+| 소셜 (`socialProvider: "naver"` 또는 `"google"`) | 로그인된 브라우저에서 `GET /api/v1/auth/social/{provider}/withdrawal/start`로 이동 | `{"confirmationToken":"…"}` |
+
+소셜 탈퇴는 기존 로그인 콜백 URL을 사용한다. 서버는 해당 요청을 시작한 세션과 가입 시 연결한 제공자·계정 식별자를 확인한다. 네이버는 재인증을 요청하고 구글은 계정 선택을 요청한다. 콜백은 결과를 표시할 프로필 화면으로 돌려보낸다. 화면은 안내를 다시 조회해 서버의 `socialReauthenticated` 값을 확인한다. 성공한 확인은 같은 세션에서 5분 동안 한 번의 탈퇴에 사용할 수 있다.
+
+사용자가 최종 확인하면 `POST /api/v1/auth/me/withdrawal`에 위 본문과 CSRF 토큰을 보낸다. 비밀번호 오류는 `400 INVALID_PASSWORD`, 소셜 재인증이 필요하면 `403 SOCIAL_REAUTHENTICATION_REQUIRED`, 진행 중인 강연은 `409 LIVE_ROOM_EXISTS`, 삭제 범위 변경은 `409 WITHDRAWAL_CHANGED`다. 충돌 시 안내를 다시 조회한다.
 
 서버는 본인 계정·사진과 소유 강연방·채팅·투표·발언·분석·보고서를 함께 삭제한다. 커밋 후 세션과 관련 실시간 연결을 무효화하고 202를 반환한다. 이전 계정으로 생성한 외부 보고서 응답은 기존 작업자가 정리하며 뒤늦게 도착해도 기록을 복구하지 않는다. 같은 이메일로 재가입하면 새 계정 ID가 부여된다.
 
