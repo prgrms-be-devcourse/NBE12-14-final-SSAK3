@@ -4,9 +4,14 @@ const koreanClock = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit',
 })
 
-export function ClockTime({ value }) {
+const koreanMinute = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+})
+
+export function ClockTime({ value, minute = false }) {
   const date = new Date(value)
   if (!value || !Number.isFinite(date.getTime())) return '시각 확인 필요'
+  if (minute) return <time dateTime={value}>{koreanMinute.format(date)}</time>
   const fraction = date.getMilliseconds() ? `.${String(date.getMilliseconds()).padStart(3, '0')}` : ''
   return <time dateTime={value}>{koreanClock.format(date)}{fraction}</time>
 }

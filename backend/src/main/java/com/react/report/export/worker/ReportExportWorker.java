@@ -5,6 +5,7 @@ import com.react.report.export.ExportFiles;
 import com.react.report.export.ExportWorkerStore;
 import com.react.report.export.ExportWorkerStore.Work;
 import com.react.report.export.pdf.PdfReportRenderer;
+import com.react.report.service.LessonSheetService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,6 +26,7 @@ class ReportExportWorker {
     private final ExportFiles files;
     private final ReportExportQueue queue;
     private final PdfReportRenderer renderer;
+    private final LessonSheetService lessonSheets;
     private final ObjectMapper mapper;
     private volatile Lease activeLease;
 
@@ -50,7 +52,9 @@ class ReportExportWorker {
         try {
             try {
                 Files.createDirectories(files.root());
-                renderer.render(work.title(), work.startedAt(), work.generatedAt(), mapper.readTree(work.content()), partial);
+                var content = mapper.readTree(work.content());
+                var sheet = lessonSheets.forReport(content);
+                renderer.render(work.title(), work.startedAt(), work.generatedAt(), content, sheet, partial);
                 Files.move(partial, output);
             } catch (IOException | RuntimeException e) {
                 log.warn("PDF conversion failed for item {} on attempt {} ({})",

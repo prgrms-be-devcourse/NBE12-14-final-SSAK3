@@ -129,12 +129,12 @@ class ReportFollowUpTest {
     @Test
     void 전체_채팅을_검토해_질문이_없는_경우와_청중_기록이_전혀_없는_경우() {
         assertThat(generate(draft()).at("/followUp/status").textValue()).isEqualTo("NO_QUESTIONS");
-        var stt = new SttRecordsView(1, List.of(segment(20, 1, 2)), List.of());
-        var input = new ReportInput(1, start, end, stt, List.of(), List.of(), List.of());
-        var sttOnly = generate(input, null);
+        var noEvidence = new ReportInput(1, start, end, new SttRecordsView(1, List.of(), List.of()),
+                List.of(), List.of(), List.of());
+        var empty = generate(noEvidence, null);
         assertThat(calls.get()).isEqualTo(1);
-        assertThat(sttOnly.at("/followUp/status").textValue()).isEqualTo("NO_QUESTIONS");
-        assertThat(sttOnly.at("/timeline/0/sttSegments")).hasSize(1);
+        assertThat(empty.at("/followUp/status").textValue()).isEqualTo("NO_QUESTIONS");
+        assertThat(empty.at("/review/summary")).isEmpty();
     }
 
     private ObjectNode repeatedQuestion() {

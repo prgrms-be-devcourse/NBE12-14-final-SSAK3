@@ -111,13 +111,21 @@ class BackgroundReportWorkflowIntegrationTest {
     }
 
     @Test
-    void 저장된_ID만으로_재시작_후_당시_입력으로_복구하고_삭제_실패도_재처리한다() {
+    void 저장된_ID만으로_재시작_후_당시_입력으로_복구하고_삭제_실패도_재처리한다() throws Exception {
+        long chatId = jdbc.sql("SELECT id FROM chat_messages WHERE lecture_room_id=?")
+                .param(room).query(Long.class).single();
+        var draft = mapper.readTree("""
+                {"review":{"summary":[],"evaluation":{"understood":[],"difficult":[]},"plans":[]},
+                 "followUp":{"reviewedChatIds":[%d],"groups":[]}}
+                """.formatted(chatId));
+        when(provider.draft(any())).thenReturn(draft);
         String id = "resp_known";
         queueSubmission(id);
         var receipt = requests.request(room, EMAIL);
         worker.check(room);
         assertThat(query.status(room, EMAIL).status()).isEqualTo(ReportReceipt.Status.PROCESSING);
         jdbc.sql("UPDATE chat_messages SET content='전송 이후 수정' WHERE lecture_room_id=?").param(room).update();
+        jdbc.sql("UPDATE lecture_rooms SET title='전송 이후 제목' WHERE id=?").param(room).update();
 
         restart.recover();
         when(provider.retrieve(id)).thenReturn(response(id, "completed", attemptKey(receipt, false)));
@@ -125,6 +133,9 @@ class BackgroundReportWorkflowIntegrationTest {
         var saved = query.detail(room, EMAIL);
         assertThat(saved.status()).isEqualTo(ReportReceipt.Status.COMPLETED);
         assertThat(saved.content().at("/timeline/0/chatMessages/0/text").asText()).isEqualTo(ORIGINAL);
+        assertThat(saved.content().at("/lessonInfo/title").asText()).isEqualTo("복구 검증");
+        assertThat(saved.lessonSheet().sections()).hasSize(5);
+        assertThat(saved.lessonSheet().sections().getFirst().lines()).contains("수업명 · 복구 검증", "실제 입장 인원 · 1명");
         verify(provider, times(1)).submit(any(), anyString());
 
         doThrow(ReportGenerationException.temporaryFailure()).doThrow(new BackgroundReportClient.NotFound())

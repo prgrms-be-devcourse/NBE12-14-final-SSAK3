@@ -118,6 +118,10 @@ def verify(path):
     rows = query(f"""
         SELECT r.id, r.status, COUNT(p.id), COALESCE(GROUP_CONCAT(p.status), 'MISSING'),
                COUNT(CASE WHEN p.status = 'COMPLETED' AND p.generated_at IS NOT NULL
+                   AND JSON_LENGTH(p.content, '$.review.summary') = 1
+                   AND JSON_LENGTH(p.content, '$.review.summary[0].segmentIds') = 1
+                   AND JSON_EXTRACT(p.content, '$.review.summary[0].segmentIds[0]') =
+                       JSON_EXTRACT(p.content, '$.timeline[0].sttSegments[0].segmentId')
                    AND JSON_SEARCH(p.content, 'one', CONCAT('Room ', r.id, ' stores lecture evidence.'),
                                    NULL, '$.timeline[*].sttSegments[*].transcript') IS NOT NULL
                    AND JSON_SEARCH(p.content, 'one', CONCAT('How is evidence stored in room ', r.id, '?'),

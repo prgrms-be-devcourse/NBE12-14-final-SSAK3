@@ -12,7 +12,12 @@ import java.util.List;
 
 /** 종료된 강연 한 건의 서버 내부 입력. AI 분석은 원문을 복사하지 않고 메시지 ID로 연결한다. */
 public record ReportInput(long roomId, Instant startedAt, Instant endedAt, SttRecordsView stt,
-                          List<Chat> chats, List<Analysis> analyses, List<Poll> polls) {
+                          List<Chat> chats, List<Analysis> analyses, List<Poll> polls, LessonInfo lessonInfo) {
+
+    public ReportInput(long roomId, Instant startedAt, Instant endedAt, SttRecordsView stt,
+                       List<Chat> chats, List<Analysis> analyses, List<Poll> polls) {
+        this(roomId, startedAt, endedAt, stt, chats, analyses, polls, null);
+    }
 
     public record Window(Instant startAt, Instant endAt) {
         public static long indexForPoint(Instant time, Instant roomStart, Instant roomEnd) {

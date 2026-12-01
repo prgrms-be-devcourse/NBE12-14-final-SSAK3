@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon.jsx'
 import {
   categoryLabels, checkSummary, elapsed, fileName, filterItems, gapReasons, lackText, questionTotals, topSentences,
@@ -61,14 +61,15 @@ function Panel({ selected, view, startedAt, onSelect, onClose }) {
   const others = target.chats.filter(chat => !chat.highlight)
   return <aside className="lt-panel" aria-label="질문 반응">
     <div className="lt-panel-head">
-      <h3>선택한 발언의 반응</h3>
+      <h3>{target.kind === 'sentence' ? '선택한 발언의 반응' : '선택한 시점의 반응'}</h3>
       <button type="button" className="lt-icon-button" aria-label="선택 해제" onClick={onClose}><Icon name="x" size={16} /></button>
     </div>
     <blockquote className="lt-quote">
-      <time>{elapsed(target.at, startedAt)} · {at(target.at)}</time>
+      {target.kind !== 'no-speech' && <time>{target.kind === 'before' && '강연 시작 · '}{elapsed(target.at, startedAt)} · {at(target.at)}</time>}
       <p>{target.text}</p>
     </blockquote>
-    <p className="lt-muted">{target.kind === 'before' ? '첫 발언이 기록되기 전에 들어온 채팅이에요.'
+    <p className="lt-muted">{target.kind === 'no-speech' ? '채팅 원문과 작성 시각이 남아 있어요.'
+      : target.kind === 'before' ? '첫 발언이 기록되기 전에 들어온 채팅이에요.'
       : '이 기록이 시작된 뒤 다음 발언이 시작되기 전까지 들어온 채팅이에요. 이 발언 때문이라고 단정하지 않아요.'}</p>
     <h4>질문·요청 {target.questions.length}건</h4>
     {target.questions.length ? <ChatList chats={target.questions} startedAt={startedAt} />
@@ -115,11 +116,24 @@ function Marker({ item, startedAt }) {
   </div>
 }
 
-// 종료 화면이 이미 읽은 기록(view)을 받아 그린다. focus 가 바뀌면 그 위치로 이동해 반응 패널을 연다.
+function ChatRow({ item, startedAt, onSelect, anchor }) {
+  const chat = item.data
+  return <div className="lt-inline-chat">
+    <div className="lt-chat-meta"><strong>청중 {categoryLabels[chat.ai?.category] || '채팅'}</strong>
+      <time dateTime={chat.receivedAt}>{elapsed(item.at, startedAt)} · {at(item.at)}</time></div>
+    <p>{chat.content}</p>
+    <button type="button" className="lt-context-button" onClick={onSelect}>
+      {anchor?.kind === 'no-speech' ? '이 시점의 채팅 보기'
+        : item.anchorKey === 'before' ? '첫 발언 전 채팅 보기' : '이 시점의 전사 보기'}</button>
+  </div>
+}
+
+// 호출 화면이 읽어 둔 전사만 사용한다. 근거 링크에서 이동하면 검색 조건을 해제한다.
 export function TranscriptBody({ room, view, analysisNote, focus }) {
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
   const [selectedKey, setSelectedKey] = useState(null)
+  const [location, setLocation] = useState(null)
   const [notice, setNotice] = useState('')
   const panelRef = useRef(null)
 
@@ -133,7 +147,9 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
       if (item.type === 'gap') map.set(item.key, { ...item, kind: 'gap', text: '음성 인식 누락 구간 (발언 기록 없음)', low: null })
     }
     if (view.before.length) {
-      map.set('before', { key: 'before', kind: 'before', at: Date.parse(room.startedAt), text: '첫 발언 전',
+      const hasSpeech = view.items.some(item => item.type === 'block')
+      map.set('before', { key: 'before', kind: hasSpeech ? 'before' : 'no-speech', at: Date.parse(room.startedAt),
+        text: hasSpeech ? '첫 발언 전' : '강사 발언 기록 없음',
         chats: view.before, questions: view.before.filter(chat => chat.highlight), low: null })
     }
     return map
@@ -142,10 +158,14 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
 
   function select(key, scroll) {
     setSelectedKey(key === selectedKey && !scroll ? null : key)
-    requestAnimationFrame(() => {
-      if (scroll) document.getElementById(`lt-${key}`)?.scrollIntoView({ block: 'center' })
-      else if (narrow()) panelRef.current?.scrollIntoView({ block: 'start' })
-    })
+    if (scroll) {
+      setFilter('all')
+      setQuery('')
+      setLocation({ key })
+    } else {
+      setLocation(null)
+      if (narrow()) requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: 'start' }))
+    }
   }
 
   const text = () => transcriptText({ title: room.title, startedAt: room.startedAt, items: view.items })
@@ -168,12 +188,19 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
   }
 
   useEffect(() => {
-    if (!focus?.key || !targets.has(focus.key)) return
+    if (!focus?.key) return
     setFilter('all')
     setQuery('')
-    setSelectedKey(focus.key)
-    requestAnimationFrame(() => document.getElementById(`lt-${focus.key}`)?.scrollIntoView({ block: 'center' }))
+    setSelectedKey(focus.anchorKey || (targets.has(focus.key) ? focus.key : null))
+    setLocation(focus)
   }, [focus, targets])
+
+  useLayoutEffect(() => {
+    if (!location) return
+    const row = document.getElementById(`lt-${location.key}`)
+    row?.scrollIntoView({ block: 'center' })
+    row?.focus({ preventScroll: true })
+  }, [location])
 
   if (!view.items.length && !view.before.length) return <p>저장된 발언이나 누락 구간이 없습니다.</p>
   return <div className="lt">
@@ -195,7 +222,7 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
           <li><span className="lt-chip lt-chip-dark">이해도 체크</span><span className="lt-chip">투표</span>연 시점</li>
           <li><span className="lt-swatch lt-swatch-gap" />음성 인식 누락</li>
         </ul>
-        <p className="lt-muted">{analysisNote} 의견은 표시하지 않아요. 같은 시간대의 반응일 뿐 원인으로 단정하지 않아요.</p>
+        <p className="lt-muted">{analysisNote}</p>
         <div className="lt-filters" role="group" aria-label="전사 필터">
           {filters.map(([id, label]) => <button key={id} type="button" aria-pressed={filter === id}
                                                 className={filter === id ? 'lt-filter lt-filter-on' : 'lt-filter'}
@@ -203,10 +230,10 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
         </div>
         <div className="lt-body">
           <div className="lt-main">
-            {view.before.length > 0 && filter === 'all' && !query && <p className="lt-before">
-              첫 발언 전 채팅 {view.before.length}건
+            {view.before.length > 0 && filter === 'all' && !query && <p className="lt-before" id="lt-before" tabIndex={-1}>
+              {targets.get('before').text} · 채팅 {view.before.length}건
               {targets.get('before').questions.length > 0 && <Badge count={targets.get('before').questions.length}
-                selected={selectedKey === 'before'} label={`첫 발언 전 질문·요청 ${targets.get('before').questions.length}건 보기`}
+                selected={selectedKey === 'before'} label={`${targets.get('before').text} 질문·요청 ${targets.get('before').questions.length}건 보기`}
                 onClick={() => select('before')} />}
             </p>}
             {!shown.length ? <p className="lt-muted">조건에 맞는 발언이 없어요.</p>
@@ -216,7 +243,7 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
                   <div>
                     <p className="lt-block-head"><strong>강연자</strong><time dateTime={new Date(item.at).toISOString()}>
                       {elapsed(item.at, room.startedAt)} · {at(item.at)}</time></p>
-                    {item.sentences.map(s => <p key={s.key} id={`lt-${s.key}`} className="lt-line">
+                    {item.sentences.map(s => <p key={s.key} id={`lt-${s.key}`} className="lt-line" tabIndex={-1}>
                       <span className={['lt-sentence', s.questions.length && 'lt-q', s.low && 'lt-low',
                         selectedKey === s.key && 'lt-selected'].filter(Boolean).join(' ')}
                             title={s.low ? `이해 부족 체크(${elapsed(s.low.round.openedAt, room.startedAt)}) 직전 구간` : undefined}>
@@ -227,8 +254,10 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
                         onClick={() => select(s.key)} />}
                     </p>)}
                   </div>
-                </article> : <div id={`lt-${item.key}`} className="lt-marker-row">
-                  <Marker item={item} startedAt={room.startedAt} />
+                </article> : <div id={`lt-${item.key}`} tabIndex={-1}
+                  className={`lt-marker-row${location?.key === item.key ? ' lt-focused-record' : ''}`}>
+                  {item.type === 'chat' ? <ChatRow item={item} anchor={targets.get(item.anchorKey)} startedAt={room.startedAt}
+                    onSelect={() => select(item.anchorKey, true)} /> : <Marker item={item} startedAt={room.startedAt} />}
                   {item.type === 'gap' && item.questions.length > 0 && <Badge count={item.questions.length}
                     selected={selectedKey === item.key} label={`누락 구간의 질문·요청 ${item.questions.length}건 보기`}
                     onClick={() => select(item.key)} />}
@@ -237,7 +266,7 @@ export function TranscriptBody({ room, view, analysisNote, focus }) {
           </div>
           <div ref={panelRef} className="lt-panel-wrap">
             <Panel selected={selected} view={view} startedAt={room.startedAt}
-                   onSelect={select} onClose={() => setSelectedKey(null)} />
+                   onSelect={select} onClose={() => { setSelectedKey(null); setLocation(null) }} />
           </div>
         </div>
     </>

@@ -1,6 +1,9 @@
 package com.react.report.export.pdf;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.react.report.dto.LessonSheet;
+import com.react.report.print.ReportPrintFont;
+import com.react.report.service.LessonSheetService;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
@@ -8,12 +11,69 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.List;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class PdfReportRendererTest {
     @TempDir Path directory;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final ReportPrintFont font;
+    private final PdfReportRenderer renderer;
+
+    PdfReportRendererTest() throws Exception {
+        font = new ReportPrintFont();
+        renderer = new PdfReportRenderer(font);
+    }
+
+    @Test
+    void usesThePreviewSubstitutionAndSingleNoticeForUnsupportedPdfCharacters() throws Exception {
+        var content = mapper.readTree("""
+                {"review":{"summary":[{"text":"한자 漢, 표정 🤔","segmentIds":[1]}],
+                  "repeatedQuestions":[],"evaluation":{"understood":[],"difficult":[]},"plans":[]},"timeline":[]}
+                """);
+        var sheet = new LessonSheetService(mapper, font).forReport(content);
+        var note = ReportPrintFont.SUBSTITUTION_NOTE;
+        assertThat(sheet.sections().getFirst().lines().getLast()).isEqualTo(note);
+        assertThat(content.required("review").required("summary").get(0).required("text").asText()).contains("漢", "🤔");
+        String line = sheet.sections().get(1).lines().getFirst();
+        assertThat(line).contains("한자 [U+6F22], 표정 [U+1F914]");
+
+        Path output = directory.resolve("대체글자.pdf");
+        renderer.render("수업", null, null, content, sheet, output);
+        try (var document = Loader.loadPDF(output.toFile())) {
+            String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+            assertThat(text).containsSubsequence("기본 정보", note, "수업 내용", line);
+            assertThat(text.indexOf(note)).isEqualTo(text.lastIndexOf(note));
+        }
+    }
+
+    @Test
+    void printsAllFivePreviewSectionsAcrossPagesWithoutIncludingThePrivateTimeline() throws Exception {
+        var lessonLines = IntStream.rangeClosed(1, 90).mapToObj(n -> "설명 " + n + "번째 문장").toList();
+        var sheet = new LessonSheet(List.of(
+                new LessonSheet.Section("기본 정보", List.of("수업명 · 트랜잭션 <A&B>", "장소 · 미등록")),
+                new LessonSheet.Section("수업 내용", lessonLines),
+                new LessonSheet.Section("수강생 반응", List.of("응답 8/10명(80%)", "이해됨 4명(50%)")),
+                new LessonSheet.Section("수업 평가", List.of("평가 근거가 부족합니다.")),
+                new LessonSheet.Section("향후 지도 계획", List.of("두 호출 경로를 비교합니다."))));
+        var content = mapper.readTree("""
+                {"overview":{},"timeline":[{"chatMessages":[{"messageId":1,"text":"상세 기록 원문"}]}]}
+                """);
+        Path output = directory.resolve("수업.pdf");
+        renderer.render("기존 제목", null, null, content, sheet, output);
+
+        try (var document = Loader.loadPDF(output.toFile())) {
+            String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
+            assertThat(document.getNumberOfPages()).isGreaterThan(1);
+            assertThat(text).containsSubsequence("기본 정보", "수업명 · 트랜잭션 <A&B>", "장소 · 미등록",
+                    "수업 내용", "설명 1번째 문장", "설명 90번째 문장", "수강생 반응", "응답 8/10명(80%)",
+                    "이해됨 4명(50%)", "수업 평가", "평가 근거가 부족합니다.", "향후 지도 계획", "두 호출 경로를 비교합니다.");
+            assertThat(text).doesNotContain("기존 제목", "시간대별 상세 기록", "상세 기록 원문", "AI 회고 요약", "강연 회고 보고서",
+                    ReportPrintFont.SUBSTITUTION_NOTE);
+        }
+    }
 
     @Test
     void rendersSearchableKoreanAndLegacyCountsWithoutExecutingMarkup() throws Exception {
@@ -32,7 +92,7 @@ class PdfReportRendererTest {
                 """);
         Path output = directory.resolve("한글.pdf");
         Instant start = Instant.parse("2026-11-30T01:00:00Z");
-        new PdfReportRenderer().render("리액트 강연", start, start.plusSeconds(3600), content, output);
+        renderer.render("리액트 강연", start, start.plusSeconds(3600), content, null, output);
 
         try (var document = Loader.loadPDF(output.toFile())) {
             String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
@@ -62,7 +122,7 @@ class PdfReportRendererTest {
                 """);
         Path output = directory.resolve("opinions.pdf");
         Instant start = Instant.parse("2026-11-30T01:00:00Z");
-        new PdfReportRenderer().render("의견 검토", start, start, content, output);
+        renderer.render("의견 검토", start, start, content, null, output);
         try (var document = Loader.loadPDF(output.toFile())) {
             String text = new PDFTextStripper().getText(document).replaceAll("\\s+", " ");
             assertThat(text).containsSubsequence("속도를 유지하자", "이 의견의 근거 선택지 바로 진행 · 3명",
@@ -78,7 +138,7 @@ class PdfReportRendererTest {
         var content = mapper.readTree("""
                 {"overview":{},"dataLimitations":["수집된 기록이 없어 요약할 수 없습니다."]}
                 """);
-        new PdfReportRenderer().render("빈 기록", null, null, content, output);
+        renderer.render("빈 기록", null, null, content, null, output);
         try (var document = Loader.loadPDF(output.toFile())) {
             String text = new PDFTextStripper().getText(document);
             assertThat(text).contains("표시할 시간대별 기록이 없습니다.", "수집된 기록이 없어 요약할 수 없습니다.")

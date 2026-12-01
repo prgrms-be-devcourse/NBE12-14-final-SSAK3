@@ -24,7 +24,7 @@ def follow_up_group(text, identifier, draft):
                 'text': text, 'segmentIds': array(identifier)})
 
 
-def contracts():
+def legacy_contracts():
     text = {'type': 'string', 'minLength': 1}
     window = obj({'startAt': {'type': 'string', 'format': 'date-time'},
                   'endAt': {'type': 'string', 'format': 'date-time'}})
@@ -61,6 +61,32 @@ def contracts():
     final = obj({'overview': overview, 'followUp': final_follow_up, 'timeline': array(timeline),
                  'dataLimitations': array(text), 'evidencePolicy': text})
     final['$defs'] = {'item': final_item, 'evidence': evidence, 'window': window}
+    return draft, final
+
+
+def contracts():
+    legacy_draft, final = legacy_contracts()
+    text = {'type': 'string', 'minLength': 1}
+    identifier = {'type': 'integer', 'minimum': 1}
+    evidence = obj({'type': {'type': 'string', 'enum': ['CHAT_MESSAGE', 'STT_SEGMENT', 'POLL_RESULT']},
+                    'id': identifier})
+    note = obj({'text': text, 'evidence': array(evidence, minItems=1)})
+    summary = obj({'text': text, 'segmentIds': array(identifier, minItems=1)})
+    review = {'summary': array(summary), 'evaluation': obj({'understood': array(note), 'difficult': array(note)}),
+              'plans': array(note, maxItems=3)}
+    follow_up = legacy_draft['properties']['followUp']
+    group = follow_up['properties']['groups']['items']
+    group['properties']['suggestion'] = text
+    group['required'].append('suggestion')
+    draft = obj({'review': obj(review), 'followUp': follow_up})
+    repeated = obj({'title': text, 'requestIds': array(identifier, minItems=2),
+                    'participantCount': identifier, 'answerSegmentIds': array(identifier), 'suggestion': text})
+    # Both earlier completed reports and provider jobs submitted under the previous schema remain readable.
+    final['properties']['review'] = obj({**review, 'repeatedQuestions': array(repeated)})
+    local_time = {'type': ['string', 'null']}
+    final['properties']['lessonInfo'] = {'anyOf': [{'type': 'null'}, obj({
+        'title': text, 'hostName': text, 'startedAt': local_time, 'endedAt': local_time,
+        'participantCount': {'type': 'integer', 'minimum': 0}})]}
     return draft, final
 
 
