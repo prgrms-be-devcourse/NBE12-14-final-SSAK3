@@ -65,7 +65,7 @@ function Panel({ selected, view, startedAt, onSelect, onClose }) {
       <button type="button" className="lt-icon-button" aria-label="선택 해제" onClick={onClose}><Icon name="x" size={16} /></button>
     </div>
     <blockquote className="lt-quote">
-      <time>{elapsed(target.at, startedAt)} · {at(target.at)}</time>
+      {target.kind !== 'no-speech' && <time>{target.kind === 'before' && '강연 시작 · '}{elapsed(target.at, startedAt)} · {at(target.at)}</time>}
       <p>{target.text}</p>
     </blockquote>
     <p className="lt-muted">{target.kind === 'no-speech' ? '채팅 원문과 작성 시각이 남아 있어요.'
