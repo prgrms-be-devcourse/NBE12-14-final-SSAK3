@@ -780,6 +780,7 @@ function RoomDetail({ id, userId, shell, logoutNotice }) {
               <RoomWorkspace
                   room={room}
                   userId={userId}
+                  user={shell.user}
                   onRecorder={setRecorder}
                   ending={ending}
                   offline={!!error}

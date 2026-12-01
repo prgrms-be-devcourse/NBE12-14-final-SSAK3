@@ -270,7 +270,14 @@ test('강연자는 투표를 생성하고 새로고침 후 복원하고 마감�
         name: '투표 마감',
     }).click()
 
-    // 마감 후 새 투표를 생성할 수 있는지 확인
+    // 마감되면 투표 창이 닫히고, 다시 열면 새 투표를 생성할 수 있다.
+    await expect(page.getByRole('dialog')).toBeHidden()
+
+    await page.getByRole('button', {
+        name: '투표 만들기',
+        exact: true,
+    }).click()
+
     await expect(
         panel.getByRole('button', {
             name: '투표 생성',
@@ -469,13 +476,8 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
         name: '투표 상태 다시 확인',
     }).click()
 
-    await expect(
-        panel.getByText('투표가 마감되었습니다.', { exact: false }),
-    ).toBeVisible()
-
-    await expect(
-        panel.getByText('가장 중요한 백엔드 기술은?'),
-    ).toHaveCount(0)
+    // 마감되면 투표 창 자체가 사라진다.
+    await expect(panel).toHaveCount(0)
 
     expect(state.responses).toEqual([1, 2])
     expect(state.savedOption).toBe(2)
