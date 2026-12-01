@@ -15,10 +15,13 @@ import time
 import urllib.error
 import urllib.request
 
+from build_schemas import legacy_contracts
 from jsonschema import Draft202012Validator, FormatChecker
 
 ROOT = Path(__file__).resolve().parents[2]
 RESOURCES = ROOT / 'backend/src/main/resources/report'
+# These saved experiments compare the original three-section overview against its original prompt.
+EXPERIMENT_PROMPT = Path(__file__).with_name('experiment-system-prompt.txt')
 BASE = datetime(2026, 11, 18, tzinfo=timezone.utc)  # Synthetic experiment clock, not the recording date.
 GROUPS = ('mainInterests', 'reviewPoints', 'suggestions')
 COMMON_FAILURE = '보고서 생성에 실패했습니다.'
@@ -60,7 +63,9 @@ class ReportFailure(Exception):
 
 
 def schema_validate(value, name):
-    validator = Draft202012Validator(read_json(RESOURCES / name), format_checker=FormatChecker())
+    draft, content = legacy_contracts()
+    schema = {'report-draft.schema.json': draft, 'report-content.schema.json': content}[name]
+    validator = Draft202012Validator(schema, format_checker=FormatChecker())
     if next(validator.iter_errors(value), None) is not None:
         raise ReportFailure('INVALID_REPORT_FORMAT')
 
@@ -351,10 +356,10 @@ def request_once(data, model, key):
                    if r['type'] != 'POLL_RESULT' or r['result']['respondedParticipants'] > 0]}
     body = {'model': model, 'store': False, 'reasoning': {'effort': 'low'},
             'service_tier': 'default',
-            'instructions': (RESOURCES / 'report-system-prompt.txt').read_text(encoding='utf-8'),
+            'instructions': EXPERIMENT_PROMPT.read_text(encoding='utf-8'),
             'input': json.dumps(model_input, ensure_ascii=False),
             'text': {'format': {'type': 'json_schema', 'name': 'lecture_report', 'strict': True,
-                                'schema': read_json(RESOURCES / 'report-draft.schema.json')}}}
+                                'schema': legacy_contracts()[0]}}}
     request = urllib.request.Request('https://api.openai.com/v1/responses',
         data=json.dumps(body).encode('utf-8'),
         headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}, method='POST')
@@ -422,7 +427,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     summary = {'model': args.model, 'reasoningEffort': 'low', 'syntheticAudience': True,
                'sourceSha256': hashlib.sha256(source.encode()).hexdigest(),
-               'promptSha256': hashlib.sha256((RESOURCES / 'report-system-prompt.txt').read_bytes()).hexdigest(),
+               'promptSha256': hashlib.sha256(EXPERIMENT_PROMPT.read_bytes()).hexdigest(),
                'executed': args.execute, 'results': []}
     for scenario, data in prepared:
         path = args.output / scenario['id']; path.mkdir()

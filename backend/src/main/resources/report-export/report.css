@@ -14,6 +14,10 @@
         color: #596669;
     }
 }
+@page lesson {
+    @bottom-left { content: "RE:ACT   /   수업 보고서"; }
+}
+body.lesson-sheet { page: lesson; }
 body {
     font-family: NanumGothic;
     font-size: 10pt;

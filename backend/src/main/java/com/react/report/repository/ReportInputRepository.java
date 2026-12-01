@@ -3,6 +3,7 @@ package com.react.report.repository;
 import com.react.poll.entity.PollStatus;
 import com.react.poll.entity.PollType;
 import com.react.poll.entity.UnderstandingStatus;
+import com.react.report.dto.LessonInfo;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,16 @@ public class ReportInputRepository {
                 WHERE c.lecture_room_id = ? AND c.received_at BETWEEN ? AND ?
                 ORDER BY c.received_at, c.id
                 """).params(roomId, start, end).query(Chat.class).list();
+    }
+
+    public LessonInfo findLessonInfo(long roomId) {
+        return jdbc.sql("""
+                SELECT r.title, u.name AS host_name, r.started_at, r.ended_at,
+                       (SELECT COUNT(*) FROM lecture_participants p
+                        WHERE p.lecture_room_id = r.id) AS participant_count
+                FROM lecture_rooms r JOIN users u ON u.id = r.host_user_id
+                WHERE r.id = ?
+                """).param(roomId).query(LessonInfo.class).single();
     }
 
     public List<Poll> findPolls(long roomId) {

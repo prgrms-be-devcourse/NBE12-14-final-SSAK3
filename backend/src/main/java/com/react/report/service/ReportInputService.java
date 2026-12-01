@@ -65,7 +65,7 @@ public class ReportInputService {
         }).toList();
         var chatIds = chats.stream().map(ReportInput.Chat::messageId).collect(Collectors.toSet());
         return new ReportInput(roomId, start, end, stt.records(roomId, hostEmail, null, null), chats,
-                collectAnalyses(roomId, room, chatIds), collectPolls(roomId, start, end));
+                collectAnalyses(roomId, room, chatIds), collectPolls(roomId, start, end), inputs.findLessonInfo(roomId));
     }
 
     private List<ReportInput.Analysis> collectAnalyses(long roomId, ReportInputRepository.Room room, Set<Long> chatIds) {

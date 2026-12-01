@@ -80,6 +80,10 @@ class ReportInputIntegrationTest {
         Fixture b = fillLecture(secondRoom);
         for (Fixture own : new Fixture[]{a, b}) {
             var input = service.collect(own.room(), email);
+            assertThat(input.lessonInfo().title()).isEqualTo("같은 제목");
+            assertThat(input.lessonInfo().hostName()).isEqualTo("host");
+            // 채팅을 남기지 않은 입장자도 수업 보고서의 실제 입장 인원에 포함한다.
+            assertThat(input.lessonInfo().participantCount()).isEqualTo(3);
             assertThat(input.chats()).extracting(ReportInput.Chat::messageId)
                     .containsExactly(own.firstChat(), own.repeatedChat(), own.atBoundary(), own.atEnd());
             assertThat(input.chats()).extracting(ReportInput.Chat::participantId)
@@ -316,14 +320,19 @@ class ReportInputIntegrationTest {
     }
 
     @Test
-    void 기록이_없거나_청중_응답이_없으면_LLM을_호출하지_않고_원문과_빈_요약을_반환한다() {
+    void 기록이_없으면_호출하지_않고_발언만_있으면_강연_내용을_요약한다() throws Exception {
         long room = room(10);
         analysis(room, 0, 10, "COMPLETED");
         var client = mock(ReportOverviewClient.class);
         var reports = new ReportOverviewService(service, client, validator, objectMapper);
         var empty = reports.generate(room, email);
         assertThat(empty.dataLimitations()).anyMatch(note -> note.contains("수집된 기록이 없어"));
-        segment(session(room, 0, 8), 100, 200, 1);
+        verifyNoInteractions(client);
+        long speech = segment(session(room, 0, 8), 100, 200, 1);
+        when(client.generate(any())).thenReturn(objectMapper.readTree("""
+                {"review":{"summary":[{"text":"발언 요약","segmentIds":[%d]}],"evaluation":{"understood":[],"difficult":[]},"plans":[]},
+                 "followUp":{"reviewedChatIds":[],"groups":[]}}
+                """.formatted(speech)));
         long silentPoll = poll(room, "GENERAL", 2, 7, 1);
         option(silentPoll, "예제", null, 1);
         var sttOnly = reports.generate(room, email);
@@ -334,7 +343,10 @@ class ReportInputIntegrationTest {
         assertThat(sttOnly.timeline().getFirst().sttSegments()).hasSize(1);
         assertThat(sttOnly.timeline().getFirst().polls().getFirst().respondedParticipants()).isZero();
         assertThat(sttOnly.dataLimitations()).anyMatch(note -> note.contains("청중 반응 기록이 부족"));
-        verifyNoInteractions(client);
+        assertThat(sttOnly.review().summary()).singleElement().satisfies(item ->
+                assertThat(item.segmentIds()).containsExactly(speech));
+        assertThat(sttOnly.review().evaluation().understood()).isEmpty();
+        verify(client).generate(any());
     }
 
     private record Fixture(long room, long firstChat, long repeatedChat, long atBoundary, long atEnd,

@@ -45,7 +45,7 @@ public class BackgroundReportGeneration {
         JsonNode prompt;
         try {
             var snapshot = overview.prepare(roomId, report.email());
-            if (!snapshot.catalog().hasAudience()) {
+            if (!snapshot.catalog().hasEvidence()) {
                 reports.completePending(report.reportId(), json.writeValueAsString(overview.assemble(snapshot, null)));
                 return;
             }
