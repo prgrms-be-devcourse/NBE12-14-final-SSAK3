@@ -38,8 +38,8 @@ function HostReport({ roomId }) {
         if (String(report?.roomId) !== roomId) throw new Error('INVALID_REPORT_RESPONSE')
         if (['PENDING', 'PROCESSING', 'FAILED'].includes(report.status)) {
           navigate(roomPath, { replace: true })
-        } else if (report.status === 'COMPLETED' && report.content?.overview) {
-          setView({ room: room.current, content: report.content })
+        } else if (report.status === 'COMPLETED' && (report.content?.overview || (report.content?.review && report.lessonSheet))) {
+          setView({ room: room.current, content: report.content, lessonSheet: report.lessonSheet })
         } else {
           throw new Error('INVALID_REPORT_RESPONSE')
         }
@@ -59,10 +59,11 @@ function HostReport({ roomId }) {
 
   const message = validId ? view.message : '강연방을 찾을 수 없습니다.'
   return <div className="report-app">
-    <ReportLayout room={view.room} completed={!!view.content} backTo={validId ? roomPath : null}>
+    <ReportLayout room={view.room} completed={!!view.content} lessonSheet={view.content?.review && view.lessonSheet} backTo={validId ? roomPath : null}>
       {view.content ? <ReportView
           room={view.room}
           content={view.content}
+          lessonSheet={view.lessonSheet}
           understandingChart={<UnderstandingReportChart roomId={roomId} />}
       /> : <section className="report-state">
         <p role={message ? 'alert' : 'status'}>{message || '회고 보고서를 불러오고 있어요.'}</p>

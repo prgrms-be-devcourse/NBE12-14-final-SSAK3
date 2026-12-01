@@ -4,6 +4,7 @@ const open = async page => {
   const calls = []
   page.on('request', request => { if (request.url().includes('/api/') || request.url().includes('api.openai')) calls.push(request.url()) })
   await page.goto('/preview/reports')
+  await page.getByLabel('시나리오').selectOption('normal')
   await expect(page.getByRole('heading', { name: '강연을 돌아보는 세 가지 관점' })).toBeVisible()
   return calls
 }

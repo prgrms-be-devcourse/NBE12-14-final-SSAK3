@@ -1,7 +1,8 @@
 import samples from './sample-content.json'
+import { lessonPreview } from './lessonPreview.js'
 
 export const previewOptions = {
-  normal: '일반 반응', sparse: '소수 반응', opposing: '상반된 의견', 'missing-data': '기록 누락·분석 실패',
+  lesson: '강연 회고 · 수업 보고서', normal: '일반 반응', sparse: '소수 반응', opposing: '상반된 의견', 'missing-data': '기록 누락·분석 실패',
   live: '강연 진행 중', settling: '기록 정리 중', ready: '생성 가능', pending: '생성 대기',
   processing: '생성 중', failed: '생성 실패', empty: '수집 기록 없음', stt: '발언 기록만 있음',
   network: '조회 연결 오류', uncertain: '생성 응답 유실', forbidden: '접근 권한 없음',
@@ -68,6 +69,7 @@ function contentFor(kind) {
 
 // In-memory transport only. load() is a read, create() is the only creation action.
 export function createPreviewSource(kind) {
+  if (kind === 'lesson') return { load: async () => lessonPreview }
   let status = ({ live: 'LIVE', settling: 'NOT_READY', ready: 'NOT_CREATED', uncertain: 'NOT_CREATED',
     pending: 'PENDING', processing: 'PROCESSING', failed: 'FAILED' })[kind] || 'COMPLETED'
   let reads = 0

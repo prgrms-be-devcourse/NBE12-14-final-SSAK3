@@ -312,6 +312,7 @@ export function reportContent() {
   const pollRef = id => ({ type: 'POLL_RESULT', id })
   const item = (text, relatedWindows, evidence, limitations = []) => ({ text, relatedWindows, evidence, perspectives: [], limitations })
   return {
+    review: demoReview(),
     overview: {
       mainInterests: [
         item('체크 예외가 롤백되지 않는 이유와 rollbackFor 사용법에 관심이 모였습니다.', win(7), [chatRef(7009), chatRef(7010), chatRef(7012)]),
@@ -353,4 +354,63 @@ export function reportContent() {
     ],
     evidencePolicy: '동일 시간대의 관찰은 인과관계를 의미하지 않습니다.',
   }
+}
+
+// 데모 강연의 저장된 메시지·발언을 가리키는 회고 예시다.
+function demoReview() {
+  const chat = id => ({ type: 'CHAT_MESSAGE', id })
+  function repeatedQuestion(title, requestIds, answerSegmentIds, suggestion) {
+    const people = new Set(messages.filter(msg => requestIds.includes(msg.messageId)).map(msg => msg.sender.id))
+    return { title, requestIds, participantCount: people.size, answerSegmentIds, suggestion }
+  }
+  return {
+    summary: [
+      { text: '프록시를 거치는 호출과 클래스 내부 호출을 비교한 뒤 REQUIRED와 REQUIRES_NEW의 트랜잭션 범위를 설명했다.',
+        segmentIds: [5005, 5006, 5013, 5014] },
+      { text: '체크 예외의 롤백 규칙을 살피고, 예외가 바깥 메서드에 전달된 뒤 잡히는 경우를 그림으로 설명했다.',
+        segmentIds: [5019, 5020, 5022, 5033, 5034] },
+      { text: '주문 저장에 실패했을 때의 보상 작업을 예로 들고, 읽기 전용 옵션과 데이터베이스 격리 수준을 다뤘다.',
+        segmentIds: [5042, 5045, 5050] },
+    ],
+    repeatedQuestions: [
+      repeatedQuestion('체크 예외가 발생하면 트랜잭션은 커밋되나요?', [7009, 7010], [5021, 5022],
+        'IOException을 던지는 메서드를 준비하고 rollbackFor 설정 전후의 저장 결과를 비교해 보세요.'),
+      repeatedQuestion('클래스 내부에서 private 메서드를 호출해도 트랜잭션이 적용되나요?', [7003, 7004], [],
+        '프록시를 거치는 호출과 같은 클래스 안에서 호출하는 경우를 예제 코드로 나누어 설명해 보세요.'),
+    ],
+    evaluation: {
+      understood: [{ text: '14시 14분에 한 수강생이 “이제 좀 이해됐어요!”라고 남겼습니다. 어느 설명을 가리키는지는 이 반응만으로 특정하기 어렵습니다.',
+        evidence: [chat(7021)] }],
+      difficult: [{ text: '체크 예외가 발생했을 때의 커밋 여부를 두 명이 물었고, 한 명은 롤백 기준이 헷갈린다고 남겼습니다.',
+        evidence: [chat(7009), chat(7010), chat(7011)] }],
+    },
+    plans: [
+      { text: '체크 예외가 발생하는 호출을 먼저 실행해 결과를 확인하고, rollbackFor를 설정해 같은 예제를 다시 실행한다.',
+        evidence: [chat(7009), chat(7010), chat(7012)] },
+      { text: '격리 수준별 차이를 정리한 표와 두 세션 예제로 팬텀 리드와 갭 락을 설명한다.',
+        evidence: [chat(7027), chat(7028), chat(7029)] },
+    ],
+  }
+}
+
+export function demoLessonSheet(content) {
+  const { review } = content
+  const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long' })
+  const when = value => clock.format(new Date(value))
+  const totals = polls.map(poll => {
+    const result = pollResults(poll)
+    const choices = result.options.map(o => `${o.content} ${o.count}명 (${o.percentageOfResponses}%)`).join(' · ')
+    return `${when(poll.createdAt)} · ${poll.question} · 응답 ${result.respondedParticipants}/${result.totalParticipants}명 (${result.responseRate}%) · 미응답 ${result.unrespondedParticipants}명 · ${choices}`
+  })
+  return { sections: [
+    { title: '기본 정보', lines: [`수업명 · ${demoRoom.title}`, `강사명 · ${demoUser.name}`,
+      `${date.format(new Date(demoRoom.startedAt))} · ${when(demoRoom.startedAt)}–${when(demoRoom.endedAt)} (한국 시간)`,
+      '장소 · 미등록', '수강 대상 인원(예정) · 미등록', `실제 입장 인원 · ${participantCount}명`] },
+    { title: '수업 내용', lines: [...review.summary.map(item => item.text), ...content.dataLimitations] },
+    { title: '수강생 반응', lines: [...review.repeatedQuestions.map(group =>
+      `${group.title} · 질문한 수강생 ${group.participantCount}명 · 관련 질문 ${group.requestIds.length}건`), ...totals] },
+    { title: '수업 평가', lines: [...review.evaluation.understood, ...review.evaluation.difficult].map(item => item.text) },
+    { title: '향후 지도 계획', lines: review.plans.map(item => item.text) },
+  ] }
 }

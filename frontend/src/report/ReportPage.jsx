@@ -28,15 +28,15 @@ export function printReport() {
   window.print()
 }
 
-export function ReportLayout({ room, completed, backTo, children }) {
+export function ReportLayout({ room, completed, backTo, lessonSheet, children }) {
   const actualDate = room?.startedAt && Number.isFinite(Date.parse(room.startedAt))
     ? new Date(room.startedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short' }) : null
-  return <main className="report-page" id="report-top">
+  return <main className={lessonSheet ? 'report-page report-lesson-page' : 'report-page'} id="report-top">
     <nav className="report-brand" aria-label="서비스">
       <Link className="report-home" to="/" aria-label="RE:ACT 홈"><Brand /></Link>
       <div className="report-brand-actions">
         {backTo && <Link className="report-back" to={backTo}><Icon name="arrow-right" size={16} />강연방으로 돌아가기</Link>}
-        {completed && <button type="button" className="report-print" onClick={printReport}
+        {completed && !lessonSheet && <button type="button" className="report-print" onClick={printReport}
                               title="인쇄 창에서 대상을 ‘PDF로 저장’으로 고르세요.">
           <Icon name="download" size={16} />PDF로 저장</button>}
       </div>
@@ -61,9 +61,9 @@ export function ReportLayout({ room, completed, backTo, children }) {
 export function ReportPage({ source, room }) {
   const state = useReport(source)
   const message = messages[state.status] || ['보고서 상태를 확인할 수 없습니다', '상태를 다시 확인해 주세요.']
-  return <ReportLayout room={room} completed={state.status === 'COMPLETED'}>
+  return <ReportLayout room={room} completed={state.status === 'COMPLETED'} lessonSheet={state.content?.review && state.lessonSheet}>
     {state.error && <div className="report-error" role="alert"><p>{state.error}</p><button onClick={state.check} disabled={state.busy}>상태 확인</button></div>}
-    {state.status === 'COMPLETED' && state.content ? <ReportView content={state.content} room={room} /> :
+    {state.status === 'COMPLETED' && state.content ? <ReportView content={state.content} room={room} lessonSheet={state.lessonSheet} /> :
       <section className="report-state" aria-live="polite" aria-busy={state.busy}>
         <span className="report-state-symbol"><Icon name={state.status === 'FAILED' || state.error ? 'file' : 'clock'} size={26} /></span>
         <h2>{state.error ? '상태 확인이 필요합니다' : message[0]}</h2>

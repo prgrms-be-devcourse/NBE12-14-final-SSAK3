@@ -3,6 +3,7 @@ import { Icon } from '../ui/Icon.jsx'
 import { ChatOriginal, ClockTime, SpeechOriginal } from './ReportOriginal.jsx'
 import { ReportFollowUp } from './ReportFollowUp.jsx'
 import { ReportMetrics } from './ReportMetrics.jsx'
+import { LectureReview } from './LectureReview.jsx'
 
 const groups = [['mainInterests', 'message', '주요 관심사'],
   ['reviewPoints', 'activity', '보충 설명 검토 지점'],
@@ -73,12 +74,12 @@ function RecordBody({ record, start, optionIds = [] }) {
   </div>
 }
 
-function Evidence({ item, recordIndex, timeline, room, jump }) {
-  return <details className="report-evidence"><summary>근거 보기 <span>{item.evidence.length}건</span></summary>
+function Evidence({ item, recordIndex, timeline, room, jump, label = '근거 보기' }) {
+  return <details className="report-evidence"><summary>{label} <span>{item.evidence.length}건</span></summary>
     <div className="report-evidence-list">{item.evidence.map(ref => {
       const matches = recordIndex.get(keyOf(ref.type, ref.id)) || []
       // A segment can overlap multiple windows. Keep each valid destination available.
-      const related = matches.filter(m => item.relatedWindows.some(w => Date.parse(w.startAt) === Date.parse(timeline[m.index].startAt)))
+      const related = matches.filter(m => !item.relatedWindows || item.relatedWindows.some(w => Date.parse(w.startAt) === Date.parse(timeline[m.index].startAt)))
       const found = related[0]
       return <div className="report-evidence-record" key={keyOf(ref.type, ref.id)}>
         <span className="report-tag">실제 기록 · {labels[ref.type] || ref.type}</span>
@@ -91,10 +92,11 @@ function Evidence({ item, recordIndex, timeline, room, jump }) {
   </details>
 }
 
-export function ReportView({ content, room, understandingChart }) {
+export function ReportView({ content, room, lessonSheet, understandingChart }) {
   const [opened, setOpened] = useState(new Set())
   const [highlight, setHighlight] = useState(null)
   const highlightTimer = useRef(null)
+  const detailRef = useRef(null)
   const timeline = content.timeline || []
   const recordIndex = new Map()
   timeline.forEach((row, index) => records(row).forEach(record => {
@@ -112,11 +114,18 @@ export function ReportView({ content, room, understandingChart }) {
     highlightTimer.current = setTimeout(() => setHighlight(null), 4000)
   }, [highlight])
   function jump(index, record, optionIds) {
+    if (detailRef.current) detailRef.current.open = true
     setOpened(previous => new Set([...previous, index]))
     const id = targetId(index, record.type, record.id)
     setHighlight({ id, optionIds })
   }
   const hasRecords = timeline.some(row => records(row).length || row.sttGaps?.length || row.audienceOpinions?.length)
+  const detailTimeline = <Timeline {...{ timeline, hasRecords, opened, setOpened, room, highlight }} />
+  if (content.review && lessonSheet) {
+    return <LectureReview content={content} lessonSheet={lessonSheet} recordIndex={recordIndex}
+      evidence={(refs, label) => <Evidence item={{ evidence: refs }} {...{ recordIndex, timeline, room, jump, label }} />}
+      detailTimeline={detailTimeline} detailRef={detailRef} />
+  }
   return <>
     <nav className="report-contents" aria-label="보고서 목차">
       <a href="#report-metrics-title"><Icon name="activity" size={16} />강연 수치</a>
@@ -151,6 +160,11 @@ export function ReportView({ content, room, understandingChart }) {
     </div>}
     {content.followUp && <ReportFollowUp followUp={content.followUp}
                                          findRecord={(type, id) => recordIndex.get(keyOf(type, id))?.[0]?.record.data} />}
+    {detailTimeline}
+  </>
+}
+function Timeline({ timeline, hasRecords, opened, setOpened, room, highlight }) {
+  return (
     <section className="report-timeline" aria-labelledby="report-timeline-title">
       <div className="report-section-heading"><h2 id="report-timeline-title" tabIndex={-1}>시간대별 상세 기록</h2><span className="report-muted">강연 시작 기준 · 1분 단위</span></div>
       {!hasRecords ? <p className="report-empty">표시할 시간대별 기록이 없습니다.</p> : timeline.map((row, index) => {
@@ -190,5 +204,5 @@ export function ReportView({ content, room, understandingChart }) {
         </details>
       })}
     </section>
-  </>
+  )
 }
