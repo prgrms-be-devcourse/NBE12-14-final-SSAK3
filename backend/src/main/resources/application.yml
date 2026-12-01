@@ -88,7 +88,6 @@ app:
           - 5m
           - 10m
           - 1h
-          - 24h
         state-ttl: 30d
 
   cors:

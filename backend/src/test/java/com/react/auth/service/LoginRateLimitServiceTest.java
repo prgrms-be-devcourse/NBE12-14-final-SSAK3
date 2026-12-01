@@ -19,14 +19,17 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest
 @ActiveProfiles("test")
 class LoginRateLimitServiceTest {
 
     @Autowired
-    StringRedisTemplate redis;
+    private StringRedisTemplate redis;
 
     private final String prefix =
             "test:auth:login:" + UUID.randomUUID();
@@ -35,6 +38,7 @@ class LoginRateLimitServiceTest {
     private static final String IP = "192.0.2.10";
 
     private LoginRateLimitProperties properties(int capacity) {
+
         return new LoginRateLimitProperties(
                 true,
                 prefix,
@@ -48,8 +52,7 @@ class LoginRateLimitServiceTest {
                         List.of(
                                 Duration.ofMinutes(5),
                                 Duration.ofMinutes(10),
-                                Duration.ofHours(1),
-                                Duration.ofHours(24)
+                                Duration.ofHours(1)
                         ),
                         Duration.ofDays(30)
                 )
@@ -57,6 +60,7 @@ class LoginRateLimitServiceTest {
     }
 
     private LoginRateLimitService service(int capacity) {
+
         return new LoginRateLimitService(
                 redis,
                 properties(capacity)
@@ -65,6 +69,7 @@ class LoginRateLimitServiceTest {
 
     @AfterEach
     void cleanup() {
+
         var keys = redis.keys(prefix + ":*");
 
         if (keys != null && !keys.isEmpty()) {
@@ -78,7 +83,13 @@ class LoginRateLimitServiceTest {
         var service = service(15);
 
         for (int i = 0; i < 15; i++) {
-            service.check("user" + i + "@example.com", IP);
+
+            assertThat(
+                    service.check(
+                            "test" + i + "@example.com",
+                            IP
+                    )
+            ).isNotNull();
         }
 
         assertLimited(() ->
@@ -91,50 +102,60 @@ class LoginRateLimitServiceTest {
 
         var service = service(1);
 
-        service.check(EMAIL, IP);
+        assertThat(service.check(EMAIL, IP))
+                .isNotNull();
 
-        assertLimited(() -> service.check(EMAIL, IP));
+        assertLimited(() ->
+                service.check(EMAIL, IP)
+        );
 
         assertThat(
-                service.check(EMAIL, "192.0.2.11")
+                service.check(EMAIL, "192.0.2.20")
         ).isNotNull();
     }
 
     @Test
-    void 잠금은_5분_10분_1시간_24시간_순서로_증가한다() {
+    void 잠금은_5분_10분_1시간_순서로_증가하고_최대_1시간으로_제한된다() {
 
         var service = service(100);
 
-        List<Duration> expected = List.of(
+        List<Duration> expectedDurations = List.of(
                 Duration.ofMinutes(5),
                 Duration.ofMinutes(10),
                 Duration.ofHours(1),
-                Duration.ofHours(24),
-                Duration.ofHours(24)
+                Duration.ofHours(1),
+                Duration.ofHours(1)
         );
 
-        for (int round = 0; round < expected.size(); round++) {
+        for (int round = 0;
+             round < expectedDurations.size();
+             round++) {
 
             LoginRateLimitService.Attempt attempt = null;
 
             for (int i = 0; i < 5; i++) {
+
                 attempt = service.check(EMAIL, IP);
+
                 service.recordFailure(attempt);
             }
 
-            assertThat(attempt).isNotNull();
-
             String key = attempt.key();
 
-            assertLimited(() -> service.check(EMAIL, IP));
+            assertLimited(() ->
+                    service.check(EMAIL, IP)
+            );
 
-            assertThat(redis.opsForHash().get(key, "level"))
-                    .isEqualTo(
-                            String.valueOf(Math.min(round + 1, 4))
-                    );
+            // 최대 잠금 단계는 3단계
+            int expectedLevel = Math.min(round + 1, 3);
 
-            assertThat(redis.opsForHash().get(key, "failures"))
-                    .isEqualTo("0");
+            assertThat(
+                    redis.opsForHash().get(key, "level")
+            ).isEqualTo(String.valueOf(expectedLevel));
+
+            assertThat(
+                    redis.opsForHash().get(key, "failures")
+            ).isEqualTo("0");
 
             long lockedUntil = Long.parseLong(
                     redis.opsForHash()
@@ -145,13 +166,19 @@ class LoginRateLimitServiceTest {
             long remaining =
                     lockedUntil - System.currentTimeMillis();
 
-            long duration = expected.get(round).toMillis();
+            long expectedMillis =
+                    expectedDurations.get(round).toMillis();
 
             assertThat(remaining)
-                    .isBetween(duration - 10000, duration + 10000);
+                    .isBetween(
+                            expectedMillis - 10_000L,
+                            expectedMillis + 10_000L
+                    );
 
-            // 실제로 몇 시간을 기다리지 않고 잠금 만료를 재현
-            redis.opsForHash().put(key, "lockedUntil", "0");
+            // 실제 잠금 시간이 지나기를 기다리지 않고
+            // 다음 단계의 실패를 검증한다.
+            redis.opsForHash()
+                    .put(key, "lockedUntil", "0");
         }
     }
 
@@ -161,24 +188,32 @@ class LoginRateLimitServiceTest {
         var service = service(15);
 
         for (int i = 0; i < 4; i++) {
-            service.recordFailure(
-                    service.check(EMAIL, IP)
-            );
+
+            var attempt = service.check(EMAIL, IP);
+
+            service.recordFailure(attempt);
         }
 
-        var attempt = service.check(EMAIL, IP);
+        var successAttempt = service.check(EMAIL, IP);
 
-        service.recordSuccess(attempt);
+        service.recordSuccess(successAttempt);
 
-        assertThat(redis.hasKey(attempt.key())).isFalse();
+        assertThat(redis.hasKey(successAttempt.key()))
+                .isFalse();
 
-        var next = service.check(EMAIL, IP);
+        var nextAttempt = service.check(EMAIL, IP);
 
-        service.recordFailure(next);
+        service.recordFailure(nextAttempt);
 
         assertThat(
-                redis.opsForHash().get(next.key(), "failures")
+                redis.opsForHash()
+                        .get(nextAttempt.key(), "failures")
         ).isEqualTo("1");
+
+        assertThat(
+                redis.opsForHash()
+                        .get(nextAttempt.key(), "level")
+        ).isEqualTo("0");
     }
 
     @Test
@@ -188,31 +223,39 @@ class LoginRateLimitServiceTest {
 
         var oldAttempt = service.check(EMAIL, IP);
 
+        LoginRateLimitService.Attempt attempt = null;
+
         for (int i = 0; i < 5; i++) {
-            service.recordFailure(
-                    service.check(EMAIL, IP)
-            );
+
+            attempt = service.check(EMAIL, IP);
+
+            service.recordFailure(attempt);
         }
 
-        String key = oldAttempt.key();
+        String key = attempt.key();
 
         Object lockedUntil =
                 redis.opsForHash().get(key, "lockedUntil");
 
+        // 잠금 이전에 허용됐던 요청의 결과가
+        // 늦게 도착하는 상황
         service.recordFailure(oldAttempt);
         service.recordSuccess(oldAttempt);
+
+        assertThat(redis.hasKey(key))
+                .isTrue();
 
         assertThat(
                 redis.opsForHash().get(key, "level")
         ).isEqualTo("1");
 
         assertThat(
-                redis.opsForHash().get(key, "lockedUntil")
-        ).isEqualTo(lockedUntil);
-
-        assertThat(
                 redis.opsForHash().get(key, "failures")
         ).isEqualTo("0");
+
+        assertThat(
+                redis.opsForHash().get(key, "lockedUntil")
+        ).isEqualTo(lockedUntil);
     }
 
     @Test
@@ -221,78 +264,75 @@ class LoginRateLimitServiceTest {
 
         var service = service(15);
 
-        List<Callable<Boolean>> tasks = new ArrayList<>();
+        var executor = Executors.newFixedThreadPool(20);
 
-        for (int i = 0; i < 40; i++) {
+        try {
 
-            final int index = i;
+            List<Callable<Boolean>> tasks =
+                    new ArrayList<>();
 
-            tasks.add(() -> {
-                try {
-                    service.check(
-                            "user" + index + "@example.com",
-                            IP
-                    );
+            for (int i = 0; i < 40; i++) {
 
-                    return true;
+                String email =
+                        "concurrent" + i + "@example.com";
 
-                } catch (BusinessException e) {
+                tasks.add(() -> {
 
-                    assertThat(e.getErrorCode())
-                            .isEqualTo(ErrorCode.TOO_MANY_REQUESTS);
+                    try {
 
-                    return false;
-                }
-            });
-        }
+                        service.check(email, IP);
 
-        try (var executor = Executors.newFixedThreadPool(20)) {
+                        return true;
+
+                    } catch (BusinessException e) {
+
+                        assertThat(e.getErrorCode())
+                                .isEqualTo(
+                                        ErrorCode.TOO_MANY_REQUESTS
+                                );
+
+                        return false;
+                    }
+                });
+            }
 
             var results = executor.invokeAll(tasks);
 
-            int allowed = 0;
+            long accepted = 0;
 
             for (var result : results) {
+
                 if (result.get()) {
-                    allowed++;
+                    accepted++;
                 }
             }
 
-            assertThat(allowed).isEqualTo(15);
+            assertThat(accepted)
+                    .isEqualTo(15);
+
+        } finally {
+
+            executor.shutdownNow();
         }
     }
 
     @Test
     void Redis_장애시_인증_요청을_허용하지_않는다() {
 
-        StringRedisTemplate unavailableRedis =
-                new StringRedisTemplate() {
-
-                    @Override
-                    public <T> T execute(
-                            RedisScript<T> script,
-                            List<String> keys,
-                            Object... args
-                    ) {
-                        throw new RedisConnectionFailureException(
-                                "Redis unavailable"
-                        );
-                    }
-                };
-
         var service = new LoginRateLimitService(
-                unavailableRedis,
+                unavailableRedis(),
                 properties(15)
         );
 
-        assertThatThrownBy(() -> service.check(EMAIL, IP))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        e -> assertThat(e.getErrorCode())
-                                .isEqualTo(
-                                        ErrorCode.LOGIN_RATE_LIMIT_UNAVAILABLE
-                                )
-                );
+        assertThatThrownBy(() ->
+                service.check(EMAIL, IP)
+        ).isInstanceOfSatisfying(
+                BusinessException.class,
+                e -> assertThat(e.getErrorCode())
+                        .isEqualTo(
+                                ErrorCode.LOGIN_RATE_LIMIT_UNAVAILABLE
+                        )
+        );
     }
 
     @Test
@@ -309,22 +349,35 @@ class LoginRateLimitServiceTest {
                 properties(15).failure()
         );
 
-        var service = new LoginRateLimitService(redis, settings);
+        var service = new LoginRateLimitService(
+                redis,
+                settings
+        );
 
         service.check(EMAIL, IP);
 
-        assertLimited(() -> service.check(EMAIL, IP));
+        assertLimited(() ->
+                service.check(EMAIL, IP)
+        );
 
-        org.awaitility.Awaitility.await()
+        await()
                 .atMost(Duration.ofSeconds(5))
                 .pollInterval(Duration.ofMillis(100))
                 .until(() -> {
+
                     try {
+
                         service.check(EMAIL, IP);
+
                         return true;
+
                     } catch (BusinessException e) {
+
                         assertThat(e.getErrorCode())
-                                .isEqualTo(ErrorCode.TOO_MANY_REQUESTS);
+                                .isEqualTo(
+                                        ErrorCode.TOO_MANY_REQUESTS
+                                );
+
                         return false;
                     }
                 });
@@ -333,25 +386,49 @@ class LoginRateLimitServiceTest {
     @Test
     void IP_상태에_TTL이_설정되고_만료되면_초기화된다() {
 
-        var service = service(1);
+        var settings = new LoginRateLimitProperties(
+                true,
+                prefix,
+                new LoginRateLimitProperties.Ip(
+                        1,
+                        Duration.ofMinutes(1),
+                        Duration.ofSeconds(60)
+                ),
+                properties(15).failure()
+        );
+
+        var service = new LoginRateLimitService(
+                redis,
+                settings
+        );
 
         service.check(EMAIL, IP);
 
         var keys = redis.keys(prefix + ":ip:*");
 
-        assertThat(keys).hasSize(1);
+        assertThat(keys)
+                .hasSize(1);
 
         String key = keys.iterator().next();
 
-        assertThat(redis.getExpire(key)).isPositive();
+        assertThat(redis.getExpire(key))
+                .isBetween(55L, 60L);
 
+        assertLimited(() ->
+                service.check(EMAIL, IP)
+        );
+
+        // 만료 시간을 단축하여 실제 Redis 만료 동작 확인
         redis.expire(key, Duration.ofMillis(100));
 
-        org.awaitility.Awaitility.await()
+        await()
                 .atMost(Duration.ofSeconds(3))
-                .until(() -> Boolean.FALSE.equals(redis.hasKey(key)));
+                .until(() ->
+                        Boolean.FALSE.equals(redis.hasKey(key))
+                );
 
-        assertThat(service.check(EMAIL, IP)).isNotNull();
+        assertThat(service.check(EMAIL, IP))
+                .isNotNull();
     }
 
     @Test
@@ -369,23 +446,32 @@ class LoginRateLimitServiceTest {
                         Duration.ofDays(30).toSeconds()
                 );
 
-        redis.expire(attempt.key(), Duration.ofMillis(100));
+        redis.expire(
+                attempt.key(),
+                Duration.ofMillis(100)
+        );
 
-        org.awaitility.Awaitility.await()
+        await()
                 .atMost(Duration.ofSeconds(3))
                 .until(() ->
-                        Boolean.FALSE.equals(redis.hasKey(attempt.key()))
+                        Boolean.FALSE.equals(
+                                redis.hasKey(attempt.key())
+                        )
                 );
 
         var next = service.check(EMAIL, IP);
 
         service.recordFailure(next);
 
-        assertThat(redis.opsForHash().get(next.key(), "failures"))
-                .isEqualTo("1");
+        assertThat(
+                redis.opsForHash()
+                        .get(next.key(), "failures")
+        ).isEqualTo("1");
 
-        assertThat(redis.opsForHash().get(next.key(), "level"))
-                .isEqualTo("0");
+        assertThat(
+                redis.opsForHash()
+                        .get(next.key(), "level")
+        ).isEqualTo("0");
 
         assertThat(next.generation())
                 .isNotEqualTo(attempt.generation());
@@ -399,7 +485,9 @@ class LoginRateLimitServiceTest {
         LoginRateLimitService.Attempt attempt = null;
 
         for (int i = 0; i < 5; i++) {
+
             attempt = service.check(EMAIL, IP);
+
             service.recordFailure(attempt);
         }
 
@@ -409,39 +497,30 @@ class LoginRateLimitServiceTest {
                 redis.opsForHash().get(key, "lockedUntil");
 
         for (int i = 0; i < 10; i++) {
-            assertLimited(() -> service.check(EMAIL, IP));
+
+            assertLimited(() ->
+                    service.check(EMAIL, IP)
+            );
         }
 
-        assertThat(redis.opsForHash().get(key, "lockedUntil"))
-                .isEqualTo(lockedUntil);
+        assertThat(
+                redis.opsForHash().get(key, "lockedUntil")
+        ).isEqualTo(lockedUntil);
 
-        assertThat(redis.opsForHash().get(key, "level"))
-                .isEqualTo("1");
+        assertThat(
+                redis.opsForHash().get(key, "level")
+        ).isEqualTo("1");
 
-        assertThat(redis.opsForHash().get(key, "failures"))
-                .isEqualTo("0");
+        assertThat(
+                redis.opsForHash().get(key, "failures")
+        ).isEqualTo("0");
     }
 
     @Test
     void Redis_장애시_실패_기록은_503으로_처리한다() {
 
-        var unavailableRedis = org.mockito.Mockito.mock(
-                StringRedisTemplate.class
-        );
-
-        org.mockito.Mockito.when(
-                unavailableRedis.execute(
-                        org.mockito.ArgumentMatchers
-                                .<RedisScript<Long>>any(),
-                        org.mockito.ArgumentMatchers.anyList(),
-                        org.mockito.ArgumentMatchers.any(Object[].class)
-                )
-        ).thenThrow(
-                new RedisConnectionFailureException("Redis unavailable")
-        );
-
         var service = new LoginRateLimitService(
-                unavailableRedis,
+                unavailableRedis(),
                 properties(15)
         );
 
@@ -450,36 +529,22 @@ class LoginRateLimitServiceTest {
                 "test-generation"
         );
 
-        assertThatThrownBy(() -> service.recordFailure(attempt))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        e -> assertThat(e.getErrorCode())
-                                .isEqualTo(
-                                        ErrorCode.LOGIN_RATE_LIMIT_UNAVAILABLE
-                                )
-                );
+        assertThatThrownBy(() ->
+                service.recordFailure(attempt)
+        ).isInstanceOfSatisfying(
+                BusinessException.class,
+                e -> assertThat(e.getErrorCode())
+                        .isEqualTo(
+                                ErrorCode.LOGIN_RATE_LIMIT_UNAVAILABLE
+                        )
+        );
     }
 
     @Test
     void Redis_장애시_성공_기록_실패가_로그인_성공을_막지_않는다() {
 
-        var unavailableRedis = org.mockito.Mockito.mock(
-                StringRedisTemplate.class
-        );
-
-        org.mockito.Mockito.when(
-                unavailableRedis.execute(
-                        org.mockito.ArgumentMatchers
-                                .<RedisScript<Long>>any(),
-                        org.mockito.ArgumentMatchers.anyList(),
-                        org.mockito.ArgumentMatchers.any(Object[].class)
-                )
-        ).thenThrow(
-                new RedisConnectionFailureException("Redis unavailable")
-        );
-
         var service = new LoginRateLimitService(
-                unavailableRedis,
+                unavailableRedis(),
                 properties(15)
         );
 
@@ -488,8 +553,27 @@ class LoginRateLimitServiceTest {
                 "test-generation"
         );
 
-        assertThatCode(() -> service.recordSuccess(attempt))
-                .doesNotThrowAnyException();
+        assertThatCode(() ->
+                service.recordSuccess(attempt)
+        ).doesNotThrowAnyException();
+    }
+
+    private StringRedisTemplate unavailableRedis() {
+
+        return new StringRedisTemplate() {
+
+            @Override
+            public <T> T execute(
+                    RedisScript<T> script,
+                    List<String> keys,
+                    Object... args
+            ) {
+
+                throw new RedisConnectionFailureException(
+                        "Redis unavailable"
+                );
+            }
+        };
     }
 
     private void assertLimited(Runnable action) {
@@ -498,7 +582,9 @@ class LoginRateLimitServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode())
-                                .isEqualTo(ErrorCode.TOO_MANY_REQUESTS)
+                                .isEqualTo(
+                                        ErrorCode.TOO_MANY_REQUESTS
+                                )
                 );
     }
 }
