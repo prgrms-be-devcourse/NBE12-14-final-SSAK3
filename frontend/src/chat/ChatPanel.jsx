@@ -2,6 +2,7 @@ import React, { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, 
 import { randomUuid } from '../uuid.js'
 import { mergeMessages } from './history.js'
 import { openRoomChat } from './roomChat.js'
+import { ProfileAvatar } from '../profile/ProfileAvatar.jsx'
 import './chat.css'
 
 const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -21,7 +22,9 @@ const avatarColors = [
   ['#e8f2e2', '#558245'],
 ]
 
-function ChatAvatar({ sender }) {
+function ChatAvatar({ sender, profile }) {
+  // 강연자 본인 화면에서는 본인 메시지에 등록한 프로필 사진을 쓴다(AUTH-06: 본인 워크스페이스에만 표시).
+  if (profile) return <ProfileAvatar user={profile} className="rl-chat-avatar rl-chat-avatar-photo" />
   const key = `${sender.type}:${sender.id}`
   let hash = 0
 
@@ -80,7 +83,8 @@ export function ChatPanel(props) {
   return <RoomChatPanel key={scope} storageKey={scope} {...props} />
 }
 
-function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey, visible = true, rememberPositionRef, showAvatars = false }) {
+function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey, visible = true, rememberPositionRef, showAvatars = false,
+  viewerProfile = null }) {
   const [messages, setMessages] = useState([])
   const [connected, setConnected] = useState(false)
   const [history, setHistory] = useState('loading')
@@ -179,7 +183,7 @@ function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey,
     {denied ? <p role="alert">채팅을 이용할 권한이 없어요.</p> : <>
       <MessageList messages={messages} viewer={viewer} history={history}
                    visible={visible} rememberPositionRef={rememberPositionRef}
-                   enhanced={enhanced} />
+                   enhanced={enhanced} viewerProfile={viewerProfile} />
       {history === 'failed' && <div className="chat-feedback" role="alert">채팅 내역을 불러오지 못했어요.
         <button type="button" onClick={() => channel.current?.refresh()}>다시 불러오기</button></div>}
       {writable && <form
@@ -218,7 +222,7 @@ function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey,
   </section>
 }
 
-function MessageList({ messages, viewer, history, visible, rememberPositionRef, enhanced = false }) {
+function MessageList({ messages, viewer, history, visible, rememberPositionRef, enhanced = false, viewerProfile = null }) {
   const list = useRef(null)
   const pinned = useRef(true)
   const readingTop = useRef(0)
@@ -264,7 +268,7 @@ function MessageList({ messages, viewer, history, visible, rememberPositionRef, 
         const mine = message.sender.type === viewer.type && message.sender.id === viewer.id
         return <li key={message.messageId} className={mine ? 'chat-own' : undefined}>
 
-          {enhanced && <ChatAvatar sender={message.sender} />}
+          {enhanced && <ChatAvatar sender={message.sender} profile={mine ? viewerProfile : null} />}
 
           <div className="chat-meta">
             <strong>{message.sender.name}</strong>

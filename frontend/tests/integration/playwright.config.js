@@ -12,7 +12,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1 --port 15173 --strictPort',
     cwd: fileURLToPath(new URL('../../', import.meta.url)),
-    env: { DEV_BACKEND_URL: 'http://127.0.0.1:18080' },
+    env: { DEV_BACKEND_URL: process.env.DEV_BACKEND_URL || 'http://127.0.0.1:18080' },
     url: baseURL,
     reuseExistingServer: false,
   },

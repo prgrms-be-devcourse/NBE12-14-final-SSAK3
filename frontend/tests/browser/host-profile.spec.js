@@ -13,6 +13,7 @@ async function setup(context) {
   const { recording } = await setupHostRoom(context)
   const state = { user: { userId: 1, name: '김강연', email: 'host@example.test', hasAvatar: false },
     avatar: null, loseNameResponse: false, posts: 0, withdrawal: 'accepted', checkedUsers: [],
+    withdrawalBodies: [], previewReads: 0,
     summary: { readyCount: 2, liveCount: 0, endedCount: 3, reportCount: 1, confirmationToken: 'snapshot' } }
   await context.route(/\/api\/v1\/auth\/me(?:\/|\?|$)/, async route => {
     const req = route.request()
@@ -42,10 +43,21 @@ async function setup(context) {
       state.user.hasAvatar = !!state.avatar
       return route.fulfill({ status: 204 })
     }
-    if (req.method() === 'GET') return ok(state.summary)
+    if (req.method() === 'GET') {
+      state.previewReads++
+      return ok(state.summary)
+    }
     state.posts++
-    expect(req.postDataJSON().confirmationToken).toBe('snapshot')
-    if (req.postDataJSON().password !== 'correct') return route.fulfill({ status: 400, json: { code: 'INVALID_PASSWORD' } })
+    const body = req.postDataJSON()
+    state.withdrawalBodies.push(body)
+    expect(body.confirmationToken).toBe(state.summary.confirmationToken)
+    if (state.summary.socialProvider) {
+      expect(body).not.toHaveProperty('password')
+      if (state.withdrawal === 'proof-expired' || !state.summary.socialReauthenticated) {
+        state.summary.socialReauthenticated = false
+        return route.fulfill({ status: 403, json: { code: 'SOCIAL_REAUTHENTICATION_REQUIRED' } })
+      }
+    } else if (body.password !== 'correct') return route.fulfill({ status: 400, json: { code: 'INVALID_PASSWORD' } })
     if (state.withdrawal === 'changed') {
       state.summary = { ...state.summary, liveCount: 1, liveRoomId: 10, liveRoomTitle: '오전 강연' }
       return route.fulfill({ status: 409, json: { code: 'LIVE_ROOM_EXISTS' } })
@@ -141,6 +153,81 @@ test('탈퇴 확인 중 다른 탭에서 시작한 강연을 안내하고 이전
   await expect(dialog.getByRole('link', { name: '오전 강연 강연방으로 이동' })).toHaveAttribute('href', '/host/rooms/10')
   await expect(dialog.getByLabel('현재 비밀번호')).toHaveCount(0)
   expect(state.posts).toBe(1)
+})
+
+for (const [provider, label] of [['google', 'Google'], ['naver', '네이버']]) {
+  test(`${label} 본인 확인 후 최신 삭제 범위를 표시하고 명시적인 최종 확인을 기다린다`, async ({ page, context }) => {
+    const state = await setup(context)
+    Object.assign(state.summary, { socialProvider: provider, socialReauthenticated: false })
+    const startPath = `/api/v1/auth/social/${provider}/withdrawal/start`
+    await context.route(url => url.pathname === startPath, route => {
+      Object.assign(state.summary, { socialReauthenticated: true, readyCount: 4, confirmationToken: 'after-reauth' })
+      return route.fulfill({ status: 302, headers: { Location: accountUrl + '&withdrawal=verified' } })
+    })
+    await page.goto(accountUrl)
+    await button(page, '탈퇴 안내 보기').click()
+    const dialog = page.getByRole('dialog', { name: '회원 탈퇴' })
+    const verify = dialog.getByRole('link', { name: `${label} 계정 확인`, exact: true })
+    await expect(verify).toHaveAttribute('href', startPath)
+    await expect(dialog.getByLabel('현재 비밀번호')).toHaveCount(0)
+    await expect(button(dialog, '계정과 강연 기록 영구 삭제')).toHaveCount(0)
+    await verify.click()
+    await expect(dialog.getByText(/계정 확인을 마쳤습니다/)).toBeVisible()
+    await expect(dialog.getByText(/준비 중인 강연방 4개/)).toBeVisible()
+    expect(state.posts).toBe(0)
+    await button(dialog, '계정과 강연 기록 영구 삭제').click()
+    await expect(page.getByText('회원 탈퇴가 접수되었습니다.')).toBeVisible()
+    expect(state.withdrawalBodies).toEqual([{ confirmationToken: 'after-reauth' }])
+  })
+}
+
+for (const [status, message] of [
+  ['verified', '유효 시간이 지났습니다'], ['mismatch', '다른 계정을 선택했습니다'],
+  ['cancelled', '취소했습니다'], ['expired', '유효 시간이 지났습니다'],
+  ['failed', '계정을 확인하지 못했습니다'], ['unavailable', '이용할 수 없습니다'],
+]) test(`소셜 탈퇴 콜백 ${status} 자체는 삭제를 허가하지 않으며 취소 시 계정 설정으로 돌아간다`, async ({ page, context }) => {
+  const state = await setup(context)
+  Object.assign(state.summary, { socialProvider: 'naver', socialReauthenticated: false })
+  await page.goto(accountUrl + '&withdrawal=' + status)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('alert')).toContainText(message)
+  await expect(dialog.getByRole('link', { name: '네이버 계정 확인' })).toBeVisible()
+  await expect(button(dialog, '계정과 강연 기록 영구 삭제')).toHaveCount(0)
+  await dialog.press('Escape')
+  await expect(page).toHaveURL(accountUrl)
+  await expect(page.getByRole('heading', { name: '계정 설정', exact: true })).toBeFocused()
+  await page.reload()
+  await expect(button(page, '탈퇴 안내 보기')).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(state.posts).toBe(0)
+})
+
+test('소셜 증명이 만료되면 삭제를 재전송하지 않고 다시 인증할 수 있다', async ({ page, context }) => {
+  const state = await setup(context)
+  Object.assign(state.summary, { socialProvider: 'google', socialReauthenticated: true })
+  state.withdrawal = 'proof-expired'
+  await page.goto(accountUrl + '&withdrawal=verified')
+  const dialog = page.getByRole('dialog')
+  await button(dialog, '계정과 강연 기록 영구 삭제').click()
+  await expect(dialog.getByText('탈퇴하려면 소셜 계정을 다시 확인해 주세요.')).toBeVisible()
+  await expect(dialog.getByRole('link', { name: 'Google 계정 확인' })).toBeVisible()
+  await expect(button(dialog, '계정과 강연 기록 영구 삭제')).toHaveCount(0)
+  expect(state.posts).toBe(1)
+})
+
+test('브라우저 뒤로 가기 캐시 복원 시 소셜 인증과 진행 중인 강연을 다시 확인한다', async ({ page, context }) => {
+  const state = await setup(context)
+  Object.assign(state.summary, { socialProvider: 'google', socialReauthenticated: true })
+  await page.goto(accountUrl + '&withdrawal=verified')
+  const dialog = page.getByRole('dialog')
+  await expect(button(dialog, '계정과 강연 기록 영구 삭제')).toBeEnabled()
+  Object.assign(state.summary, { liveCount: 1, liveRoomId: 10, liveRoomTitle: '오전 강연' })
+  const before = state.previewReads
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(dialog.getByRole('link', { name: '오전 강연 강연방으로 이동' })).toBeVisible()
+  await expect(button(dialog, '계정과 강연 기록 영구 삭제')).toHaveCount(0)
+  expect(state.previewReads).toBeGreaterThan(before)
+  expect(state.posts).toBe(0)
 })
 
 test('탈퇴를 확정한 계정의 초안과 녹음만 지우고 접수 결과를 안내한다', async ({ page, context }) => {

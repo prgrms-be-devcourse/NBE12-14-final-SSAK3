@@ -37,6 +37,11 @@ class SocialProviderClientTest {
                 .doesNotContain("test-secret", verifier);
         boolean google = provider == Provider.GOOGLE;
         if (google) assertThat(start).contains("code_challenge_method=S256", "code_challenge=");
+        assertThat(start).doesNotContain("auth_type=reauthenticate", "prompt=select_account");
+        String recheck = client.withdrawalAuthorization(provider, "test-state", verifier).toString();
+        assertThat(recheck).contains(google ? "prompt=select_account" : "auth_type=reauthenticate",
+                "/social/" + provider.key() + "/callback", "state=test-state");
+        if (google) assertThat(recheck).contains("code_challenge_method=S256", "code_challenge=");
         String tokenUrl = google ? "https://oauth2.googleapis.com/token" : "https://nid.naver.com/oauth2.0/token";
         String userInfo = google ? "https://openidconnect.googleapis.com/v1/userinfo" : "https://openapi.naver.com/v1/nid/me";
         server.expect(requestTo(tokenUrl)).andExpect(method(HttpMethod.POST))

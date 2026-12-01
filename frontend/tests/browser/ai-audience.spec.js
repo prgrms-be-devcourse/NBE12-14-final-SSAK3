@@ -58,9 +58,10 @@ async function settle(page, state) {
   await page.evaluate(() => new Promise(resolve => { const { port1, port2 } = new MessageChannel(); port1.onmessage = resolve; port2.postMessage(0) }))
 }
 
-test('ended room shows audience summaries inline; lazy sources reuse cache and open independently', async ({ page }) => {
+test('audience summaries show inline; lazy sources reuse cache and open independently', async ({ page }) => {
   const state = await setup(page)
-  await page.goto('/host/rooms/10')
+  // 종료된 강연방 화면에는 AI 분석 패널을 두지 않으므로 분석 전용 화면에서 확인한다.
+  await page.goto('/dev/rooms/10/ai')
   await expect(card(page, 'Redis 사용 사례')).toBeVisible()
   expect(state.calls).toEqual([10])
   expect(state.sourceCalls).toEqual([])
@@ -190,8 +191,12 @@ test('polling keeps running after lecture end, pauses while hidden and resumes i
   await expect.poll(() => state.calls.length).toBe(3)
   await page.getByRole('link', { name: '← 강연방 상세로 돌아가기' }).click()
   await expect(page).toHaveURL(/\/host\/rooms\/10$/)
-  await expect(card(page, 'Redis 사용 사례')).toBeVisible()
-  await tick(page); await expect.poll(() => state.calls.length).toBe(5)
+  // 종료된 강연방 화면은 AI 분석 패널 없이 요약을 한 번(limit=50) 읽고 주기 조회를 하지 않는다.
+  await expect(page.getByRole('heading', { name: '강연 수치 요약' })).toBeVisible()
+  await expect(card(page, 'Redis 사용 사례')).toHaveCount(0)
+  await expect.poll(() => state.calls.slice(3)).toEqual([50])
+  await tick(page); await page.clock.runFor(15000)
+  expect(state.calls.slice(3)).toEqual([50])
   await page.getByRole('button', { name: '새 강연방', exact: true }).click()
   await expect(page.getByLabel('강연 제목')).toBeVisible()
   const count = state.calls.length; await page.clock.runFor(15000)

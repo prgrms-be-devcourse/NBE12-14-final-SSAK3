@@ -26,7 +26,7 @@
 | 기능 ID | API 또는 구현 방식 |
 | --- | --- |
 | AUTH-01~04 | POST `/auth/signup`, POST `/auth/login`, GET `/auth/me`, POST `/auth/logout` |
-| AUTH-05~07 | PATCH `/auth/me`, GET·PUT·DELETE `/auth/me/avatar`, GET·POST `/auth/me/withdrawal` |
+| AUTH-05~07 | PATCH `/auth/me`, GET·PUT·DELETE `/auth/me/avatar`, GET·POST `/auth/me/withdrawal`, GET `/auth/social/{provider}/withdrawal/start` |
 | AUTH-01·08 | POST `/auth/email/send`, `/auth/email/verify`, `/auth/account/find`, `/auth/password/forgot`, `/auth/password/reset` |
 | AUTH-09 | GET `/auth/social/{provider}/start`, `/auth/social/{provider}/callback`, `/auth/social/pending`, POST `/auth/social/complete` |
 | 공통 인증 보안 | GET `/auth/csrf`, 세션 쿠키 및 REST·STOMP CSRF 검증 |

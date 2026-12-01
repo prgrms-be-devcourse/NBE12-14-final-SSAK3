@@ -2,12 +2,17 @@ package com.react.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.react.auth.entity.SocialIdentity;
 import com.react.auth.entity.User;
+import com.react.auth.repository.SocialIdentityRepository;
 import com.react.auth.repository.UserRepository;
+import com.react.auth.security.WithdrawalReauthentication;
 import com.react.report.repository.ReportAttemptRepository;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -42,6 +47,7 @@ class AccountWithdrawalIntegrationTest {
     @Autowired DataSource dataSource;
     @Autowired JdbcClient jdbc;
     @Autowired UserRepository users;
+    @Autowired SocialIdentityRepository identities;
     @Autowired PasswordEncoder passwords;
     @Autowired ReportAttemptRepository attempts;
     private User host;
@@ -58,7 +64,11 @@ class AccountWithdrawalIntegrationTest {
     @Test
     void 탈퇴_확정은_현재_비밀번호와_최신_강연방_목록을_검증한다() throws Exception {
         long room = room(host, "READY");
-        String token = preview().required("confirmationToken").asText();
+        JsonNode plan = preview();
+        assertThat(plan.required("socialProvider").isNull()).isTrue();
+        assertThat(plan.required("socialReauthenticated").asBoolean()).isFalse();
+        String token = plan.required("confirmationToken").asText();
+        confirm(token, null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
         confirm(token, "wrong").andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_PASSWORD"));
         jdbc.sql("DELETE FROM lecture_rooms WHERE id=?").param(room).update();
         long replacement = room(host, "READY");
@@ -68,6 +78,46 @@ class AccountWithdrawalIntegrationTest {
         confirm(latest, PASSWORD).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LIVE_ROOM_EXISTS"));
         assertThat(preview().path("liveRoomId").asLong()).isEqualTo(replacement);
         assertThat(users.existsById(host.getId())).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"google", "naver"})
+    void 소셜_탈퇴는_같은_세션과_계정의_연결된_제공자_확인을_요구한다(String provider) throws Exception {
+        long userId = host.getId();
+        identities.saveAndFlush(new SocialIdentity(host, provider, UUID.randomUUID().toString()));
+        JsonNode plan = preview();
+        String token = plan.required("confirmationToken").asText();
+        assertThat(plan.required("socialProvider").asText()).isEqualTo(provider);
+        assertThat(plan.required("socialReauthenticated").asBoolean()).isFalse();
+        // 이메일 로그인이 가능한 소셜 회원도 비밀번호만으로는 탈퇴할 수 없다.
+        expectReauthentication(confirm(token, PASSWORD));
+
+        MockHttpSession otherSession = login(host.getEmail());
+        WithdrawalReauthentication.grant(otherSession, userId, provider);
+        expectReauthentication(confirm(token, null));
+        WithdrawalReauthentication.grant(session, userId, provider.equals("naver") ? "google" : "naver");
+        expectReauthentication(confirm(token, null));
+        WithdrawalReauthentication.grant(session, userId + 1, provider);
+        expectReauthentication(confirm(token, null));
+        assertThat(users.existsById(userId)).isTrue();
+
+        WithdrawalReauthentication.grant(session, userId, provider);
+        assertThat(preview().required("socialReauthenticated").asBoolean()).isTrue();
+        long liveRoom = room(host, "LIVE");
+        confirm(token, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("LIVE_ROOM_EXISTS"));
+        jdbc.sql("UPDATE lecture_rooms SET status='ENDED' WHERE id=?").param(liveRoom).update();
+        confirm(token, null).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("WITHDRAWAL_CHANGED"));
+        var latest = preview();
+        assertThat(latest.required("socialReauthenticated").asBoolean()).isTrue();
+        confirm(latest.required("confirmationToken").asText(), null).andExpect(status().isAccepted());
+        assertThat(users.existsById(userId)).isFalse();
+        assertThat(identities.findByUserId(userId)).isEmpty();
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(otherSession.isInvalid()).isTrue();
+    }
+
+    private void expectReauthentication(ResultActions confirm) throws Exception {
+        confirm.andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("SOCIAL_REAUTHENTICATION_REQUIRED"));
     }
 
     @Test
@@ -189,7 +239,9 @@ class AccountWithdrawalIntegrationTest {
     }
 
     private ResultActions confirm(String token, String password) throws Exception {
+        Map<String, String> body = password == null ? Map.of("confirmationToken", token)
+                : Map.of("confirmationToken", token, "password", password);
         return mvc.perform(post(URL).session(session).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsBytes(Map.of("confirmationToken", token, "password", password))));
+                .content(json.writeValueAsBytes(body)));
     }
 }

@@ -1,12 +1,13 @@
 package com.react.report.export.pdf;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.react.report.dto.LessonSheet;
+import com.react.report.print.ReportPrintFont;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import java.awt.Font;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -17,7 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 
-/** 저장된 요약과 근거를 인쇄 문서의 시간대별 실제 기록에 연결한다. */
+/** 수업 보고서와 이전 형식의 회고 보고서를 각각 저장된 내용으로 인쇄한다. */
 final class ReportPrintDocument {
     private static final DateTimeFormatter KOREAN_TIME = DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm")
             .withZone(ZoneId.of("Asia/Seoul"));
@@ -28,13 +29,13 @@ final class ReportPrintDocument {
 
     private final Document doc;
     private final Instant startedAt;
-    private final Font coverage;
+    private final ReportPrintFont font;
     private final Map<String, JsonNode> sources = new HashMap<>();
     private boolean escapedGlyph;
 
-    ReportPrintDocument(Instant startedAt, Font coverage) {
+    ReportPrintDocument(Instant startedAt, ReportPrintFont font) {
         this.startedAt = startedAt;
-        this.coverage = coverage;
+        this.font = font;
         try {
             doc = DocumentBuilderFactory.newDefaultInstance().newDocumentBuilder().newDocument();
         } catch (ParserConfigurationException e) {
@@ -42,14 +43,30 @@ final class ReportPrintDocument {
         }
     }
 
-    Document build(String title, Instant generatedAt, JsonNode content, String stylesheet) {
+    Document build(String title, Instant generatedAt, JsonNode content, LessonSheet sheet, String stylesheet) {
         Element html = doc.createElement("html");
         doc.appendChild(html);
         html.setAttribute("lang", "ko");
         Element head = el(html, "head");
-        write(head, "title", "", title);
+        write(head, "title", "", sheet == null ? title : "수업 보고서");
         el(head, "style").setTextContent(stylesheet);
         Element body = el(html, "body");
+        if (sheet == null) {
+            legacyReport(body, title, generatedAt, content);
+        } else {
+            body.setAttribute("class", "lesson-sheet");
+            write(body, "p", "kicker", "RE:ACT");
+            write(body, "h1", "", "수업 보고서");
+            for (var section : sheet.sections()) {
+                write(body, "h2", "", section.title());
+                for (String line : section.lines()) write(body, "p", "", line);
+            }
+        }
+        if (escapedGlyph) write(body, "p", "note", ReportPrintFont.SUBSTITUTION_NOTE);
+        return doc;
+    }
+
+    private void legacyReport(Element body, String title, Instant generatedAt, JsonNode content) {
         write(body, "p", "kicker", "RE:ACT  /  회고 보고서");
         write(body, "h1", "", title);
         write(body, "p", "meta", "강연 시작  " + date(startedAt) + "    ·    보고서 생성  " + date(generatedAt) + "    (한국 시간)");
@@ -82,8 +99,6 @@ final class ReportPrintDocument {
             }
         }
         if (populated == 0) write(body, "p", "meta", "표시할 시간대별 기록이 없습니다.");
-        if (escapedGlyph) write(body, "p", "note", "글꼴에 없는 문자는 대괄호 안에 유니코드 번호로 표시했습니다.");
-        return doc;
     }
 
     private void overview(Element parent, String title, JsonNode items) {
@@ -282,16 +297,9 @@ final class ReportPrintDocument {
     private Element write(Element parent, String tag, String css, String value) {
         Element child = el(parent, tag);
         if (!css.isEmpty()) child.setAttribute("class", css);
-        StringBuilder text = new StringBuilder();
-        value.codePoints().forEach(code -> {
-            if (code == '\n' || code == '\t' || code == '\r' || (code >= 32 && coverage.canDisplay(code))) {
-                text.appendCodePoint(code);
-            } else {
-                text.append("[U+").append(Integer.toHexString(code).toUpperCase(Locale.ROOT)).append(']');
-                escapedGlyph = true;
-            }
-        });
-        child.setTextContent(text.toString());
+        String text = font.format(value);
+        escapedGlyph |= !value.equals(text);
+        child.setTextContent(text);
         return child;
     }
 }

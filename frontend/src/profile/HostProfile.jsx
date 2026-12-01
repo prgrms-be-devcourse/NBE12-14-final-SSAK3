@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { handleProfileSessionError, profileRequest } from './session.js'
 import { PhotoEditor } from './PhotoEditor.jsx'
-import { WithdrawalDialog } from './WithdrawalDialog.jsx'
+import { WithdrawalDialog, withdrawalReturnStatus } from './WithdrawalDialog.jsx'
 import './profile.css'
 
 export function HostProfile({user, setUser, onBack, embedded = false,}) {
@@ -12,8 +13,21 @@ export function HostProfile({user, setUser, onBack, embedded = false,}) {
   const [error, setError] = useState('')
   const [withdrawing, setWithdrawing] = useState(false)
   const editButton = useRef(null)
+  const withdrawalButton = useRef(null)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const returnStatus = withdrawalReturnStatus(location.search)
   const cleanName = name.trim()
   const invalid = !cleanName || name.length > 100
+
+  function closeWithdrawal() {
+    setWithdrawing(false)
+    if (returnStatus) {
+      const query = new URLSearchParams(location.search)
+      query.delete('withdrawal')
+      navigate({ pathname: location.pathname, search: query.toString() }, { replace: true, state: location.state })
+    } else requestAnimationFrame(() => withdrawalButton.current?.focus())
+  }
 
   function finishEdit(message) {
     setEditing(false)
@@ -86,8 +100,9 @@ export function HostProfile({user, setUser, onBack, embedded = false,}) {
     </div>
     <h2 className="profile-section-title">계정 관리</h2>
     <div className="room-card profile-row"><h3>회원 탈퇴</h3><div className="profile-actions">
-      <button type="button" className="room-secondary room-end" onClick={() => setWithdrawing(true)}>탈퇴 안내 보기</button>
+      <button type="button" ref={withdrawalButton} className="room-secondary room-end" onClick={() => setWithdrawing(true)}>탈퇴 안내 보기</button>
     </div></div>
-    {withdrawing && <WithdrawalDialog userId={user.userId} onClose={() => setWithdrawing(false)} />}
+    {(withdrawing || returnStatus) && <WithdrawalDialog key={`${user.userId}-${returnStatus || 'open'}`}
+      userId={user.userId} returnStatus={returnStatus} onClose={closeWithdrawal} />}
   </section>
 }

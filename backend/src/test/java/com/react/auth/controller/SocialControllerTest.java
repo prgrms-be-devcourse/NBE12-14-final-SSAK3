@@ -2,9 +2,13 @@ package com.react.auth.controller;
 
 import com.react.auth.dto.LoginResponse;
 import com.react.auth.dto.SocialSignupRequest;
+import com.react.auth.entity.SocialIdentity;
+import com.react.auth.repository.SocialIdentityRepository;
 import com.react.auth.repository.UserRepository;
 import com.react.auth.security.HostLogin;
+import com.react.auth.security.HostPrincipal;
 import com.react.auth.security.HostSessions;
+import com.react.auth.security.WithdrawalReauthentication;
 import com.react.auth.service.SocialAccountService;
 import com.react.auth.service.SocialProviderClient;
 import com.react.auth.service.SocialProviderClient.Profile;
@@ -14,12 +18,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 
 import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static com.react.auth.service.SocialProviderClient.Provider.GOOGLE;
@@ -29,12 +36,13 @@ import static org.mockito.Mockito.*;
 class SocialControllerTest {
     private final SocialProviderClient providers = mock(SocialProviderClient.class);
     private final SocialAccountService accounts = mock(SocialAccountService.class);
+    private final SocialIdentityRepository identities = mock(SocialIdentityRepository.class);
     private final UserRepository users = mock(UserRepository.class);
     private final Clock clock = mock(Clock.class);
     private final Instant startTime = Instant.parse("2026-11-30T00:00:00Z");
     private final MockHttpServletRequest request = new MockHttpServletRequest();
     private final MockHttpServletResponse response = new MockHttpServletResponse();
-    private final SocialController controller = new SocialController(providers, accounts,
+    private final SocialController controller = new SocialController(providers, accounts, identities,
             new HostLogin(new HostSessions(users), new HttpSessionSecurityContextRepository()), clock);
     private final Profile profile = new Profile(GOOGLE, "provider-sub", "강연자", "mail@example.com");
     private final LoginResponse account = new LoginResponse(7L, "mail@example.com", "강연자", true);
@@ -106,6 +114,86 @@ class SocialControllerTest {
         assertThat(controller.callback("google", state, null, "access_denied", request, response)
                 .getHeaders().getLocation()).hasToString("/login?socialError=cancelled");
         assertThat(callback(state)).isEqualTo("/login?socialError=expired");
+    }
+
+    @Test
+    void withdrawalRequiresSignedInOwnerAndKeepsTheSameSessionAndPrincipal() {
+        assertThatThrownBy(() -> controller.startWithdrawal("google", request)).isInstanceOf(BusinessException.class);
+        prepareWithdrawal();
+        when(accounts.find(profile)).thenReturn(Optional.of(account));
+        var session = request.getSession();
+        String sessionId = session.getId();
+        var principal = SecurityContextHolder.getContext().getAuthentication();
+        String state = startWithdrawal();
+        assertThat(callback(state)).isEqualTo(withdrawal("verified"));
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isSameAs(principal);
+        assertThat(session.getId()).isEqualTo(sessionId);
+        assertThat(WithdrawalReauthentication.verified(session, 7, "google")).isTrue();
+        assertThat(callback(state)).isEqualTo(withdrawal("expired"));
+        assertThatThrownBy(this::pending).isInstanceOf(BusinessException.class);
+        verify(accounts, never()).register(any(), any());
+    }
+
+    @Test
+    void withdrawalRejectsWrongIdentitySessionChangeAndMissingBinding() {
+        prepareWithdrawal();
+        when(accounts.find(profile)).thenReturn(Optional.of(new LoginResponse(8L, account.email(), account.name(), true)));
+        assertThat(callback(startWithdrawal())).isEqualTo(withdrawal("mismatch"));
+        assertThat(WithdrawalReauthentication.verified(request.getSession(), 7, "google")).isFalse();
+        when(accounts.find(profile)).thenReturn(Optional.empty());
+        assertThat(callback(startWithdrawal())).isEqualTo(withdrawal("mismatch"));
+        assertThatThrownBy(this::pending).isInstanceOf(BusinessException.class);
+
+        String state = startWithdrawal();
+        request.changeSessionId();
+        assertThat(callback(state)).isEqualTo(withdrawal("expired"));
+        state = startWithdrawal();
+        setHost(8);
+        assertThat(callback(state)).isEqualTo(withdrawal("mismatch"));
+        when(identities.findByUserId(8L)).thenReturn(Optional.empty());
+        assertThat(controller.startWithdrawal("google", request).getHeaders().getLocation())
+                .hasToString(withdrawal("mismatch"));
+        assertThat(WithdrawalReauthentication.verified(request.getSession(), 8, "google")).isFalse();
+    }
+
+    @Test
+    void withdrawalCancellationFailureAndExpiryReturnToAccountSettings() {
+        prepareWithdrawal();
+        assertThat(controller.callback("google", startWithdrawal(), null, "access_denied", request, response)
+                .getHeaders().getLocation()).hasToString(withdrawal("cancelled"));
+        assertThat(controller.callback("google", startWithdrawal(), null, null, request, response)
+                .getHeaders().getLocation()).hasToString(withdrawal("failed"));
+        String state = startWithdrawal();
+        assertThat(callback("wrong-state")).isEqualTo(withdrawal("expired"));
+        when(clock.instant()).thenReturn(startTime.plusSeconds(601));
+        assertThat(callback(state)).isEqualTo(withdrawal("expired"));
+        assertThat(controller.callback("google", state, "test-code", null, new MockHttpServletRequest(), response)
+                .getHeaders().getLocation()).hasToString(withdrawal("expired"));
+        when(providers.configured(GOOGLE)).thenReturn(false);
+        assertThat(controller.startWithdrawal("google", request).getHeaders().getLocation())
+                .hasToString(withdrawal("unavailable"));
+        verify(providers, never()).exchange(any(), anyString(), anyString(), anyString());
+    }
+
+    private void prepareWithdrawal() {
+        request.getSession();
+        setHost(7);
+        when(identities.findByUserId(7L)).thenReturn(Optional.of(new SocialIdentity(null, "google", profile.subject())));
+        when(providers.withdrawalAuthorization(eq(GOOGLE), anyString(), anyString())).thenAnswer(call ->
+                URI.create("https://accounts.google.com/?state=" + call.<String>getArgument(1)));
+    }
+
+    private static void setHost(long userId) {
+        SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                new HostPrincipal(userId, "host@example.com"), null, List.of(new SimpleGrantedAuthority("ROLE_HOST"))));
+    }
+
+    private String startWithdrawal() {
+        return controller.startWithdrawal("google", request).getHeaders().getLocation().getQuery().substring("state=".length());
+    }
+
+    private String withdrawal(String outcome) {
+        return "/host/profile?tab=account&withdrawal=" + outcome;
     }
 
     private String start(String returnTo) {

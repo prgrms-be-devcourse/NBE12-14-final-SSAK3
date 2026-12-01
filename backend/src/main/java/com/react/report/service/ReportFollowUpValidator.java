@@ -7,6 +7,8 @@ import com.react.report.dto.ReportFollowUp.Kind;
 import com.react.report.dto.ReportFollowUp.Question;
 import com.react.report.dto.ReportFollowUp.Request;
 import com.react.report.dto.ReportFollowUp.Status;
+import com.react.report.dto.ReportInput;
+import com.react.report.dto.ReportReview.RepeatedQuestion;
 import com.react.report.dto.ReportTimeline;
 
 import java.time.Instant;
@@ -14,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,30 +27,39 @@ import static com.react.report.service.ReportGenerationException.invalidFormat;
 
 /** 질문과 인용 구절은 반드시 현재 보고서의 기록으로 확인한다. 답변으로 지목된 발언은 마지막 요청보다 늦게 시작해야 한다. */
 final class ReportFollowUpValidator {
+    record Result(ReportFollowUp followUp, List<RepeatedQuestion> repeatedQuestions) {}
+
+    private final Map<Long, String> participants = new HashMap<>();
+    private final List<RepeatedQuestion> repeated = new ArrayList<>();
     private final Map<Long, ReportTimeline.Chat> chats = new HashMap<>();
     private final Map<Long, ReportTimeline.Segment> speech = new HashMap<>();
     private final Set<Set<Quote>> seenQuestions = new HashSet<>();
     private final Set<Quote> initialQuotes = new HashSet<>();
 
-    private ReportFollowUpValidator(ReportEvidenceCatalog catalog) {
+    private ReportFollowUpValidator(ReportEvidenceCatalog catalog, List<ReportInput.Chat> inputChats) {
+        for (var chat : inputChats) participants.put(chat.messageId(), chat.participantId());
         for (var source : catalog.sources()) {
             if (source.data() instanceof ReportTimeline.Chat chat) chats.put(chat.messageId(), chat);
             if (source.data() instanceof ReportTimeline.Segment segment) speech.put(segment.segmentId(), segment);
         }
     }
 
-    static ReportFollowUp validate(JsonNode draft, ReportEvidenceCatalog catalog) {
-        var validator = new ReportFollowUpValidator(catalog);
-        if (validator.chats.isEmpty()) return ReportFollowUp.empty(Status.NO_QUESTIONS);
+    static Result validate(JsonNode draft, ReportEvidenceCatalog catalog, List<ReportInput.Chat> inputs, boolean review) {
+        var validator = new ReportFollowUpValidator(catalog, inputs);
+        if (validator.chats.isEmpty()) return new Result(ReportFollowUp.empty(Status.NO_QUESTIONS), List.of());
         try {
-            return validator.validate(draft);
+            var followUp = validator.validate(draft, review);
+            validator.repeated.sort(Comparator.comparingInt(RepeatedQuestion::participantCount).reversed()
+                    .thenComparing(Comparator.comparingInt((RepeatedQuestion q) -> q.requestIds().size()).reversed())
+                    .thenComparing(q -> validator.chats.get(q.requestIds().getFirst()).createdAt())
+                    .thenComparing(RepeatedQuestion::title));
+            return new Result(followUp, List.copyOf(validator.repeated));
         } catch (ReportGenerationException e) {
-            // 전체 요약은 별도로 검증했다. 근거를 확인하지 못한 이 영역만 비운다.
-            return ReportFollowUp.empty(Status.UNAVAILABLE);
+            return new Result(ReportFollowUp.empty(Status.UNAVAILABLE), List.of());
         }
     }
 
-    private ReportFollowUp validate(JsonNode draft) {
+    private ReportFollowUp validate(JsonNode draft, boolean includeRepeated) {
         requireFields(draft, "reviewedChatIds", "groups");
         var reviewed = new HashSet<Long>();
         for (var id : array(draft, "reviewedChatIds")) {
@@ -55,7 +67,7 @@ final class ReportFollowUpValidator {
         }
         if (!reviewed.equals(chats.keySet())) throw invalidEvidence();
         var groups = new ArrayList<Group>();
-        for (var group : array(draft, "groups")) collectGroup(group, groups);
+        for (var group : array(draft, "groups")) collectGroup(group, groups, includeRepeated);
         if (groups.isEmpty()) {
             return ReportFollowUp.empty(seenQuestions.isEmpty() ? Status.NO_QUESTIONS : Status.ALL_ANSWERED);
         }
@@ -63,17 +75,21 @@ final class ReportFollowUpValidator {
         return new ReportFollowUp(Status.CANDIDATES, List.copyOf(groups));
     }
 
-    private void collectGroup(JsonNode group, List<Group> output) {
-        requireFields(group, "title", "questions", "kind", "text", "segmentIds");
+    private void collectGroup(JsonNode group, List<Group> output, boolean includeRepeated) {
+        if (includeRepeated) requireFields(group, "title", "questions", "kind", "text", "segmentIds", "suggestion");
+        else requireFields(group, "title", "questions", "kind", "text", "segmentIds");
         var questions = array(group, "questions");
         if (questions.isEmpty()) throw invalidFormat();
         var pending = new ArrayList<Question>();
+        var reviews = new ArrayList<Review>();
         boolean rebuild = false;
         for (var question : questions) {
             var review = review(question);
+            reviews.add(review);
             if (review.answer() != Answer.CONFIRMED) pending.add(review.question());
             if (review.answer() != Answer.OPEN) rebuild = true;
         }
+        if (includeRepeated) collectRepeated(group, reviews);
         if (pending.isEmpty()) return;
         if (rebuild) {
             // 그룹의 일부가 제외되었거나 답변 근거가 기각되면 그 그룹용 초안은 재사용할 수 없다.
@@ -101,6 +117,29 @@ final class ReportFollowUpValidator {
                 List.copyOf(ids)));
     }
 
+    private void collectRepeated(JsonNode group, List<Review> reviews) {
+        var requests = reviews.stream().flatMap(review -> review.question().requests().stream())
+                .sorted(requestOrder()).map(Request::messageId).distinct().toList();
+        if (requests.size() < 2) return;
+        var people = new HashSet<String>();
+        for (long id : requests) {
+            String alias = participants.get(id);
+            if (alias == null || alias.isBlank()) throw invalidEvidence();
+            people.add(alias);
+        }
+        Instant lastRequest = chats.get(requests.getLast()).createdAt();
+        var answers = new LinkedHashSet<Long>();
+        if (reviews.stream().allMatch(review -> review.answer() == Answer.CONFIRMED)) {
+            for (var review : reviews) {
+                if (review.answerIds().stream().allMatch(id -> speech.get(id).startAt().isAfter(lastRequest))) {
+                    answers.addAll(review.answerIds());
+                }
+            }
+        }
+        repeated.add(new RepeatedQuestion(string(group.get("title")), requests, people.size(),
+                List.copyOf(answers), string(group.get("suggestion"))));
+    }
+
     private Review review(JsonNode node) {
         requireFields(node, "requests", "answerSegmentIds");
         var requests = new ArrayList<Request>();
@@ -122,13 +161,17 @@ final class ReportFollowUpValidator {
         requests.sort(requestOrder());
         var question = new Question(List.copyOf(requests));
         var answerIds = array(node, "answerSegmentIds");
-        if (answerIds.isEmpty()) return new Review(question, Answer.OPEN);
+        if (answerIds.isEmpty()) return new Review(question, Answer.OPEN, List.of());
         Instant lastRequest = timeOf(requests.getLast());
+        var confirmed = new LinkedHashSet<Long>();
         for (var ref : answerIds) {
             var segment = ref.isIntegralNumber() && ref.canConvertToLong() ? speech.get(ref.longValue()) : null;
-            if (segment == null || !segment.startAt().isAfter(lastRequest)) return new Review(question, Answer.UNVERIFIED);
+            if (segment == null || !segment.startAt().isAfter(lastRequest)) {
+                return new Review(question, Answer.UNVERIFIED, List.of());
+            }
+            confirmed.add(segment.segmentId());
         }
-        return new Review(question, Answer.CONFIRMED);
+        return new Review(question, Answer.CONFIRMED, List.copyOf(confirmed));
     }
 
     private Instant timeOf(Request request) {
@@ -148,6 +191,6 @@ final class ReportFollowUpValidator {
     }
 
     private enum Answer { OPEN, CONFIRMED, UNVERIFIED }
-    private record Review(Question question, Answer answer) {}
+    private record Review(Question question, Answer answer, List<Long> answerIds) {}
     private record Quote(long messageId, String quote) {}
 }

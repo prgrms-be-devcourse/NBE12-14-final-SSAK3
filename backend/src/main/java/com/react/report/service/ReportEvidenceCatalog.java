@@ -64,7 +64,7 @@ final class ReportEvidenceCatalog {
         return Collections.unmodifiableSet(windows);
     }
 
-    boolean hasAudience() {
-        return records.keySet().stream().anyMatch(ref -> !ref.type().equals("STT_SEGMENT"));
+    boolean hasEvidence() {
+        return !records.isEmpty();
     }
 }

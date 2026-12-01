@@ -146,9 +146,9 @@ test('새 질문 알림과 서버 답변 완료 상태를 연결하고 새로고
 
     await expect(card).toBeVisible()
 
-    await card.getByRole('button', {
-        name: '근거 원문 보기',
-    }).click()
+    // 알림을 누르면 그 질문 카드로 이동해 잠시 강조하고 원문을 바로 펼친다.
+    await expect(card).toHaveClass(/rl-topic-flash/)
+    await expect(card).toBeFocused()
 
     await expect(card.getByText(
         'Redis 캐시는 언제 만료되나요?',

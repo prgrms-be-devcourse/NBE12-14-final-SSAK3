@@ -4,9 +4,11 @@ import { RoomWorkspace } from './RoomWorkspace.jsx'
 import { ConfusionIndicator } from './live/ConfusionIndicator.jsx'
 import { RoomControls } from './RoomControls.jsx'
 import { RoomReportStatus } from './RoomReportStatus.jsx'
+import { EndedOverview } from './ended/EndedOverview.jsx'
 import { RoomHistory } from './RoomHistory.jsx'
 import { HostHome } from './HostHome.jsx'
 import { RoomShell } from './RoomShell.jsx'
+import { useHostNavigation } from './useHostNavigation.js'
 import { RoomInvitation } from './RoomInvitation.jsx'
 import { LeaveRoomDialog } from './LeaveRoomDialog.jsx'
 import { HostMyPage } from '../profile/HostMyPage.jsx'
@@ -31,6 +33,22 @@ const time = value => value
     })
     : ''
 
+const periodDate = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const periodClock = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit',
+  hourCycle: 'h23' })
+
+// 종료된 강연의 '11월 27일 14:00–14:25 · 25분 40초' 한 줄. 시각이 없으면 아는 부분만 보여 준다.
+function endedPeriod(room) {
+  const start = Date.parse(room.startedAt), end = Date.parse(room.endedAt)
+  if (!Number.isFinite(start)) return Number.isFinite(end) ? `${periodDate.format(end)} 종료` : '진행 시각 확인 필요'
+  if (!Number.isFinite(end) || end < start) return `${periodDate.format(start)} 시작`
+  const seconds = Math.round((end - start) / 1000)
+  const length = seconds >= 3600 ? `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds / 60) % 60}분`
+    : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`
+  return `${periodDate.format(start)}–${periodClock.format(end)} · ${length} (한국 시간)`
+}
+
 export function RoomApp({
                           homePage = false,
                           historyPage = false,
@@ -51,36 +69,7 @@ export function RoomApp({
 
   const createPage = id === 'new'
 
-  function goToSection(section) {
-    const paths = {
-      home: '/host/rooms',
-      new: '/host/rooms/new',
-      history: '/host/rooms/history',
-      profile: '/host/profile',
-      'profile-rooms': '/host/profile?tab=rooms',
-      'profile-account': '/host/profile?tab=account',
-    }
-
-    const target = paths[section]
-
-    if (!target) return
-
-    const samePage = route.pathname + route.search === target
-
-    const isProfile = target.startsWith('/host/profile')
-    const alreadyProfile = route.pathname === '/host/profile'
-
-    if (!samePage || section === 'history') {
-      navigate(target, {
-        replace: samePage || (isProfile && alreadyProfile),
-        state: isProfile
-            ? alreadyProfile
-                ? route.state
-                : { fromWorkspace: true }
-            : { section },
-      })
-    }
-  }
+  const goToSection = useHostNavigation()
 
   useEffect(() => {
     let active = true
@@ -713,7 +702,7 @@ function RoomDetail({ id, userId, shell, logoutNotice }) {
 
               <h1>{room.title}</h1>
 
-              {live && <details className="rl-room-information">
+              {(live || room.status === 'ENDED') && <details className="rl-room-information">
                 <summary>
                   <Icon name="info" size={15} />
 
@@ -727,11 +716,13 @@ function RoomDetail({ id, userId, shell, logoutNotice }) {
                 </div>
               </details>}
 
-              {room.status === 'ENDED' &&
-                  <p>
-                    종료된 강연입니다.
-                    새로운 참여는 불가능합니다.
-                  </p>}
+              {room.status === 'ENDED' && <>
+                <p className="room-ended-period">{endedPeriod(room)}</p>
+                <p className="room-ended-note">
+                  종료된 강연입니다.
+                  새로운 참여는 불가능합니다.
+                </p>
+              </>}
             </div>
 
             <div className="host-room-tools">
@@ -754,17 +745,21 @@ function RoomDetail({ id, userId, shell, logoutNotice }) {
                   onAccessError={deny}
               />}
 
+          {room.status === 'ENDED' &&
+              <EndedOverview room={room} onAccessError={deny} />}
+
           {['LIVE', 'ENDED'].includes(room.status) &&
               <RoomWorkspace
                   room={room}
                   userId={userId}
+                  user={shell.user}
                   onRecorder={setRecorder}
                   ending={ending}
                   offline={!!error}
                   onAccessError={deny}
               />}
 
-          {!live &&
+          {room.status === 'READY' &&
               <section className="room-card host-room-info">
                 <h2>강연 정보</h2>
                 <RoomInformation room={room} />

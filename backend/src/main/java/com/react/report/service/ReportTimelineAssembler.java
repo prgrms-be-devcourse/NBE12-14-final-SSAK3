@@ -73,8 +73,13 @@ public final class ReportTimelineAssembler {
             windowAt(analysis.startAt()).ifPresent(window -> addOpinions(window, analysis));
         }
         if (input.chats().isEmpty() && input.polls().stream().noneMatch(poll -> poll.respondedParticipants() > 0)) {
-            limitations.add(input.stt().segments().isEmpty() ? "수집된 기록이 없어 요약할 수 없습니다."
-                    : "청중 반응 기록이 부족해 관심사와 보충 설명 지점을 판단하기 어렵습니다.");
+            if (!input.stt().segments().isEmpty()) {
+                limitations.add("청중 반응 기록이 부족해 수강생 반응과 수업 평가를 확인하기 어렵습니다.");
+            } else if (!input.polls().isEmpty()) {
+                limitations.add("마감된 투표는 있으나 응답과 강사 발언이 없어 수업을 평가하기 어렵습니다.");
+            } else {
+                limitations.add("수집된 기록이 없어 요약할 수 없습니다.");
+            }
         }
         var timeline = windows.stream()
                 .filter(window -> !roomStart.equals(roomEnd) || window.hasRecords())

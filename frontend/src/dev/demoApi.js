@@ -1,7 +1,7 @@
 // 개발 서버 전용 데모 모드. /host/rooms/9999 와 그 보고서 화면에서만 백엔드 대신 가짜 응답을 돌려준다.
 // main.jsx 가 import.meta.env.DEV 일 때만 불러오므로 운영 빌드에는 들어가지 않는다.
 import {
-  analyses, answered, demoRoom, demoRoomId, demoUser, gaps, messages, pollResults, polls, reportContent, rounds, segments,
+  analyses, answered, demoLessonSheet, demoRoom, demoRoomId, demoUser, gaps, messages, pollResults, polls, reportContent, rounds, segments,
   topicGroups,
 } from './demoData.js'
 
@@ -77,8 +77,9 @@ function respond(method, url) {
   }
   if (rest === '/reports/status') return json({ status: 'COMPLETED', retryAvailable: false, delayed: false, failureCategory: null })
   if (rest === '/reports') {
+    const content = reportContent()
     return json({ reportId: 9601, roomId: demoRoomId, status: 'COMPLETED', createdAt: demoRoom.endedAt,
-      generatedAt: new Date(Date.parse(demoRoom.endedAt) + 95000).toISOString(), content: reportContent() })
+      generatedAt: new Date(Date.parse(demoRoom.endedAt) + 95000).toISOString(), content, lessonSheet: demoLessonSheet(content) })
   }
   return notFound(path)
 }
