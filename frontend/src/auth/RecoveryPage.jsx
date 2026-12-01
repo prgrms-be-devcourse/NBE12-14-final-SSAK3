@@ -113,9 +113,11 @@ function RecoveryForm({ mode, location, token }) {
   return <>
     <div className="auth-heading"><h1>{flow.title}</h1>
       {sent ? <p role="status">{flow.done}</p> : !invalidLink && <p>{flow.hint}</p>}
+      {mode === 'forgot' && <p>소셜 계정의 첫 비밀번호를 설정하려면 먼저 가입할 때 사용한 소셜 계정으로 로그인해 주세요. 로그인한 브라우저에서 링크를 요청하고 열어 주세요.</p>}
     </div>
     {invalidLink ? <div className="studio-form">
-      <p role="alert" className="auth-field-error">유효한 재설정 링크가 필요합니다. 새 링크를 요청해 주세요.</p>
+      <p role="alert" className="auth-field-error">이 브라우저에서 재설정 링크를 사용할 수 없습니다. 링크가 만료됐거나 이미 사용했다면 새 링크를 요청해 주세요.</p>
+      {token && <p className="auth-session-note">소셜 계정의 첫 비밀번호라면 가입할 때 사용한 소셜 계정으로 로그인한 뒤 같은 링크를 다시 열어 주세요.</p>}
       <Link className="auth-text-button" to={'/forgot-password' + suffix}>재설정 링크 다시 받기</Link>
     </div> : !sent ? <form className="studio-form" noValidate onSubmit={submit}>
       {reset ? <>{field('password', '새 비밀번호', 'password', 'new-password')}

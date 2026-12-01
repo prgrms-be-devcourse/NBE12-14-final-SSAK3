@@ -13,6 +13,7 @@
 | DASH-04 | AI 주제별 의견 요약 | GET `/rooms/{roomId}/ai/analyses` | AI_ANALYSIS_COMPLETED |
 | DASH-05 | 관련 채팅 원문 | GET `/rooms/{roomId}/ai/topic-groups/{topicGroupId}/messages` | 별도 이벤트 불필요 |
 | DASH-09 | 질문 답변 완료 관리 | GET `/rooms/{roomId}/ai/question-groups`, PUT `/rooms/{roomId}/ai/topic-groups/{topicGroupId}/answer-status` | 별도 이벤트 없음 |
+| DASH-11 | 최근 1분간 ‘헷갈려요’를 누른 인원 | GET `/rooms/{roomId}/confusion-signals` | CONFUSION_SIGNALS_UPDATED |
 
 표의 REST 경로는 공통 Base URL `/api/v1` 을 생략했다.
 
@@ -118,10 +119,26 @@
 
 최대 강연 시간에 따른 자동 종료도 동일한 `ENDED` 상태로 처리한다. 만료 전 안내와 강연자 화면의 자동 종료 대응은 후속 프론트엔드 작업에서 검증한다. 자세한 종료 정책은 [강연방 API](room.md)를 따른다.
 
+### 9-7. 청중의 ‘헷갈려요’ 신호
+
+진행 중인 강연에서 청중이 버튼을 누르면 서버는 그 방의 참여 세션으로 보낸 사람을 식별한다. 신호는 서버 메모리에 60초간 유지하고, 투표 응답과 회고 보고서에는 합산하지 않는다. 서버를 재시작하면 집계는 0명부터 다시 시작한다.
+
+| 요청 | 권한과 응답 |
+| --- | --- |
+| POST `/api/v1/rooms/{roomId}/confusion-signals/me` | 청중, CSRF 필요. 본문 없이 전송한다. `data`의 `expiresAt`과 `serverTime`은 Unix 시각(밀리초)이다. 60초 내 재전송은 최초 만료 시각을 반환한다. |
+| GET `/api/v1/rooms/{roomId}/confusion-signals/me` | 청중이 자신의 신호를 조회한다. 응답 형식은 POST와 같고 유효한 신호가 없으면 `expiresAt`은 `null`이다. |
+| GET `/api/v1/rooms/{roomId}/confusion-signals` | 방 소유자에게 `data: {roomId, count, revision}`을 반환한다. |
+
+새 신호를 접수하거나 신호가 만료되면 서버는 소유자의 구독 채널 `/topic/rooms/{roomId}/confusion-signals`에 최신 집계를 보낸다. 새 신호로 유효 인원이 2명에서 3명이 되면 이벤트에 `thresholdReached: true`를 담는다. 강연자 화면은 재연결 시 집계를 다시 조회하고, 같은 연결에서는 최신 `revision`의 인원을 표시한다. 4명 집계 뒤에 3명 도달 이벤트가 늦게 와도 숫자는 4명을 유지하며, 아직 표시하지 않은 해당 강조를 한 번만 보여준다.
+
+```json
+{"type":"CONFUSION_SIGNALS_UPDATED","thresholdReached":true,"data":{"roomId":10,"count":3,"revision":3}}
+```
+
 ### WebSocket 보안 규칙
 
 - 강연방별 채널을 분리한다.
 - 청중은 본인이 참여한 강연의 허용된 채널만 구독할 수 있다.
-- 강연자 전용 `ai`, `polls/results` 채널은 강연방 소유자에게만 허용한다. 투표 결과는 청중에게 공개하지 않는다.
+- 강연자 전용 `ai`, `polls/results`, `confusion-signals` 채널은 강연방 소유자에게만 허용한다.
 - 구독 시에도 서버에서 권한을 검증하고, 청중에게 비공개 집계 데이터가 노출되지 않게 한다.
 - 순수 WebSocket 을 사용하면 경로 대신 메시지 `type` 으로 구분하는 방식으로 바꾼다.

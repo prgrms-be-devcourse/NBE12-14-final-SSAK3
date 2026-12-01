@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.time.ZoneId;
 import java.util.Locale;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -31,9 +32,13 @@ public class AuthService {
 
     @Transactional
     public SignupResponse signup(SignupRequest request) {
+        User user = registerWithMailboxProof(request);
+        return new SignupResponse(user.getId(), user.getEmail(), user.getName(),
+                user.getCreatedAt().atZone(SEOUL).toOffsetDateTime());
+    }
 
+    User registerWithMailboxProof(SignupRequest request) {
         String email = normalizeEmail(request.email());
-        String name = request.name().strip();
 
         // BCrypt 입력 길이 검사
         if (request.password()
@@ -41,23 +46,32 @@ public class AuthService {
             throw new BusinessException(ErrorCode.INVALID_INPUT);
         }
 
-        // 저장 전 이메일 중복 검사
+        checkAvailable(email);
+        accountEmail.consumeSignupProof(email, request.verificationToken());
+        var user = new User(email, passwordEncoder.encode(request.password()), request.name().strip());
+        return save(user, request.termsVersion(), request.privacyVersion());
+    }
+
+    User registerWithProviderContact(SocialProviderClient.Profile profile, String name,
+                                     String termsVersion, String privacyVersion) {
+        if (profile.email().isEmpty()) throw new BusinessException(ErrorCode.INVALID_EMAIL_VERIFICATION);
+        checkAvailable(profile.email());
+        var user = new User(profile.email(), passwordEncoder.encode(UUID.randomUUID().toString()), name.strip());
+        user.requireEmailPasswordSetup();
+        return save(user, termsVersion, privacyVersion);
+    }
+
+    private void checkAvailable(String email) {
         if (userRepository.existsByEmail(email)) {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
+    }
 
-        accountEmail.consumeSignupProof(email, request.verificationToken());
-
-        // 비밀번호 해시 처리
-        String encodedPassword =
-                passwordEncoder.encode(request.password());
-
-        User user = new User(email, encodedPassword, name);
-        user.acceptTerms(request.termsVersion(), request.privacyVersion());
-
+    private User save(User user, String termsVersion, String privacyVersion) {
+        user.acceptTerms(termsVersion, privacyVersion);
         // DB UNIQUE 제약으로 동시 가입 요청 보호
         try {
-            user = userRepository.saveAndFlush(user);
+            return userRepository.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
 
             if (isEmailDuplicate(e)) {
@@ -68,15 +82,6 @@ public class AuthService {
 
             throw e;
         }
-
-        return new SignupResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getName(),
-                user.getCreatedAt()
-                        .atZone(SEOUL)
-                        .toOffsetDateTime()
-        );
     }
 
     @Transactional
@@ -89,7 +94,7 @@ public class AuthService {
                         ErrorCode.INVALID_CREDENTIALS
                 ));
 
-        if (!passwordEncoder.matches(
+        if (user.isEmailPasswordSetupRequired() || !passwordEncoder.matches(
                 request.password(),
                 user.getPasswordHash()
         )) {
