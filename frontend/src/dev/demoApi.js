@@ -14,7 +14,7 @@ const notFound = path => {
   return json({ code: 'NOT_FOUND', message: '데모 데이터 없음', details: null, timestamp: new Date().toISOString() }, 404)
 }
 
-function respond(method, url) {
+function respond(method, url, body) {
   const path = url.pathname.replace(/^\/api\/v1/, '')
   const q = url.searchParams
   if (path === '/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'demo-token' })
@@ -57,9 +57,15 @@ function respond(method, url) {
   }
   match = /^\/ai\/topic-groups\/(\d+)\/answer-status$/.exec(rest)
   if (match && method === 'PUT') {
-    const group = topicGroups.find(g => g.topicGroupId === Number(match[1]))
+    const group = topicGroups.find(g => g.topicGroupId === Number(match[1]) && g.category === 'QUESTION')
+    if (!group) return notFound(path)
+    // 새로고침 전까지 답변 상태를 기억해 목록이 실제로 바뀌게 한다.
+    if (body?.answered) answered.add(group.topicGroupId)
+    else answered.delete(group.topicGroupId)
+    const done = answered.has(group.topicGroupId)
     return json({ topicGroupId: group.topicGroupId, analysisId: group.analysisId, topic: group.topic, summary: group.summary,
-      messageCount: group.messageCount, windowEndAt: group.windowEndAt, answerStatus: 'ANSWERED', answeredAt: new Date().toISOString() })
+      messageCount: group.messageCount, windowEndAt: group.windowEndAt, answerStatus: done ? 'ANSWERED' : 'UNANSWERED',
+      answeredAt: done ? new Date().toISOString() : null })
   }
   if (rest === '/polls') {
     const status = q.get('status')
@@ -87,7 +93,9 @@ const realFetch = window.fetch.bind(window)
 window.fetch = (input, init = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url, location.origin)
   if (!active() || !url.pathname.startsWith('/api/v1/')) return realFetch(input, init)
-  return Promise.resolve(respond((init.method || 'GET').toUpperCase(), url))
+  let body = null
+  try { body = typeof init.body === 'string' ? JSON.parse(init.body) : null } catch { /* 본문이 없는 요청 */ }
+  return Promise.resolve(respond((init.method || 'GET').toUpperCase(), url, body))
 }
 
 // 실시간 연결은 STOMP CONNECTED 만 돌려주는 가짜 소켓으로 대신한다. 종료된 강연이라 이벤트는 오지 않는다.
