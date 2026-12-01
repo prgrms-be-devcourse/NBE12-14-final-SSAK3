@@ -112,7 +112,31 @@ class ReportReadApiTest {
         assertThat(result.required("createdAt").asText()).isEqualTo("2026-11-17T02:00:10Z");
         assertThat(result.required("generatedAt").asText()).isEqualTo("2026-11-17T02:00:30Z");
         assertThat(result.required("content")).isEqualTo(json.readTree(content));
+        assertThat(result.has("lessonSheet")).isFalse();
         assertThat(read(REPORT, roomId)).isEqualTo(result);
+    }
+
+    @Test
+    void lessonSheetUsesFrozenRegistrationAndClosesEachPollWithItsOwnDenominators() throws Exception {
+        String content = """
+                {"review":{"summary":[{"text":"호출 경로를 비교했다.","segmentIds":[1]}],
+                  "repeatedQuestions":[], "evaluation":{"understood":[],"difficult":[]},"plans":[]},
+                 "lessonInfo":{"title":"회고 대상 강연","hostName":"생성 당시 이름","startedAt":"2026-12-01T23:55:00",
+                   "endedAt":"2026-12-02T00:05:00","participantCount":7},
+                 "timeline":[{"chatMessages":[],"polls":[{"question":"다음 예시","openedAt":"2026-12-01T15:00:00Z",
+                   "totalParticipants":5,"respondedParticipants":2,"options":[{"content":"실행","count":1},{"content":"그림","count":1}]}],
+                   "understandingChecks":[{"question":"이해도","openedAt":"2026-12-01T15:02:00Z",
+                   "totalParticipants":0,"respondedParticipants":0,"options":[]}]}]}
+                """;
+        saveCompleted(roomId, content);
+        var sections = read(REPORT, roomId).required("lessonSheet").required("sections");
+        assertThat(sections.findValuesAsText("title"))
+                .containsExactly("기본 정보", "수업 내용", "수강생 반응", "수업 평가", "향후 지도 계획");
+        assertThat(sections.get(0).get("lines").toString()).contains("회고 대상 강연", "생성 당시 이름",
+                "실제 입장 인원 · 7명", "수강 대상 인원(예정) · 미등록", "2026.12.02 00:05", "10분 0초");
+        assertThat(sections.get(2).get("lines").toString()).contains("00:00", "2/5명 응답(40%)", "1명(50%)",
+                "미응답 3명", "응답 없음", "0/0명 응답(—)");
+        assertThat(read(REPORT, roomId).required("lessonSheet").required("sections")).isEqualTo(sections);
     }
 
     private long saveCompleted(long room, String content) {

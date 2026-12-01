@@ -14,19 +14,13 @@ from threading import Event, Lock, Thread
 
 
 def make_draft(model_input):
-    chats = [record for record in model_input["evidenceRecords"] if record["type"] == "CHAT_MESSAGE"]
-    if not chats:
-        raise ValueError("The fixture must contain an in-window audience chat.")
-    first = chats[0]
-    interest = {
-        "text": "부하 테스트용 청중 의견",
-        "evidence": [{"type": "CHAT_MESSAGE", "id": first["id"]}],
-        "relatedWindows": first["relatedWindows"],
-        "perspectives": [],
-    }
+    records = model_input["evidenceRecords"]
+    summary = [{"text": record["data"]["transcript"], "segmentIds": [record["id"]]}
+               for record in records if record["type"] == "STT_SEGMENT"]
+    chats = [record["id"] for record in records if record["type"] == "CHAT_MESSAGE"]
     return {
-        "overview": {"mainInterests": [interest], "reviewPoints": [], "suggestions": []},
-        "followUp": {"reviewedChatIds": [chat["id"] for chat in chats], "groups": []},
+        "review": {"summary": summary, "evaluation": {"understood": [], "difficult": []}, "plans": []},
+        "followUp": {"reviewedChatIds": chats, "groups": []},
     }
 
 

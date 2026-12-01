@@ -29,9 +29,24 @@ export function categoriesFromReport(content) {
     for (const opinion of row.audienceOpinions || []) {
       if (opinion.status === 'FAILED' || !opinion.category) continue
       for (const id of opinion.sourceMessageIds || []) {
+        if (highlightCategories.includes(byMessage.get(id)?.category)) continue
         byMessage.set(id, { category: opinion.category, topic: opinion.topic, summary: opinion.summary })
       }
     }
+  }
+  // 전체 강연을 검토할 때 실제 질문으로 확인된 메시지도 전사에 표시한다.
+  const addRequest = (id, category, topic) => {
+    if (!highlightCategories.includes(byMessage.get(id)?.category)) byMessage.set(id, { category, topic })
+  }
+  for (const group of content?.followUp?.groups || []) {
+    for (const question of group.questions || []) {
+      for (const request of question.requests || []) {
+        addRequest(request.messageId, request.reexplanation ? 'REQUEST' : 'QUESTION', group.title)
+      }
+    }
+  }
+  for (const group of content?.review?.repeatedQuestions || []) {
+    for (const id of group.requestIds || []) addRequest(id, 'QUESTION', group.title)
   }
   return byMessage
 }
@@ -91,7 +106,7 @@ export function attachChats(segments, gaps, messages, categories = new Map()) {
 }
 
 export function buildTranscript({ startedAt, segments = [], gaps = [], messages = [], rounds = [], polls = [],
-  categories = new Map() }) {
+  categories = new Map(), inlineQuestions = false, focusedMessageId }) {
   const { byKey, before } = attachChats(segments, gaps, messages, categories)
   const ranges = lowUnderstandingRanges(rounds, startedAt)
   const lowFor = at => ranges.find(range => at >= range.from && at < range.to) || null
@@ -102,7 +117,17 @@ export function buildTranscript({ startedAt, segments = [], gaps = [], messages 
     ...(rounds || []).map(r => ({ type: 'check', at: time(r.openedAt), data: r })),
     ...(polls || []).map(p => ({ type: 'poll', at: time(p.openedAt ?? p.createdAt), data: p })),
   ].filter(event => Number.isFinite(event.at))
-  const order = { gap: 0, check: 1, poll: 2, segment: 3 }
+  if (inlineQuestions) {
+    for (const [anchorKey, chats] of [['before', before], ...byKey]) {
+      for (const chat of chats) {
+        const at = time(chat.receivedAt)
+        if (Number.isFinite(at) && (chat.highlight || chat.messageId === focusedMessageId)) {
+          events.push({ type: 'chat', at, data: chat, anchorKey })
+        }
+      }
+    }
+  }
+  const order = { gap: 0, check: 1, poll: 2, segment: 3, chat: 4 }
   events.sort((a, b) => a.at - b.at || order[a.type] - order[b.type])
 
   const items = []
@@ -114,6 +139,8 @@ export function buildTranscript({ startedAt, segments = [], gaps = [], messages 
         const chats = byKey.get('g' + event.data.gapId) || []
         items.push({ type: 'gap', key: 'g' + event.data.gapId, at: event.at, gap: event.data, chats,
           questions: chats.filter(chat => chat.highlight) })
+      } else if (event.type === 'chat') {
+        items.push({ ...event, key: 'chat-' + event.data.messageId })
       } else {
         items.push({ type: event.type, key: event.type + event.data.pollId, at: event.at, data: event.data,
           low: event.type === 'check' && !!event.data.lowUnderstanding })
@@ -168,6 +195,9 @@ export function filterItems(items, { filter = 'all', query = '' } = {}) {
       if (sentences.length) result.push({ ...item, sentences })
     } else if (item.type === 'gap') {
       if (!needle && (filter === 'all' || (filter === 'questions' && item.questions.length))) result.push(item)
+    } else if (item.type === 'chat') {
+      if ((filter === 'all' || (filter === 'questions' && item.data.highlight))
+          && (!needle || item.data.content.toLowerCase().includes(needle))) result.push(item)
     } else if (!needle && (markers || (filter === 'low' && item.low))) result.push(item)
   }
   return result
@@ -199,6 +229,8 @@ export function transcriptText({ title, startedAt, items }) {
       lines.push(`[${elapsed(item.at, startedAt)}] (음성 인식 누락 · 발언 기록 없음)`, '')
     } else if (item.type === 'check') {
       lines.push(`[${elapsed(item.at, startedAt)}] (이해도 체크 · ${checkSummary(item.data)})`, '')
+    } else if (item.type === 'chat') {
+      lines.push(`[${elapsed(item.at, startedAt)}] 청중 · ${categoryLabels[item.data.ai?.category] || '채팅'}`, item.data.content, '')
     } else {
       lines.push(`[${elapsed(item.at, startedAt)}] (투표 · ${item.data.question || ''})`, '')
     }

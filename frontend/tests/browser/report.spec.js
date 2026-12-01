@@ -4,6 +4,7 @@ const open = async page => {
   const calls = []
   page.on('request', request => { if (request.url().includes('/api/') || request.url().includes('api.openai')) calls.push(request.url()) })
   await page.goto('/preview/reports')
+  await page.getByLabel('시나리오').selectOption('normal')
   await expect(page.getByRole('heading', { name: '강연을 돌아보는 세 가지 관점' })).toBeVisible()
   return calls
 }
@@ -59,13 +60,17 @@ test('each perspective highlights its own options and counts in the same final p
   }
   const content = { overview: { mainInterests: [item], reviewPoints: [], suggestions: [] },
     timeline: [{ startAt, endAt, polls: [poll] }] }
-  await page.route('**/src/report/preview.js*', route => route.fulfill({
-    contentType: 'application/javascript',
-    body: `export const previewOptions = {normal:'투표 결과'};
-      export const sampleRoom = ${JSON.stringify({ title: '투표 근거 테스트', startedAt: startAt, endedAt: endAt })};
-      export const createPreviewSource = () => ({load: async () => (${JSON.stringify({ status: 'COMPLETED', content })})});`,
+  await page.route('**/api/v1/rooms/10', route => route.fulfill({
+    json: { data: { roomId: 10, title: '투표 근거 테스트', startedAt: startAt, endedAt: endAt } },
   }))
-  await open(page)
+  await page.route('**/api/v1/rooms/10/reports', route => route.fulfill({
+    json: { data: { roomId: 10, status: 'COMPLETED', content } },
+  }))
+  await page.route('**/api/v1/rooms/10/polls/understanding-rounds', route => route.fulfill({
+    json: { data: { roomId: 10, rounds: [] } },
+  }))
+  await page.goto('/host/rooms/10/report')
+  await expect(page.getByRole('heading', { name: '강연을 돌아보는 세 가지 관점' })).toBeVisible()
   const [fast, slow] = await page.locator('.report-perspective').all()
   for (const side of [fast, slow]) {
     await side.locator('summary').click()

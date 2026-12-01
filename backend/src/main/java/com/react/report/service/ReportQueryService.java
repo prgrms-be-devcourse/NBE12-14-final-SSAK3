@@ -24,6 +24,7 @@ public class ReportQueryService {
     private final ReportRoomAccess rooms;
     private final ReportQueryRepository reports;
     private final ObjectMapper mapper;
+    private final LessonSheetService lessonSheets;
 
     public ReportStatusView status(long roomId, String hostEmail) {
         rooms.requireOwnedEndedRoom(roomId, hostEmail);
@@ -35,11 +36,12 @@ public class ReportQueryService {
         var row = reports.findDetail(roomId).orElseThrow(() -> new BusinessException(ErrorCode.REPORT_NOT_FOUND));
         var createdAt = row.createdAt().toInstant(STORAGE_OFFSET);
         if (row.status() != ReportReceipt.Status.COMPLETED) {
-            return new ReportDetailView(row.reportId(), roomId, row.status(), createdAt, null, null,
+            return new ReportDetailView(row.reportId(), roomId, row.status(), createdAt, null, null, null,
                     ReportStatusView.FailureCategory.from(row.status(), row.errorMessage()));
         }
+        JsonNode content = storedContent(row.content());
         return new ReportDetailView(row.reportId(), roomId, row.status(), createdAt,
-                row.generatedAt().toInstant(STORAGE_OFFSET), storedContent(row.content()), null);
+                row.generatedAt().toInstant(STORAGE_OFFSET), content, lessonSheets.forReport(content), null);
     }
 
     private JsonNode storedContent(String content) {

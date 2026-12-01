@@ -8,6 +8,7 @@ import { EndedOverview } from './ended/EndedOverview.jsx'
 import { RoomHistory } from './RoomHistory.jsx'
 import { HostHome } from './HostHome.jsx'
 import { RoomShell } from './RoomShell.jsx'
+import { useHostNavigation } from './useHostNavigation.js'
 import { RoomInvitation } from './RoomInvitation.jsx'
 import { LeaveRoomDialog } from './LeaveRoomDialog.jsx'
 import { HostMyPage } from '../profile/HostMyPage.jsx'
@@ -68,36 +69,7 @@ export function RoomApp({
 
   const createPage = id === 'new'
 
-  function goToSection(section) {
-    const paths = {
-      home: '/host/rooms',
-      new: '/host/rooms/new',
-      history: '/host/rooms/history',
-      profile: '/host/profile',
-      'profile-rooms': '/host/profile?tab=rooms',
-      'profile-account': '/host/profile?tab=account',
-    }
-
-    const target = paths[section]
-
-    if (!target) return
-
-    const samePage = route.pathname + route.search === target
-
-    const isProfile = target.startsWith('/host/profile')
-    const alreadyProfile = route.pathname === '/host/profile'
-
-    if (!samePage || section === 'history') {
-      navigate(target, {
-        replace: samePage || (isProfile && alreadyProfile),
-        state: isProfile
-            ? alreadyProfile
-                ? route.state
-                : { fromWorkspace: true }
-            : { section },
-      })
-    }
-  }
+  const goToSection = useHostNavigation()
 
   useEffect(() => {
     let active = true

@@ -203,13 +203,17 @@ export function host(data) {
     const report = body.json('data');
     const windows = report.content.timeline;
     const collect = (field) => windows.flatMap((w) => w[field] || []);
-    const speeches = collect('sttSegments').map((s) => s.transcript);
+    const segments = collect('sttSegments');
+    const speechIds = new Set(segments.map((s) => s.segmentId));
+    const speeches = segments.map((s) => s.transcript);
     const chats = collect('chatMessages').map((c) => c.text);
     const understandingChecks = collect('understandingChecks');
     const polls = collect('polls');
 
     check(report, {
         [`방${ri} 보고서가 이 방의 것`]: (r) => r.roomId === room.roomId,
+        [`방${ri} 수업 요약에 이 방의 발언을 인용함`]: () => report.content.review?.summary.length > 0
+            && report.content.review.summary.every((item) => item.segmentIds.length > 0 && item.segmentIds.every((id) => speechIds.has(id))),
         [`방${ri} 첫·마지막 발언이 보고서에 있음`]: () => speeches.includes(firstSpeech) && speeches.includes(lastSpeech),
         [`방${ri} 종료 뒤 발언은 보고서에 없음`]: () => !speeches.some((s) => s.includes('종료 뒤')),
         [`방${ri} 다른 방의 발언이 섞이지 않음`]: () => speeches.every((s) => s.startsWith(tag(ri) + ' ')),

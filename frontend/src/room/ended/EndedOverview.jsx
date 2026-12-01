@@ -229,7 +229,8 @@ export function EndedOverview({ room, onAccessError }) {
     </Fold>
     <Fold id="ended-transcript" title="강연 전사 기록" toggleName="저장된 발언" open={folds.transcript}
           onToggle={() => toggle('transcript')} hint="음성 인식으로 저장된 발언을 강연 시작 기준 시각과 함께 보여 줘요.">
-      {view ? <TranscriptBody room={room} view={view} analysisNote={analysisNote} focus={focus} /> : status}
+      {view ? <TranscriptBody room={room} view={view} focus={focus}
+        analysisNote={`${analysisNote} 의견은 표시하지 않아요. 같은 시간대의 반응일 뿐 원인으로 단정하지 않아요.`} /> : status}
     </Fold>
   </div>
 }

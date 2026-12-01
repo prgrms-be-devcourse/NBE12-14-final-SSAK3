@@ -1,11 +1,9 @@
 # SCRUM-156 보고서 스키마·프롬프트 실험
 
-Spring 전체 강연 요약 서비스와 스키마·프롬프트를 공유하는 Python 실험 도구다. 가상 청중 기록 4개 샘플로 초안 생성과 근거 검증을 확인하며 DB를 읽거나 변경하지 않는다.
+SCRUM-156에서 사용한 가상 청중 기록 4개와 당시의 세 관점 요약을 재현하는 Python 실험 도구다. DB를 읽거나 변경하지 않는다.
 
-- `backend/src/main/resources/report/report-draft.schema.json`은 한 번의 LLM 응답 형식이다. 전체 요약 세 목록(각 0~3개)과 함께 `followUp`에 검토한 청중 채팅 ID, 질문 구절, 답변·초안의 발언 ID를 담는다.
-- `report-content.schema.json`은 검증·병합 후 보고서 형식이다. 서버가 후속 답변 후보의 상태와 묶음 순서, timeline, limitations, dataLimitations, evidencePolicy를 구성한다. timeline 내부 원문 레코드의 상세 계약은 각 도메인 명세가 담당한다.
-- `report-system-prompt.txt`: 한국어 시스템 프롬프트.
-- `build_schemas.py`: 두 스키마의 재현 가능한 생성기. 수정 후 재실행하고 JSON 파일을 함께 커밋한다.
+- `experiment-system-prompt.txt`와 `build_schemas.py`의 `legacy_contracts()`가 해당 실험의 프롬프트와 스키마다.
+- `build_schemas.py`의 `contracts()`는 현재 운영 중인 강연 회고·수업 보고서 스키마를 생성한다. 변경 후 실행하면 `backend/src/main/resources/report/report-draft.schema.json`과 `report-content.schema.json`이 갱신된다. 현재 운영 프롬프트는 같은 디렉터리의 `report-system-prompt.txt`에 있다.
 - `run.py`: 샘플 변환, 로컬 검증·조립, 선택적 Responses API 호출. 모델은 `--model`로 바꿀 수 있으나 비용 추정은 Luna만 지원한다.
 
 
