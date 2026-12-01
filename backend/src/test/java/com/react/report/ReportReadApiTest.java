@@ -117,7 +117,7 @@ class ReportReadApiTest {
     }
 
     @Test
-    void lessonSheetUsesFrozenRegistrationAndClosesEachPollWithItsOwnDenominators() throws Exception {
+    void readsPreviousReviewsWithFrozenRegistrationAndDescribesTiedPollsWithoutChoosingAWinner() throws Exception {
         String content = """
                 {"review":{"summary":[{"text":"호출 경로를 비교했다.","segmentIds":[1]}],
                   "repeatedQuestions":[], "evaluation":{"understood":[],"difficult":[]},"plans":[]},
@@ -129,13 +129,17 @@ class ReportReadApiTest {
                    "totalParticipants":0,"respondedParticipants":0,"options":[]}]}]}
                 """;
         saveCompleted(roomId, content);
-        var sections = read(REPORT, roomId).required("lessonSheet").required("sections");
+        var detail = read(REPORT, roomId);
+        var sheet = detail.required("lessonSheet");
+        var sections = sheet.required("sections");
         assertThat(sections.findValuesAsText("title"))
                 .containsExactly("기본 정보", "수업 내용", "수강생 반응", "수업 평가", "향후 지도 계획");
         assertThat(sections.get(0).get("lines").toString()).contains("회고 대상 강연", "생성 당시 이름",
                 "실제 입장 인원 · 7명", "수강 대상 인원(예정) · 미등록", "2026.12.02 00:05", "10분 0초");
-        assertThat(sections.get(2).get("lines").toString()).contains("00:00", "2/5명 응답(40%)", "1명(50%)",
-                "미응답 3명", "응답 없음", "0/0명 응답(—)");
+        assertThat(sections.get(2).get("lines")).isEqualTo(json.valueToTree(
+                java.util.List.of("‘다음 예시’ 문항에서는 가장 많이 선택한 응답이 둘 이상으로 나뉘었음.")));
+        assertThat(sheet.has("recordNote")).isFalse();
+        assertThat(detail.required("content")).isEqualTo(json.readTree(content));
         assertThat(read(REPORT, roomId).required("lessonSheet").required("sections")).isEqualTo(sections);
     }
 

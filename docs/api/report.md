@@ -118,6 +118,7 @@ SCRUM-159의 `ReportInputService.collectTimeline(roomId, hostEmail)`은 같은 �
 | 저장 필드 | 내용과 근거 |
 | --- | --- |
 | `review.summary[]` | `text`와 `segmentIds`. 강사 발언을 한 건 이상 연결하고 첫 발언 시각순으로 정렬한다. |
+| `review.audienceResponse` | 수강생의 주요 질문·반응을 제출용 문체로 요약한 한 문단. `text`와 `evidence`를 저장한다. 근거는 같은 방의 청중 채팅(`CHAT_MESSAGE`) 또는 응답이 있는 마감 투표·이해도 체크(`POLL_RESULT`)다. 근거가 부족하면 `null`이며, 이전에 저장된 보고서에는 필드가 없을 수 있다. |
 | `review.repeatedQuestions[]` | `title`, `requestIds`, `participantCount`, `answerSegmentIds`, `suggestion`. 같은 설명을 요청한 서로 다른 채팅이 2건 이상이면 답변 여부와 관계없이 묶는다. 질문 건수는 고유 메시지 수, 질문한 인원은 고유 참여자 수다. 인원이 많은 순, 동률이면 건수가 많은 순으로 표시한다. |
 | `review.evaluation.understood[]`, `review.evaluation.difficult[]` | `text`와 `evidence`에 이해 또는 어려움을 표현한 주제와 근거를 담는다. 주제가 확인되는 청중 채팅이나, 설명 발언과 그 주제를 확인한 이해도 응답이 필요하다. 일반 투표의 선호, 미응답, 질문이 적다는 사실만으로 이해도를 판정하지 않는다. |
 | `review.plans[]` | `text`와 `evidence`에 다음 수업의 보충 계획을 최대 3개 담는다. 반복 질문이나 수업 평가에서 확인된 청중 근거를 인용한다. |
@@ -316,7 +317,9 @@ SCRUM-159의 `ReportInputService.collectTimeline(roomId, hostEmail)`은 같은 �
 
 완료된 보고서는 `data.content`에 저장 본문을 반환한다. `content.review`가 있는 보고서에는 같은 응답의 `data.lessonSheet.sections`를 함께 제공한다. 각 항목은 `{ "title": "...", "lines": ["..."] }`이며 순서는 **기본 정보 → 수업 내용 → 수강생 반응 → 수업 평가 → 향후 지도 계획**이다. 자료가 부족한 항목도 제목과 사유를 제공한다.
 
-`lessonSheet`는 저장된 `review`, `lessonInfo`, `timeline`과 기록 한계에서 조회 시 조립한다. 미리보기, 단건 인쇄, 일괄 PDF가 같은 다섯 항목의 문장과 수치를 사용한다. 프로필 재조회나 AI 재호출은 없다. `review`가 없는 기존 본문과 미완료 응답에서는 `lessonSheet`를 생략한다.
+`lessonSheet`는 저장된 `review`, `lessonInfo`, `timeline`으로 조립한다. 수업 내용에는 강사 발언으로 확인한 전체 요약을, 수강생 반응에는 주요 반응을 각각 한 문단으로 표시한다. 수업 평가와 향후 계획은 관찰한 반응과 다음 수업을 위한 제안을 구분해 작성한다. 질문 원문과 회차별 비율은 강연 회고에서 확인한다.
+
+웹 미리보기, 단건 인쇄, 일괄 PDF는 같은 본문을 사용한다. 전사 누락으로 요약 범위가 제한된 경우 선택 필드 `lessonSheet.recordNote`를 다섯 항목 아래 ‘기록 참고’로 표시한다. 저장된 결과를 조회하거나 출력할 때 AI를 다시 호출하지 않는다. `review`가 없는 기존 본문과 미완료 응답에서는 `lessonSheet`를 생략한다.
 
 이전 형식 완료 응답 예시 (200 OK)
 

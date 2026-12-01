@@ -57,10 +57,12 @@ final class ReportPrintDocument {
             body.setAttribute("class", "lesson-sheet");
             write(body, "p", "kicker", "RE:ACT");
             write(body, "h1", "", "수업 보고서");
+            write(body, "p", "meta", "수업 기록을 바탕으로 AI가 작성한 초안");
             for (var section : sheet.sections()) {
                 write(body, "h2", "", section.title());
                 for (String line : section.lines()) write(body, "p", "", line);
             }
+            if (sheet.recordNote() != null) write(body, "p", "note", "기록 참고 · " + sheet.recordNote());
         }
         if (escapedGlyph) write(body, "p", "note", ReportPrintFont.SUBSTITUTION_NOTE);
         return doc;

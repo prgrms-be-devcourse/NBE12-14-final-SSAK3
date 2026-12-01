@@ -126,11 +126,15 @@ function LessonSheet({ sheet }) {
   return <div className="review-sheet-desk">
     <div className="review-sheet-actions"><button type="button" className="report-print" onClick={() => window.print()}>
       <Icon name="download" size={16}/>PDF로 저장</button></div>
-    <article className="review-sheet"><header><p className="review-paper-brand">RE:ACT</p><h2>수업 보고서</h2></header>
+    <article className="review-sheet"><header><p className="review-paper-brand">RE:ACT</p><h2>수업 보고서</h2>
+      <p className="review-sheet-source">수업 기록을 바탕으로 AI가 작성한 초안</p></header>
       {sheet.sections.map(section => <section key={section.title}><h3>{section.title}</h3>
         {section.title === '기본 정보' ? <BasicFacts lines={section.lines}/> :
           <div>{section.lines.map((line, i) => <p key={i}>{line}</p>)}</div>}
       </section>)}
+      {sheet.recordNote && <aside className="review-record-note" aria-label="기록 참고">
+        <strong>기록 참고</strong><p>{sheet.recordNote}</p>
+      </aside>}
     </article>
   </div>
 }

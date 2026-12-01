@@ -42,7 +42,7 @@ public final class ReportPrintFont {
         return text.toString();
     }
 
-    public LessonSheet formatSections(List<Section> original) {
+    public LessonSheet formatSections(List<Section> original, String recordNote) {
         var sections = new ArrayList<Section>(original.size());
         for (var section : original) {
             sections.add(new Section(format(section.title()), section.lines().stream().map(this::format).toList()));
@@ -53,6 +53,6 @@ public final class ReportPrintFont {
             lines.add(SUBSTITUTION_NOTE);
             sections.set(0, new Section(basicInfo.title(), List.copyOf(lines)));
         }
-        return new LessonSheet(List.copyOf(sections));
+        return new LessonSheet(List.copyOf(sections), recordNote);
     }
 }

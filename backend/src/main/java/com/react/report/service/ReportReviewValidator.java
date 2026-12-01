@@ -34,7 +34,12 @@ final class ReportReviewValidator {
     }
 
     ReportReview validate(JsonNode draft, List<RepeatedQuestion> questions) {
-        requireFields(draft, "summary", "evaluation", "plans");
+        // 이미 제출된 비동기 작업은 수강생 반응 문단이 없는 이전 스키마로 응답할 수 있다.
+        if (draft != null && draft.has("audienceResponse")) {
+            requireFields(draft, "summary", "evaluation", "plans", "audienceResponse");
+        } else {
+            requireFields(draft, "summary", "evaluation", "plans");
+        }
         var summaries = items(array(draft, "summary"), "강연 내용 요약", this::summary);
         summaries.sort(Comparator.comparing(item -> segment(item.segmentIds().getFirst()).startAt()));
         if (array(draft, "summary").isEmpty()
@@ -60,7 +65,22 @@ final class ReportReviewValidator {
             return note;
         });
         return new ReportReview(List.copyOf(summaries), questions,
-                new Evaluation(List.copyOf(understood), List.copyOf(difficult)), plans.stream().limit(3).toList());
+                new Evaluation(List.copyOf(understood), List.copyOf(difficult)), plans.stream().limit(3).toList(),
+                audienceResponse(draft.path("audienceResponse")));
+    }
+
+    private Note audienceResponse(JsonNode item) {
+        if (item.isMissingNode() || item.isNull()) return null;
+        try {
+            var response = note(item);
+            for (var ref : response.evidence()) {
+                if (!ref.type().equals("CHAT_MESSAGE") && !ref.type().equals("POLL_RESULT")) throw invalidEvidence();
+            }
+            return response;
+        } catch (ReportGenerationException failure) {
+            limitations.add("수강생 반응 문단의 근거를 확인할 수 없어 제외했습니다.");
+            return null;
+        }
     }
 
     private <T> List<T> items(JsonNode entries, String label, Function<JsonNode, T> parse) {

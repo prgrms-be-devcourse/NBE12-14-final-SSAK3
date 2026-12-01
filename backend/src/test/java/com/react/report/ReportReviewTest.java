@@ -3,6 +3,8 @@ package com.react.report;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.react.poll.dto.PollOptionResultView;
+import com.react.poll.entity.PollType;
 import com.react.report.dto.LessonInfo;
 import com.react.report.dto.ReportContent;
 import com.react.report.dto.ReportFollowUp;
@@ -41,7 +43,45 @@ class ReportReviewTest {
         assertThat(content.review().evaluation().understood()).isEmpty();
         assertThat(content.review().evaluation().difficult()).hasSize(1);
         assertThat(content.review().plans()).hasSize(1);
+        assertThat(content.review().audienceResponse().text()).isEqualTo("두 경우의 차이에 관한 질문이 반복되었음.");
         assertThat(content.lessonInfo().hostName()).isEqualTo("강연자 이름");
+    }
+
+    @Test
+    void 수강생_반응에는_실제로_응답한_투표를_인용할_수_있다() throws Exception {
+        var draft = draft();
+        var note = (ObjectNode) draft.at("/review/audienceResponse");
+        note.put("text", "응답자는 실행 코드 예시를 요청했음.");
+        note.putArray("evidence").addObject().put("type", "POLL_RESULT").put("id", 40);
+        var poll = new ReportInput.Poll(40, PollType.GENERAL, "어떤 예시를 더 볼까요?", START, WINDOW.endAt(),
+                WINDOW, 2, 1, 1, 50, List.of(new PollOptionResultView(41, "실행 코드", null, 1, 100, 50)), null);
+        var saved = generate(draft, poll).review().audienceResponse();
+        assertThat(saved.text()).isEqualTo("응답자는 실행 코드 예시를 요청했음.");
+        assertThat(saved.evidence()).singleElement().satisfies(ref -> assertThat(ref.id()).isEqualTo(40));
+
+        var emptyPoll = new ReportInput.Poll(40, PollType.GENERAL, poll.question(), START, WINDOW.endAt(),
+                WINDOW, 2, 0, 2, 0, List.of(), null);
+        assertThat(generate(draft, emptyPoll).review().audienceResponse()).isNull();
+    }
+
+    @Test
+    void 강사_발언만으로_추론한_수강생_반응은_제외해도_수업_내용은_보존한다() throws Exception {
+        var draft = draft();
+        var note = (ObjectNode) draft.at("/review/audienceResponse");
+        note.putArray("evidence").addObject().put("type", "STT_SEGMENT").put("id", 20);
+        var content = generate(draft);
+        assertThat(content.review().audienceResponse()).isNull();
+        assertThat(content.review().summary()).hasSize(2);
+        assertThat(content.dataLimitations()).anyMatch(text -> text.contains("수강생 반응 문단"));
+    }
+
+    @Test
+    void 수강생_반응_필드가_없던_이전_초안도_완료할_수_있다() throws Exception {
+        var draft = draft();
+        ((ObjectNode) draft.get("review")).remove("audienceResponse");
+        var review = generate(draft).review();
+        assertThat(review.audienceResponse()).isNull();
+        assertThat(review.repeatedQuestions()).hasSize(1);
     }
 
     @Test
@@ -79,6 +119,7 @@ class ReportReviewTest {
     private ObjectNode draft() throws Exception {
         return (ObjectNode) mapper.readTree("""
                 {"review":{"summary":[{"text":"예시로 비교했다.","segmentIds":[22]},{"text":"용어를 소개했다.","segmentIds":[20]}],
+                  "audienceResponse":{"text":"두 경우의 차이에 관한 질문이 반복되었음.","evidence":[{"type":"CHAT_MESSAGE","id":10},{"type":"CHAT_MESSAGE","id":12}]},
                   "evaluation":{"understood":[],"difficult":[{"text":"차이를 다시 물었다.","evidence":[{"type":"CHAT_MESSAGE","id":11}]}]},
                   "plans":[{"text":"두 경우를 비교한다.","evidence":[{"type":"CHAT_MESSAGE","id":11}]}]},
                  "followUp":{"reviewedChatIds":[10,11,12],"groups":[{
@@ -91,12 +132,12 @@ class ReportReviewTest {
                 """);
     }
 
-    private ReportContent generate(JsonNode draft) {
+    private ReportContent generate(JsonNode draft, ReportInput.Poll... polls) {
         var chats = List.of(chat(10, "p1", "차이?"), chat(11, "p1", "차이를 다시요"), chat(12, "p2", "차이점은요?"));
         var stt = new SttRecordsView(1, List.of(speech(20, 1), speech(22, 14)), List.of());
         var at = LocalDateTime.of(2026, 12, 1, 9, 0);
         var room = new LessonInfo("수업명", "강연자 이름", at, at.plusMinutes(1), 2);
-        var input = new ReportInput(1, START, WINDOW.endAt(), stt, chats, List.of(), List.of(), room);
+        var input = new ReportInput(1, START, WINDOW.endAt(), stt, chats, List.of(), List.of(polls), room);
         var inputs = mock(ReportInputService.class);
         when(inputs.collect(1, "host")).thenReturn(input);
         var reports = new ReportOverviewService(inputs, payload -> {
