@@ -17,6 +17,20 @@ spring:
       hibernate.jdbc.time_zone: Asia/Seoul
   jackson:
     time-zone: Asia/Seoul
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp:
+        auth: ${SMTP_AUTH:true}
+        starttls.enable: ${SMTP_STARTTLS:true}
+        starttls.required: ${SMTP_STARTTLS:true}
+        ssl.checkserveridentity: true
+        connectiontimeout: 3000
+        timeout: 5000
+        writetimeout: 5000
 
 # API 문서(Swagger UI)는 기본적으로 끈다. 로컬 프로파일에서만 켠다.
 springdoc:
@@ -38,6 +52,9 @@ server:
         path: /
 
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -50,6 +67,9 @@ management:
         http.server.requests: true
 
 app:
+  auth:
+    public-url: ${AUTH_PUBLIC_URL:${ROOM_JOIN_BASE_URL:http://localhost:5173}}
+    mail-from: ${AUTH_MAIL_FROM:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}
 

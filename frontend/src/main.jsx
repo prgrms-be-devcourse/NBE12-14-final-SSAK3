@@ -12,6 +12,7 @@ import { ReportPreview } from './report/ReportPreview.jsx'
 import { HostReportPage } from './report/HostReportPage.jsx'
 import { RoomApp } from './room/RoomApp.jsx'
 import { AuthPage } from './auth/AuthPage.jsx'
+import { RecoveryPage } from './auth/RecoveryPage.jsx'
 import { EntryPage } from './auth/EntryPage.jsx'
 import { JoinCodePage } from './auth/JoinCodeForm.jsx'
 import { AudienceAnalysisPage } from './ai/AudienceAnalysisPage.jsx'
@@ -42,6 +43,11 @@ createRoot(document.getElementById('root')).render(
               path="/signup"
               element={<AuthPage />}
           />
+
+          <Route path="/social-signup" element={<AuthPage />} />
+          <Route path="/find-account" element={<RecoveryPage mode="find" />} />
+          <Route path="/forgot-password" element={<RecoveryPage mode="forgot" />} />
+          <Route path="/reset-password" element={<RecoveryPage mode="reset" />} />
 
           <Route
               path="/join"

@@ -85,13 +85,22 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/auth/signup",
-                                "/api/v1/auth/login"
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/email/send",
+                                "/api/v1/auth/email/verify",
+                                "/api/v1/auth/account/find",
+                                "/api/v1/auth/password/forgot",
+                                "/api/v1/auth/password/reset",
+                                "/api/v1/auth/social/complete"
                         ).permitAll()
 
                         // CSRF 토큰, 공개 강연방, 헬스체크
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/auth/csrf",
+                                "/api/v1/auth/social/*/start",
+                                "/api/v1/auth/social/*/callback",
+                                "/api/v1/auth/social/pending",
                                 "/api/v1/public/rooms/**",
                                 "/actuator/health",
                                 "/actuator/health/**",

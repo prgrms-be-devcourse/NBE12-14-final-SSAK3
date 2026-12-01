@@ -20,7 +20,10 @@ Response — 200 OK
 Request
 
 ```json
-{ "email": "host@example.com", "password": "ExamplePassword123!", "name": "김강연" }
+{
+  "email": "host@example.com", "password": "ExamplePassword123!", "name": "김강연",
+  "verificationToken": "인증번호 확인 응답값", "termsVersion": "2026-11-30", "privacyVersion": "2026-11-30"
+}
 ```
 
 Response — 201 Created
@@ -31,6 +34,31 @@ Response — 201 Created
 
 규칙: 이메일 형식 검증, 중복 가입 차단, 비밀번호 정책 검증, 비밀번호 해시 저장, 비밀번호·해시는 응답에 포함하지 않음, 가입 후 자동 로그인하지 않음.
 오류: `400 INVALID_INPUT`, `409 EMAIL_ALREADY_EXISTS` · 엔터티: `users`
+
+가입 시 현재 버전의 서비스 이용약관과 개인정보 수집·이용에 각각 동의한다. 서버는 인증한 주소에 발급한 일회용 증명을 사용하고 두 버전과 동의 시각을 저장한다. 기존 회원은 원래 자격 증명으로 로그인한다.
+
+### 이메일 인증과 계정 복구
+
+아래 경로는 `/api/v1/auth` 기준이며 POST에는 CSRF 토큰이 필요하다.
+
+| 경로 | 요청 본문 필드 | 결과 |
+| --- | --- | --- |
+| `POST /email/send` | `email` | 중복 주소는 409, 발송 성공은 204. 인증번호 6자리는 10분간 유효하며 같은 주소에는 1분 후 재발송 가능 |
+| `POST /email/verify` | `email, code` | 성공 시 200과 `data.verificationToken`. 틀린 코드는 최대 5회까지 확인. 새 가입 증명은 10분간 유효 |
+| `POST /account/find` | `email` | 202. 가입된 주소로만 로그인 이메일 안내 발송 |
+| `POST /password/forgot` | `email` | 202. 가입된 주소로만 15분간 유효한 링크 발송 |
+| `POST /password/reset` | `token, password` | 204. 한 번만 사용할 수 있고 비밀번호 변경 시 기존 로그인 세션 해제 |
+
+잘못된 가입 증명은 `INVALID_EMAIL_VERIFICATION`, 무효한 재설정 링크는 `INVALID_RESET_TOKEN`, 오래된 동의 버전은 `TERMS_VERSION_CHANGED`로 응답한다. 발송 제한은 429, 메일을 사용할 수 없을 때는 503이다.
+
+### 네이버·구글 로그인
+
+1. 브라우저에서 `GET /api/v1/auth/social/{provider}/start`로 이동한다. 제공자는 `naver`, `google`이며 `returnTo`에 허용된 서비스 내부 경로를 전달할 수 있다.
+2. 제공자의 콜백은 `GET /api/v1/auth/social/{provider}/callback`이다. 서버에서 로그인 요청의 세션을 확인하고 인가 코드를 교환한다. 기존 소셜 회원은 강연자 세션을 받고 원래 경로로 돌아간다.
+3. 신규 회원은 `/social-signup`으로 이동한다. `GET /api/v1/auth/social/pending`의 `provider, name, email, pendingToken`을 사용하고 이메일 인증 및 약관 동의를 진행한다.
+4. `POST /api/v1/auth/social/complete`에 `name, email, verificationToken, termsVersion, privacyVersion, pendingToken`을 보내면 강연자 세션과 `data.returnTo`를 받는다. 신청 중인 세션이 만료되면 소셜 로그인을 다시 시작한다. 같은 이메일로 기존 계정에 자동 연결하지 않는다.
+
+로컬에서는 `docker compose up -d mysql redis mailpit`으로 메일함을 준비하고 개발 서버의 `/login` 또는 `/signup`에서 검토한다. `http://localhost:8025`에서 실제 로컬 SMTP 메시지를 열 수 있다. 제공자 콘솔에는 `AUTH_PUBLIC_URL/api/v1/auth/social/{provider}/callback`을 등록한다. 운영에서는 `.env.example`의 SMTP 발신 설정과 두 제공자의 자격 증명을 서버에 설정한다.
 
 ### [AUTH-02] 강연자 로그인
 

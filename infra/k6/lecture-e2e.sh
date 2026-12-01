@@ -69,6 +69,13 @@ curl -s -m 2 "http://127.0.0.1:$APP_PORT/actuator/health" | grep -q UP || { echo
 
 STATUS=0
 for ROOMS in $ROOM_COUNTS; do
+  [[ "$ROOMS" =~ ^[1-9][0-9]*$ ]] || { echo "방 개수는 양의 정수여야 합니다."; exit 2; }
+  # 일회용 DB에 이 실행에서 사용할 이메일 인증 증명만 준비한다.
+  for ((i = 0; i < ROOMS; i++)); do
+    address="e2e-$RUN-$ROOMS-$i@example.test"
+    echo "INSERT INTO auth_mail_challenges(subject_key, token_hash, expires_at)
+          VALUES (SHA2('signup/$address', 256), SHA2('fixture-$address', 256), UTC_TIMESTAMP(6) + INTERVAL 10 MINUTE);"
+  done | MSYS_NO_PATHCONV=1 docker exec -i -e MYSQL_PWD=local-only-report "$MYSQL" mysql -uroot report_load || exit 3
   echo; echo "=== 방 ${ROOMS}개 x 청중 ${AUDIENCE}명"
   k6 run --quiet --no-color -e BASE_URL="http://127.0.0.1:$APP_PORT" -e ROOMS="$ROOMS" -e AUDIENCE="$AUDIENCE" -e RUN_ID="$RUN-$ROOMS" \
      "$ROOT/infra/k6/lecture-e2e.js" 2>&1 | tee "$LOG_DIR/k6-$ROOMS.txt" \

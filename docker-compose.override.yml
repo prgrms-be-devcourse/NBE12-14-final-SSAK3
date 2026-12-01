@@ -3,6 +3,11 @@
 #   docker compose up -d mysql redis
 # 포트는 127.0.0.1 에만 열어 같은 네트워크의 다른 사람이 접속하지 못하게 한다.
 services:
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
   mysql:
     # 테이블·시드는 백엔드 기동 시 Flyway(backend/src/main/resources/db/migration)가 만든다.
     ports:
@@ -15,5 +20,10 @@ services:
   backend:
     environment:
       SPRING_PROFILES_ACTIVE: local
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_AUTH: ${SMTP_AUTH:-false}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-false}
+      AUTH_MAIL_FROM: ${AUTH_MAIL_FROM:-studio@react.test}
     ports:
       - "127.0.0.1:8080:8080"

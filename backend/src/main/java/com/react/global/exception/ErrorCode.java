@@ -7,6 +7,11 @@ public enum ErrorCode {
     // 공통 요청 오류: 400
     INVALID_INPUT(HttpStatus.BAD_REQUEST, "요청 값이 올바르지 않습니다."),
     INVALID_PASSWORD(HttpStatus.BAD_REQUEST, "현재 비밀번호가 올바르지 않습니다."),
+    INVALID_EMAIL_VERIFICATION(HttpStatus.BAD_REQUEST, "이메일 인증이 유효하지 않습니다."),
+    INVALID_RESET_TOKEN(HttpStatus.BAD_REQUEST, "재설정 링크가 만료되었거나 사용되었습니다."),
+    TERMS_VERSION_CHANGED(HttpStatus.BAD_REQUEST, "최신 약관을 다시 확인해 주세요."),
+    SOCIAL_ALREADY_REGISTERED(HttpStatus.CONFLICT, "이미 가입된 소셜 계정입니다."),
+    MAIL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "지금은 메일을 보낼 수 없습니다."),
     INVALID_NICKNAME(HttpStatus.BAD_REQUEST, "닉네임이 올바르지 않습니다."),
     INVALID_POLL_OPTION(HttpStatus.BAD_REQUEST, "유효하지 않은 투표 선택지입니다."),
 

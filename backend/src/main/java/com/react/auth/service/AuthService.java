@@ -27,6 +27,7 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final AccountEmailService accountEmail;
 
     @Transactional
     public SignupResponse signup(SignupRequest request) {
@@ -45,11 +46,14 @@ public class AuthService {
             throw new BusinessException(ErrorCode.EMAIL_ALREADY_EXISTS);
         }
 
+        accountEmail.consumeSignupProof(email, request.verificationToken());
+
         // 비밀번호 해시 처리
         String encodedPassword =
                 passwordEncoder.encode(request.password());
 
         User user = new User(email, encodedPassword, name);
+        user.acceptTerms(request.termsVersion(), request.privacyVersion());
 
         // DB UNIQUE 제약으로 동시 가입 요청 보호
         try {
@@ -75,12 +79,12 @@ public class AuthService {
         );
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public LoginResponse login(LoginRequest request) {
 
         String email = normalizeEmail(request.email());
 
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findForEmailAuthentication(email)
                 .orElseThrow(() -> new BusinessException(
                         ErrorCode.INVALID_CREDENTIALS
                 ));
@@ -102,7 +106,7 @@ public class AuthService {
         );
     }
 
-    private String normalizeEmail(String email) {
+    static String normalizeEmail(String email) {
         return email.strip().toLowerCase(Locale.ROOT);
     }
 

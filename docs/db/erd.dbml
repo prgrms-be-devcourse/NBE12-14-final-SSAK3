@@ -9,7 +9,37 @@ Table users {
   password_hash varchar(255) [not null]
   name varchar(100) [not null]
   created_at datetime [not null]
+  terms_version varchar(16)
+  privacy_version varchar(16)
+  terms_accepted_at datetime(6)
 }
+
+Table social_identities {
+  id bigint [pk, increment]
+  user_id bigint [unique, not null]
+  provider varchar(12) [not null]
+  subject varchar(255) [not null]
+  indexes {
+    (provider, subject) [unique, name: 'uk_social_provider_subject']
+  }
+}
+
+Ref: users.id - social_identities.user_id [delete: cascade]
+
+Table auth_mail_challenges {
+  subject_key char(64) [pk]
+  user_id bigint
+  code_hash varchar(100)
+  token_hash char(64) [unique]
+  attempts int [not null, default: 0]
+  resend_after datetime(6)
+  expires_at datetime(6) [not null]
+  indexes {
+    expires_at [name: 'idx_auth_mail_expires']
+  }
+}
+
+Ref: auth_mail_challenges.user_id > users.id [delete: cascade]
 
 Table host_profile_photos {
   user_id bigint [pk]

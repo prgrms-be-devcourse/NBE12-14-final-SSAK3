@@ -3,6 +3,7 @@ package com.react.integration;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.react.auth.VerifiedSignupFixture;
 import com.react.ai.config.AudienceAnalysisCostProperties;
 import com.react.ai.config.AudienceAnalysisRetryProperties;
 import com.react.ai.domain.AiAnalysisStatus;
@@ -149,11 +150,7 @@ class LectureFailureIsolationIntegrationTest {
 
         String email = "isolation-" + UUID.randomUUID() + "@example.com";
 
-        post(hostBrowser, "/api/v1/auth/signup", Map.of(
-                "email", email,
-                "password", PASSWORD,
-                "name", "강연자"
-        ), 201);
+        post(hostBrowser, "/api/v1/auth/signup", VerifiedSignupFixture.request(jdbc, email, PASSWORD, "강연자"), 201);
 
         post(hostBrowser, "/api/v1/auth/login", Map.of(
                 "email", email,

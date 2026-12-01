@@ -1,21 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { devices, expect, test } from '@playwright/test'
+import { createRoom } from './helpers.js'
 
 async function createAndStart(page, title) {
-  const password = randomUUID()
-  await page.goto('/signup')
-  await page.getByLabel('이름', { exact: true }).fill('보고서 검증 강사')
-  await page.getByLabel('이메일').fill(`report-${randomUUID()}@example.test`)
-  await page.getByLabel('비밀번호', { exact: true }).fill(password)
-  await page.getByLabel('비밀번호 확인').fill(password)
-  await page.getByRole('button', { name: '회원가입', exact: true }).click()
-  await expect(page).toHaveURL(/\/login$/)
-  await page.getByLabel('비밀번호', { exact: true }).fill(password)
-  await page.getByRole('button', { name: '로그인', exact: true }).click()
-  await page.getByLabel('강연 제목').fill(title)
-  await page.getByRole('button', { name: '강연방 만들기' }).click()
-  await expect(page).toHaveURL(/\/host\/rooms\/\d+$/)
+  await createRoom(page, title)
   const roomPath = new URL(page.url()).pathname
   await page.getByRole('button', { name: '강연 시작', exact: true }).click()
   await expect(page.getByRole('button', { name: '강연 종료', exact: true })).toBeVisible()

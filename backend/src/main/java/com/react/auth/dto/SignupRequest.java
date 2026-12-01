@@ -17,7 +17,11 @@ public record SignupRequest(
 
         @NotBlank
         @Size(max = 100)
-        String name
+        String name,
+
+        @NotBlank @Size(max = 128) String verificationToken,
+        @NotBlank @Size(max = 16) String termsVersion,
+        @NotBlank @Size(max = 16) String privacyVersion
 
 ) {
 }
