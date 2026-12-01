@@ -78,10 +78,12 @@ async function submitNickname(page) {
   await page.getByRole('button', { name: '입장', exact: true }).click()
 }
 
-test('참여 코드를 다시 입력해 로그인 없이 닉네임 화면으로 이동한다', async ({ page }) => {
+test('서비스 홈에서 청중으로 참여하고 코드를 다시 입력해 로그인 없이 닉네임 화면으로 이동한다', async ({ page }) => {
   const state = await setup(page)
   state.status = 'deleted'
-  await page.goto('/join')
+  await page.goto('/')
+  await page.getByRole('main').getByRole('link', { name: /청중으로 참여하기/ }).first().click()
+  await expect(page).toHaveURL('/join')
   const code = page.getByLabel('참여 코드', { exact: true })
   const join = page.getByRole('button', { name: '강연방 입장' })
   await join.click()

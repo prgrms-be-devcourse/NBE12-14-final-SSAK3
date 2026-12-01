@@ -1,14 +1,17 @@
 import { test, expect } from '@playwright/test'
 
 async function setup(page) {
-  const state = { authenticated: false, meError: 0, signup: 'ok', send: 'ok', login: 'ok', logout: 'ok', posts: [] }
+  const state = { authenticated: false, meError: 0, meCalls: 0, signup: 'ok', send: 'ok', login: 'ok', logout: 'ok', posts: [] }
   await page.route('**/api/v1/**', async route => {
     const req = route.request(), path = new URL(req.url()).pathname
     const ok = data => route.fulfill({ json: { data } })
     const fail = (status, code) => route.fulfill({ status, json: { code } })
     if (path.endsWith('/csrf')) return ok({ headerName: 'X-CSRF-TOKEN', token: 'test' })
-    if (path.endsWith('/me')) return state.meError ? fail(state.meError, 'ERROR')
+    if (path.endsWith('/me')) {
+      state.meCalls++
+      return state.meError ? fail(state.meError, 'ERROR')
         : state.authenticated ? ok({ userId: 1, name: '강연자' }) : fail(401, 'UNAUTHENTICATED')
+    }
     if (req.method() === 'POST') {
       expect(req.headers()['x-csrf-token']).toBe('test')
       state.posts.push({ path, body: req.postDataJSON() })
@@ -234,29 +237,37 @@ test('auth pages fit mobile and use the agreed font', async ({ page }, testInfo)
   await page.screenshot({ path: testInfo.outputPath('signup-mobile.png'), fullPage: true })
 })
 
-for (const signedIn of [false, true]) test(`root routes by server session: ${signedIn}`, async ({ page }) => {
+for (const signedIn of [false, true]) test(`home is public and the studio opens for the current session: ${signedIn}`, async ({ page }) => {
   const state = await setup(page); state.authenticated = signedIn
   await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: /대화로 바꾸다/ })).toBeVisible()
+  await expect(page).toHaveURL('/')
+  const studio = page.getByRole('main').getByRole('link', { name: /강연자 스튜디오/ }).first()
+  await expect(studio).toHaveAttribute('href', '/studio')
+  expect(state.meCalls).toBe(0)
+  await studio.click()
   await expect(page).toHaveURL(signedIn ? /\/host\/rooms$/ : /\/login$/)
   await expect(page.getByText('강연자 STT 연결 확인')).toHaveCount(0)
   if (signedIn) await expect(page.getByRole('heading', { name: '강연자 홈', exact: true })).toBeVisible()
   else await expect(page.getByLabel('이메일')).toBeVisible()
 })
 
-test('root connection failure stays on entry and retries without assuming signed-out', async ({ page }) => {
+test('studio connection failure stays on entry and retries without assuming signed-out', async ({ page }) => {
   const state = await setup(page); state.meError = 500
-  await page.goto('/')
+  await page.goto('/studio')
   await expect(page.getByText('로그인 상태를 확인하지 못했습니다. 서버 연결을 확인해 주세요.')).toBeVisible()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL('/studio')
   await expect(page.getByLabel('비밀번호', { exact: true })).toHaveCount(0)
   state.meError = 0; state.authenticated = true
   await page.getByRole('button', { name: '다시 확인' }).click()
   await expect(page).toHaveURL(/\/host\/rooms$/)
 })
 
-test('unknown route does not expose STT demo', async ({ page }) => {
-  await setup(page)
+test('unknown route returns to the public home', async ({ page }) => {
+  const state = await setup(page)
   await page.goto('/not-a-page')
-  await expect(page).toHaveURL(/\/login$/)
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('heading', { level: 1, name: /대화로 바꾸다/ })).toBeVisible()
+  expect(state.meCalls).toBe(0)
   await expect(page.getByText('강연자 STT 연결 확인')).toHaveCount(0)
 })

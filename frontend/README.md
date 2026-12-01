@@ -1,6 +1,8 @@
 # STT 녹음 컨트롤 (SCRUM-170)
 
-`src/stt/SttPanel.jsx`는 강연자 화면에 붙이는 컴포넌트다. 현재 루트 화면은 실제 인증·STT API를 사용하는 연결 확인용 화면(`SttDemo`)이다. 강연방 생성·시작 UI는 포함하지 않는다.
+메인 화면(`/`)에서 **강연자 스튜디오**를 선택하면 `/studio`에서 로그인 세션을 확인해 강연자 홈 또는 로그인 화면으로 이동한다. **청중으로 참여하기**를 선택하면 `/join`에서 참여 코드로 강연방에 입장할 수 있다.
+
+`src/stt/SttPanel.jsx`는 강연자 화면에 붙이는 녹음 컴포넌트다. 실제 인증·STT API를 사용하는 연결 확인용 화면(`SttDemo`)은 `/dev/stt`에서 연다.
 
 ```jsx
 <SttPanel userId={me.userId} roomId={roomId} authRevision={loginRevision} />
@@ -22,7 +24,7 @@ npm run dev
 ```
 
 1. 백엔드와 MySQL·Redis를 먼저 실행한다.
-2. Chrome에서 `http://localhost:5173`으로 접속하고 기존 강연자 계정으로 로그인한다.
+2. Chrome에서 `http://localhost:5173/dev/stt`로 접속하고 기존 강연자 계정으로 로그인한다.
 3. 본인이 소유한 `LIVE` 강연방 ID를 입력해 연결한다. 강연방 준비는 기존 API/담당 기능에서 수행한다.
 4. 녹음 시작을 누르고 마이크 권한을 허용한다. 임시 결과, 확정 전사, 저장 상태를 확인한다.
 5. 종료를 누르면 최종 전사와 누락 요청 저장 후 서버 세션을 종료한다.

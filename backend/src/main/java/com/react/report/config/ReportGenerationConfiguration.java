@@ -65,12 +65,15 @@ public class ReportGenerationConfiguration {
     @Bean
     @Profile("!test")
     ApplicationListener<ApplicationReadyEvent> startResponseRecovery(
-            ReportResponseRecovery recovery, @Qualifier("reportResponseScheduler") ThreadPoolTaskScheduler scheduler) {
+            ReportResponseRecovery recovery, @Qualifier("reportResponseScheduler") ThreadPoolTaskScheduler scheduler,
+            @Value("${app.ai.report.remote-cleanup-enabled:true}") boolean remoteCleanupEnabled) {
         return event -> {
             var interval = Duration.ofSeconds(5);
             scheduler.scheduleWithFixedDelay(recovery::receiveWebhooks, interval);
             scheduler.scheduleWithFixedDelay(recovery::pollResponses, interval);
-            scheduler.scheduleWithFixedDelay(recovery::deleteResponses, interval);
+            if (remoteCleanupEnabled) {
+                scheduler.scheduleWithFixedDelay(recovery::deleteResponses, interval);
+            }
         };
     }
 }

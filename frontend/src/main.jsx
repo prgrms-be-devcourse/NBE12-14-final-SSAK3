@@ -25,15 +25,21 @@ import {
 
 import './ui/theme.css'
 
+const LandingPage = React.lazy(() => import('./landing/LandingPage.jsx'))
+const publicHome = (
+  <React.Suspense fallback={<p role="status">소개 화면을 불러오는 중입니다.</p>}>
+    <LandingPage />
+  </React.Suspense>
+)
+
 const render = () => createRoot(document.getElementById('root')).render(
     <React.StrictMode>
       <BrowserRouter>
         <Routes>
 
-          <Route
-              path="/"
-              element={<EntryPage />}
-          />
+          <Route path="/" element={publicHome} />
+          <Route path="/preview/home" element={publicHome} />
+          <Route path="/studio" element={<EntryPage />} />
 
           <Route
               path="/login"
