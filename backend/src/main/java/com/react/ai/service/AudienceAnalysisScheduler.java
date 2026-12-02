@@ -71,6 +71,7 @@ public class AudienceAnalysisScheduler {
         long startedAtNanos = System.nanoTime();
         LiveRunAccumulator run = new LiveRunAccumulator();
         LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime eligibleUntil = now.minus(properties.windowSettleDelay());
         List<Future<RoomRun>> submitted = new ArrayList<>();
         try {
             if (shutdownGate.isStopping()) {
@@ -85,7 +86,7 @@ public class AudienceAnalysisScheduler {
                     break;
                 }
                 try {
-                    submitted.add(liveRoomExecutor.submit(() -> processRoom(room, now)));
+                    submitted.add(liveRoomExecutor.submit(() -> processRoom(room, eligibleUntil)));
                 } catch (TaskRejectedException e) {
                     // 부모 분석을 만들거나 상태를 바꾸지 않았으므로 다음 fixedDelay 실행에서 다시 선택된다.
                     run.errors++;
@@ -140,19 +141,20 @@ public class AudienceAnalysisScheduler {
         }
     }
 
-    private RoomRun processRoom(AiAnalysisTargetRoomRepository.LiveRoom room, LocalDateTime now) {
+    private RoomRun processRoom(AiAnalysisTargetRoomRepository.LiveRoom room, LocalDateTime eligibleUntil) {
         RoomRun run = new RoomRun();
         try {
             if (shutdownGate.isStopping()) {
                 return run;
             }
-            var windows = calculator.completedWindows(room.startedAt(), now);
+            var windows = calculator.completedWindows(room.startedAt(), eligibleUntil);
             if (windows.isEmpty()) {
                 run.remainingWindows = 0;
                 return run;
             }
-            Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(room.roomId(), room.startedAt(), now);
-            Set<LocalDateTime> resumable = analyses.findResumableBatchWindowStarts(room.roomId(), room.startedAt(), now);
+            Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(room.roomId(), room.startedAt(), eligibleUntil);
+            Set<LocalDateTime> resumable = analyses.findResumableBatchWindowStarts(room.roomId(), room.startedAt(),
+                    eligibleUntil);
             int processedCount = 0;
             for (AiAnalysisWindowCalculator.AnalysisWindow window : windows) {
                 if (shutdownGate.isStopping()) {
@@ -185,7 +187,7 @@ public class AudienceAnalysisScheduler {
                     run.failedWindows++;
                 }
             }
-            run.remainingWindows = remainingWindowCount(room.roomId(), room.startedAt(), now, windows);
+            run.remainingWindows = remainingWindowCount(room.roomId(), room.startedAt(), eligibleUntil, windows);
         } catch (RuntimeException e) {
             run.errors++;
             log.warn("AI 정규 분석 강연방 처리에 실패했습니다. roomId={}", room.roomId(), e);
@@ -211,10 +213,10 @@ public class AudienceAnalysisScheduler {
         }
     }
 
-    private Integer remainingWindowCount(long roomId, LocalDateTime startedAt, LocalDateTime now,
+    private Integer remainingWindowCount(long roomId, LocalDateTime startedAt, LocalDateTime eligibleUntil,
                                          java.util.List<AiAnalysisWindowCalculator.AnalysisWindow> windows) {
         try {
-            Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(roomId, startedAt, now);
+            Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(roomId, startedAt, eligibleUntil);
             return (int) windows.stream().filter(window -> !recorded.contains(window.startAt())).count();
         } catch (RuntimeException e) {
             log.debug("AI 미처리 분석 구간 메트릭 확인에 실패했습니다. roomId={}", roomId, e);

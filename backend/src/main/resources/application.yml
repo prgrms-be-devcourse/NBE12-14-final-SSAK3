@@ -128,6 +128,7 @@ app:
     audience:
       scheduler:
         fixed-delay: ${AI_ANALYSIS_SCHEDULER_DELAY:5000}
+        window-settle-delay: ${AI_ANALYSIS_WINDOW_SETTLE_DELAY:2s}
         recovery-fixed-delay: ${AI_ANALYSIS_RECOVERY_DELAY:60000}
         max-windows-per-run: ${AI_ANALYSIS_SCHEDULER_MAX_WINDOWS_PER_RUN:3}
         live-room-parallelism: ${AI_ANALYSIS_ROOM_PARALLELISM:2}

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AiAnalysisSchedulerPropertiesTest {
@@ -44,5 +45,22 @@ class AiAnalysisSchedulerPropertiesTest {
         assertThatThrownBy(() -> new AiAnalysisSchedulerProperties(
                 3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), -1))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 정규_분석_window_유예는_0초를_허용하고_음수는_거부한다() {
+        var zeroDelay = new AiAnalysisSchedulerProperties(
+                3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), 2, Duration.ZERO);
+
+        assertThat(zeroDelay.windowSettleDelay()).isZero();
+        assertThatThrownBy(() -> new AiAnalysisSchedulerProperties(
+                3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), 2, Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("유예 시간은 0 이상");
+    }
+
+    @Test
+    void 기본_window_유예는_2초다() {
+        assertThat(new AiAnalysisSchedulerProperties(3).windowSettleDelay()).isEqualTo(Duration.ofSeconds(2));
     }
 }

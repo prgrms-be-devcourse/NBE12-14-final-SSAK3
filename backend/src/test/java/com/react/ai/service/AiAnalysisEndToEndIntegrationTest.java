@@ -27,6 +27,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -128,6 +130,95 @@ class AiAnalysisEndToEndIntegrationTest {
     }
 
     @Test
+    void 유예_없이_미커밋_이전_window_채팅을_조회하면_완료된_분석에서_누락된다() throws Exception {
+        TestRoom room = insertRoom("LIVE", LIVE_START, null);
+        LocalDateTime windowEnd = LIVE_START.plusSeconds(30);
+        String content = "커밋 지연 질문";
+
+        try (UncommittedAudienceMessage delayed = insertUncommittedAudienceMessage(room, content,
+                LIVE_START.plusSeconds(29))) {
+            FakeAudienceAnalysisLlm fake = new FakeAudienceAnalysisLlm();
+            scheduler(audienceService(fake), windowEnd.plusSeconds(1), schedulerPropertiesWithoutSettleDelay())
+                    .processCompletedRegularWindows();
+
+            long analysisId = analysisId(room.roomId(), LIVE_START, windowEnd);
+            assertAnalysisStatus(analysisId, "COMPLETED");
+            assertThat(fake.calls()).isZero();
+            delayed.commit();
+
+            scheduler(audienceService(fake), windowEnd.plusSeconds(35), schedulerPropertiesWithoutSettleDelay())
+                    .processCompletedRegularWindows();
+
+            long messageId = messageId(room.roomId(), content);
+            assertThat(fake.calls()).isZero();
+            assertThat(topicGroupMessageIds(analysisId)).doesNotContain(messageId);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id = ? "
+                            + "AND window_start_at = ? AND window_end_at = ?")
+                    .params(room.roomId(), LIVE_START, windowEnd).query(Long.class).single()).isEqualTo(1L);
+        }
+    }
+
+    @Test
+    void 유예_후_미커밋이었다가_커밋된_이전_window_채팅을_정확히_한번_분석한다() throws Exception {
+        TestRoom room = insertRoom("LIVE", LIVE_START, null);
+        LocalDateTime windowEnd = LIVE_START.plusSeconds(30);
+        String content = "유예 후 포함될 질문";
+        FakeAudienceAnalysisLlm fake = new FakeAudienceAnalysisLlm();
+
+        try (UncommittedAudienceMessage delayed = insertUncommittedAudienceMessage(room, content,
+                LIVE_START.plusSeconds(29))) {
+            scheduler(audienceService(fake), windowEnd.plusSeconds(1), new AiAnalysisSchedulerProperties(3))
+                    .processCompletedRegularWindows();
+
+            assertThat(analyses.find(room.roomId(), LIVE_START, windowEnd)).isEmpty();
+            assertThat(fake.calls()).isZero();
+            delayed.commit();
+        }
+
+        scheduler(audienceService(fake), windowEnd.plusSeconds(2), new AiAnalysisSchedulerProperties(3))
+                .processCompletedRegularWindows();
+
+        long analysisId = analysisId(room.roomId(), LIVE_START, windowEnd);
+        long messageId = messageId(room.roomId(), content);
+        assertAnalysisStatus(analysisId, "COMPLETED");
+        assertThat(fake.calls()).isEqualTo(1);
+        assertThat(topicGroupMessageIds(analysisId)).containsExactly(messageId);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_topic_group_messages link_row "
+                        + "JOIN ai_topic_groups topic_group ON topic_group.id = link_row.topic_group_id "
+                        + "WHERE topic_group.analysis_id = ? AND link_row.chat_message_id = ?")
+                .params(analysisId, messageId).query(Long.class).single()).isEqualTo(1L);
+
+        scheduler(audienceService(fake), windowEnd.plusSeconds(35), new AiAnalysisSchedulerProperties(3))
+                .processCompletedRegularWindows();
+        assertThat(fake.calls()).isEqualTo(1);
+    }
+
+    @Test
+    void LIVE_유예중_강연이_종료되면_Finalization은_기존_종료시각_기준으로_window를_처리한다() {
+        TestRoom room = insertRoom("LIVE", LIVE_START, null);
+        LocalDateTime windowEnd = LIVE_START.plusSeconds(30);
+        long messageId = insertAudienceMessage(room, "종료 유예 중 질문", LIVE_START.plusSeconds(29));
+        FakeAudienceAnalysisLlm fake = new FakeAudienceAnalysisLlm();
+
+        scheduler(audienceService(fake), windowEnd.plusSeconds(1), new AiAnalysisSchedulerProperties(3))
+                .processCompletedRegularWindows();
+        assertThat(analyses.find(room.roomId(), LIVE_START, windowEnd)).isEmpty();
+
+        LocalDateTime endedAt = windowEnd.plusSeconds(1);
+        jdbc.sql("UPDATE lecture_rooms SET status = 'ENDED', ended_at = ? WHERE id = ?")
+                .params(endedAt, room.roomId()).update();
+        AiAnalysisFinalizationService finalization = new AiAnalysisFinalizationService(finalizations, analyses,
+                audienceService(fake), new AiAnalysisWindowCalculator(), events);
+        finalization.processRoom(new AiAnalysisFinalizationRepository.EndedRoom(room.roomId(), LIVE_START, endedAt),
+                3, Duration.ofSeconds(90));
+
+        long analysisId = analysisId(room.roomId(), LIVE_START, windowEnd);
+        assertAnalysisStatus(analysisId, "COMPLETED");
+        assertThat(topicGroupMessageIds(analysisId)).containsExactly(messageId);
+        assertThat(fake.calls()).isEqualTo(1);
+    }
+
+    @Test
     void ENDED_강연은_남은_정규_구간과_잔여_구간을_처리하고_FAILED도_종결한다() {
         LocalDateTime endedAt = FINALIZATION_START.plusSeconds(75);
         TestRoom room = insertRoom("ENDED", FINALIZATION_START, endedAt);
@@ -160,10 +251,20 @@ class AiAnalysisEndToEndIntegrationTest {
     }
 
     private AudienceAnalysisScheduler scheduler(AudienceAnalysisService audience, LocalDateTime now) {
+        return scheduler(audience, now, schedulerPropertiesWithoutSettleDelay());
+    }
+
+    private AudienceAnalysisScheduler scheduler(AudienceAnalysisService audience, LocalDateTime now,
+                                                AiAnalysisSchedulerProperties properties) {
         Clock clock = Clock.fixed(now.atZone(SEOUL).toInstant(), SEOUL);
         return new AudienceAnalysisScheduler(targetRooms, analyses, audience, new AiAnalysisWindowCalculator(), clock,
-                new AiAnalysisSchedulerProperties(3), new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()),
+                properties, new AiAnalysisSchedulerMetrics(new SimpleMeterRegistry()),
                 new ConcurrentTaskExecutor(Runnable::run));
+    }
+
+    private AiAnalysisSchedulerProperties schedulerPropertiesWithoutSettleDelay() {
+        return new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), 2,
+                Duration.ZERO);
     }
 
     private AudienceAnalysisService audienceService(FakeAudienceAnalysisLlm fake) {
@@ -202,6 +303,32 @@ class AiAnalysisEndToEndIntegrationTest {
                 .params(room.roomId(), content).query(Long.class).single();
     }
 
+    private UncommittedAudienceMessage insertUncommittedAudienceMessage(TestRoom room, String content,
+                                                                          LocalDateTime receivedAt) throws Exception {
+        Connection connection = dataSource.getConnection();
+        connection.setAutoCommit(false);
+        try (PreparedStatement statement = connection.prepareStatement("""
+                INSERT INTO chat_messages(lecture_room_id, participant_id, content, received_at)
+                VALUES (?, ?, ?, ?)
+                """)) {
+            statement.setLong(1, room.roomId());
+            statement.setLong(2, room.participantId());
+            statement.setString(3, content);
+            statement.setObject(4, receivedAt);
+            statement.executeUpdate();
+            return new UncommittedAudienceMessage(connection);
+        } catch (Exception e) {
+            connection.rollback();
+            connection.close();
+            throw e;
+        }
+    }
+
+    private long messageId(long roomId, String content) {
+        return jdbc.sql("SELECT id FROM chat_messages WHERE lecture_room_id = ? AND content = ? ORDER BY id DESC LIMIT 1")
+                .params(roomId, content).query(Long.class).single();
+    }
+
     private void completeEmptyAnalysis(long roomId, LocalDateTime startAt, LocalDateTime endAt) {
         var acquired = analyses.acquire(roomId, startAt, endAt);
         assertThat(analyses.markProcessing(acquired.analysis().id())).isTrue();
@@ -230,6 +357,31 @@ class AiAnalysisEndToEndIntegrationTest {
     }
 
     private record TestRoom(long roomId, long participantId) {
+    }
+
+    private static final class UncommittedAudienceMessage implements AutoCloseable {
+        private final Connection connection;
+        private boolean committed;
+
+        private UncommittedAudienceMessage(Connection connection) {
+            this.connection = connection;
+        }
+
+        void commit() throws Exception {
+            connection.commit();
+            committed = true;
+        }
+
+        @Override
+        public void close() throws Exception {
+            try {
+                if (!committed) {
+                    connection.rollback();
+                }
+            } finally {
+                connection.close();
+            }
+        }
     }
 
     private static final class FakeAudienceAnalysisLlm implements AudienceAnalysisLlmClient {

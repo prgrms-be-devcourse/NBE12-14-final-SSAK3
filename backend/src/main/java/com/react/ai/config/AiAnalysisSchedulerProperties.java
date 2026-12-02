@@ -8,7 +8,7 @@ import java.time.Duration;
 @ConfigurationProperties("app.ai.audience.scheduler")
 public record AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                             Duration finalizationLeaseDuration, Duration staleAnalysisThreshold,
-                                            int liveRoomParallelism) {
+                                            int liveRoomParallelism, Duration windowSettleDelay) {
     @ConstructorBinding
     public AiAnalysisSchedulerProperties {
         if (maxWindowsPerRun <= 0) {
@@ -26,16 +26,28 @@ public record AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinaliz
         if (liveRoomParallelism < 1) {
             throw new IllegalArgumentException("AI LIVE 강연방 병렬 처리 수는 1 이상이어야 합니다.");
         }
+        if (windowSettleDelay == null || windowSettleDelay.isNegative()) {
+            throw new IllegalArgumentException("AI 정규 분석 구간 유예 시간은 0 이상이어야 합니다.");
+        }
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                          Duration finalizationLeaseDuration) {
-        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2), 2);
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2), 2,
+                Duration.ofSeconds(2));
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                          Duration finalizationLeaseDuration, Duration staleAnalysisThreshold) {
-        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold, 2);
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold, 2,
+                Duration.ofSeconds(2));
+    }
+
+    public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
+                                         Duration finalizationLeaseDuration, Duration staleAnalysisThreshold,
+                                         int liveRoomParallelism) {
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold,
+                liveRoomParallelism, Duration.ofSeconds(2));
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun) {
