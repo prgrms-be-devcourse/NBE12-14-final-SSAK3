@@ -106,19 +106,19 @@ Frontend, REST API, WebSocket은 동일한 도메인을 사용한다. 별도의 
 
 ### 강연방 운영 제한 검증
 
-- 전체 LIVE 강연방 최대 6개 제한 구현
+- 전체 LIVE 강연방 수 제한 없음
 - 강연자별 동시 LIVE 강연방 최대 1개 제한 구현
-- 강연방별 등록 청중 최대 50명 제한 구현
+- 강연방별 활성 청중 정원 50명 제한 구현
 - 최대 강연 시간 180분 및 자동 종료 구현
 - 신규 운영 제한 테스트 및 전체 백엔드 회귀 테스트 로컬 실행 성공
 - V18 Flyway 마이그레이션 검증 추가
 
-위 내용은 로컬 백엔드 구현 및 테스트 결과이며, 실제 운영 EC2에 해당 변경사항이 배포되었거나 최대 운영 규모의 성능 검증이 완료되었음을 의미하지 않는다.
+위 내용은 로컬 백엔드 구현 및 테스트 결과이며, 실제 운영 EC2에 해당 변경사항이 배포되었거나 목표 규모의 성능 검증이 완료되었음을 의미하지 않는다.
 
 ### 별도 검증이 필요한 내용
 
 - 여러 사용자의 동시 강연방 입장·채팅·투표·WebSocket 기능
-- 최대 운영 규모인 6개 LIVE 강연방 × 50명 등록 청중의 실제 동시 사용 성능
+- 성능 검증 목표 규모인 6개 LIVE 강연방 × 50명 등록 청중의 실제 동시 사용 성능
 - 최대 강연 시간에 따른 자동 종료 및 장시간 강연 안정성
 - Gemini 및 OpenAI 분석·보고서 내용의 정확성과 예외 상황
 - 실제 사용량에서의 메모리·성능·안정성
@@ -196,7 +196,6 @@ Backend의 `application.yml`에는 다음 서비스 운영 제한을 설정한�
 
 | 환경변수 | Spring 설정 | 기본값 |
 |---|---|---|
-| `MAX_LIVE_ROOMS` | `app.limits.max-live-rooms` | `6` |
 | `MAX_LIVE_ROOMS_PER_HOST` | `app.limits.max-live-rooms-per-host` | `1` |
 | `MAX_PARTICIPANTS_PER_ROOM` | `app.limits.max-participants-per-room` | `50` |
 | `MAX_LECTURE_DURATION` | `app.limits.max-lecture-duration` | `180m` |
@@ -213,9 +212,9 @@ Backend의 `application.yml`에는 다음 서비스 운영 제한을 설정한�
 
 수신 스레드는 커넥션 풀보다 크게 두지 않는다. 스레드만 늘리면 병목이 커넥션 대기로 옮겨 간다. 풀을 키우면 MySQL `max_connections`(기본 151)와 단일 EC2의 메모리 여유를 함께 확인한다. 로컬 측정에서 방 6개 × 청중 50명이 초당 1건씩 채팅할 때, 기본 스레드 수(2 vCPU 기준 4개)와 풀 10에서는 전달 p95가 10~16초였고 스레드 16개·풀 30에서는 0.14초였다.
 
-전체 LIVE 강연방의 최대 등록 청중 수는 최대 LIVE 강연방 수와 강연방별 등록 청중 수의 곱으로 결정한다. 기본 설정에서는 300명(6개 × 50명)이다.
+전체 LIVE 강연방 수와 전체 청중 수에는 별도의 상한을 두지 않는다. 성능 검증 목표는 6개 강연방 × 50명이다.
 
-청중 정원은 현재 접속 인원이 아닌 등록 참여자 수를 기준으로 한다. READY 상태의 청중도 해당 강연방의 정원에 포함한다.
+청중 정원은 현재 구독 중인 청중과 최근 60초 이내 입장한 청중의 고유 ID를 기준으로 한다. READY 상태의 청중도 해당 강연방의 정원에 포함한다.
 
 최대 강연 시간은 시작 시각을 기준으로 계산하고 서버 스케줄러가 만료된 LIVE 강연방을 자동 종료한다. 스케줄러 실행 간격과 실제 처리 시간에 따라 종료 시점이 늦어질 수 있다.
 
@@ -464,7 +463,6 @@ Health Check가 `UP`이어도 Gemini·OpenAI 키의 유효성과 실제 AI 호�
 예시:
 
 ```dotenv
-MAX_LIVE_ROOMS=6
 MAX_LIVE_ROOMS_PER_HOST=1
 MAX_PARTICIPANTS_PER_ROOM=50
 MAX_LECTURE_DURATION=180m
@@ -477,7 +475,7 @@ ROOM_EXPIRY_CHECK_INTERVAL_MS=1000
 
 ```bash
 sudo docker exec react-app-backend-1 printenv \
-  | grep -E '^(MAX_LIVE_ROOMS|MAX_LIVE_ROOMS_PER_HOST|MAX_PARTICIPANTS_PER_ROOM|MAX_LECTURE_DURATION|ROOM_EXPIRY_CHECK_INTERVAL_MS)='
+  | grep -E '^(MAX_LIVE_ROOMS_PER_HOST|MAX_PARTICIPANTS_PER_ROOM|MAX_LECTURE_DURATION|ROOM_EXPIRY_CHECK_INTERVAL_MS)='
 ```
 
 환경변수가 표시되지 않는 경우 Backend의 기본값 적용 여부와 Compose 설정을 확인한다.
@@ -516,8 +514,8 @@ MySQL은 이미 초기화된 데이터 볼륨의 계정 정보를 사용하므�
 - **SCRUM-88:** GitHub Actions CI/CD, GHCR 이미지 게시, AWS SSM 자동배포 구현 및 최초 배포 검증 완료
 - **SCRUM-87:** 도메인 연결, Nginx Proxy Manager 기반 HTTPS/TLS 적용, HTTP → HTTPS 리디렉션, 운영 환경변수 변경 및 서비스 동작 검증 완료
 - **통합 테스트:** 다중 사용자 환경에서 로그인·강연방·채팅·투표·Gemini 분석·OpenAI 보고서 생성 검증
-- **운영 제한:** 최대 LIVE 강연방 수, 강연자별 동시 강연방 수, 등록 청중 정원, 최대 강연 시간 제한 구현 및 로컬 테스트
-- **부하 테스트:** 초기 운영 목표인 6개 LIVE 강연방 × 50명 환경에서 성능 및 안정성 검증
+- **운영 제한:** 강연자별 동시 강연방 수, 활성 청중 정원, 최대 강연 시간 제한 구현 및 로컬 테스트
+- **부하 테스트:** 초기 성능 검증 목표인 6개 LIVE 강연방 × 50명 환경에서 성능 및 안정성 검증
 - **운영 설정:** 필요 시 운영 제한 환경변수의 Compose 전달 설정 추가
 - **운영 검증:** 실제 사용량에서의 성능·안정성, 배포 실패 시 롤백 및 인증서 자동 갱신 검증
 

@@ -81,7 +81,7 @@ def report_window(stats, db, expected, start, end):
 def measure(output, experiment, monitor, rooms, audience, round_id, variant, pool_size=10):
     folder = output / f"{round_id:02d}-{rooms}rooms-{variant}"
     folder.mkdir()
-    settings = {"MAX_LIVE_ROOMS": str(rooms + 2), "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": str(pool_size),
+    settings = {"SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": str(pool_size),
                 "REPORT_LOAD_STT_POOL_TIMING": "true"}
     with load_environment(
             folder, f"{experiment}-{round_id}-{variant.lower()}",

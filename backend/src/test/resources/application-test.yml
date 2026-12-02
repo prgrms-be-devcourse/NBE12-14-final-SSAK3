@@ -42,6 +42,5 @@ app:
     worker-enabled: false
 
   limits:
-    max-live-rooms: 2147483647
     max-live-rooms-per-host: 2147483647
     max-participants-per-room: 2147483647

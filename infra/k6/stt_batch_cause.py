@@ -74,7 +74,7 @@ def run(table_control=False):
         label = f"{i:02d}-P{pool}-{variant}"
         folder = base / label
         folder.mkdir()
-        settings = {"MAX_LIVE_ROOMS": "40", "DB_POOL_SIZE": None,
+        settings = {"DB_POOL_SIZE": None,
                     "SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE": "10" if pool == 10 else None,
                     "REPORT_LOAD_STT_POOL_TIMING": "true", "REPORT_LOAD_STT_REQUEST_TIMING": "true",
                     "REPORT_LOAD_STT_WARM_PROFILE": str(warm_profile).lower(),

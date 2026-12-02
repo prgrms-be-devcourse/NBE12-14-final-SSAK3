@@ -54,7 +54,6 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 @SpringBootTest(properties = {
-        "app.limits.max-live-rooms=6",
         "app.limits.max-live-rooms-per-host=1",
         "app.limits.max-participants-per-room=50",
         "app.limits.max-lecture-duration=180m"
@@ -128,40 +127,17 @@ class RoomOperationLimitsIntegrationTest {
     }
 
     @Test
-    void 전체_LIVE_강연방은_최대_6개까지만_허용한다()
+    void 전체_LIVE_강연방은_6개를_초과해도_시작할_수_있다()
             throws Exception {
 
-        RoomRef firstRoom = null;
-
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 10; i++) {
             User host = createHost();
             RoomRef room = createRoom(host);
 
             assertThat(status(start(room))).isEqualTo(200);
-
-            if (i == 0) {
-                firstRoom = room;
-            }
         }
 
-        assertThat(liveRoomCount()).isEqualTo(6L);
-
-        RoomRef seventhRoom = createRoom(createHost());
-
-        assertConflict(
-                start(seventhRoom),
-                "LIVE_ROOM_LIMIT_EXCEEDED"
-        );
-
-        assertThat(roomStatus(seventhRoom)).isEqualTo("READY");
-        assertThat(liveRoomCount()).isEqualTo(6L);
-
-        // 기존 강연 하나가 종료되면 새로운 강연을 시작할 수 있다.
-        assertThat(status(end(firstRoom))).isEqualTo(200);
-        assertThat(liveRoomCount()).isEqualTo(5L);
-
-        assertThat(status(start(seventhRoom))).isEqualTo(200);
-        assertThat(liveRoomCount()).isEqualTo(6L);
+        assertThat(liveRoomCount()).isEqualTo(10L);
     }
 
     @Test
@@ -334,7 +310,7 @@ class RoomOperationLimitsIntegrationTest {
     }
 
     @Test
-    void 여러_강연방이_동시에_시작해도_전체_6개를_초과하지_않는다()
+    void 서로_다른_강연자의_동시_강연_시작은_전체_6개를_초과해도_허용한다()
             throws Exception {
 
         for (int i = 0; i < 5; i++) {
@@ -355,19 +331,14 @@ class RoomOperationLimitsIntegrationTest {
 
         assertThat(results)
                 .extracting(this::status)
-                .containsExactlyInAnyOrder(200, 409);
+                .containsExactlyInAnyOrder(200, 200);
 
-        assertConflict(
-                rejectedResult(results),
-                "LIVE_ROOM_LIMIT_EXCEEDED"
-        );
-
-        assertThat(liveRoomCount()).isEqualTo(6L);
+        assertThat(liveRoomCount()).isEqualTo(7L);
 
         assertThat(List.of(
                 roomStatus(firstRoom),
                 roomStatus(secondRoom)
-        )).containsExactlyInAnyOrder("LIVE", "READY");
+        )).containsExactlyInAnyOrder("LIVE", "LIVE");
     }
 
     @Test
