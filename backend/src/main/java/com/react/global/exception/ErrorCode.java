@@ -51,7 +51,6 @@ public enum ErrorCode {
     REPORT_EXPORT_STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "PDF 저장 공간을 사용할 수 없습니다."),
 
     // 서비스 운영 제한: 409
-    LIVE_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "동시에 진행할 수 있는 강연방 수를 초과했습니다."),
     HOST_LIVE_ROOM_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "이미 진행 중인 강연이 있습니다."),
     ROOM_PARTICIPANT_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "강연방의 최대 청중 인원을 초과했습니다."),
 

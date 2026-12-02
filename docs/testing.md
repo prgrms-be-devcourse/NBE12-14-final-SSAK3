@@ -51,7 +51,7 @@ cd backend
 - 동일한 `react_test`를 사용하는 Gradle 테스트와 IntelliJ 테스트를 동시에 실행하지 않는다.
 - 병렬 실행이 필요한 경우 실행별 테스트 DB를 분리한다.
 
-기존 기능 회귀 테스트에서는 운영 제한이 기존 테스트 시나리오에 영향을 주지 않도록 `application-test.yml`의 전체 LIVE 강연방 수, 강연자별 LIVE 강연방 수, 방별 등록 청중 수 제한을 `2147483647`로 설정한다.
+기존 기능 회귀 테스트에서는 운영 제한이 기존 테스트 시나리오에 영향을 주지 않도록 `application-test.yml`의 강연자별 LIVE 강연방 수, 방별 활성 청중 수 제한을 `2147483647`로 설정한다.
 
 운영 제한 전용 통합 테스트는 테스트 클래스의 `@SpringBootTest(properties = ...)`에서 실제 제한값을 별도로 적용한다. 기존 기능 회귀 테스트의 성공과 운영 제한 테스트의 성공은 서로 다른 검증 결과로 구분한다.
 
@@ -95,13 +95,13 @@ REST API, WebSocket/STOMP, MySQL을 백엔드 테스트 환경에서 연동하�
 
 ### 주요 검증 항목
 
-- 전체 LIVE 강연방 6개까지 시작 허용, 7번째 시작 거절
+- 서로 다른 강연자의 LIVE 강연방 10개 시작 허용
 - 동일 강연자의 두 번째 LIVE 강연방 시작 거절
 - 기존 강연 종료 후 새로운 강연 시작 허용
 - 강연방별 신규 청중 50명 허용, 51번째 신규 입장 거절
 - 정원 도달 후 기존 청중 재입장 및 동일 입장 키 재요청 허용
-- 서로 다른 강연방의 동시 시작 및 같은 강연자의 동시 시작 제한
-- 정원 직전 동시 청중 입장 시 등록 인원 제한
+- 서로 다른 강연자의 동시 시작 허용 및 같은 강연자의 동시 시작 제한
+- 정원 직전 동시 청중 입장 시 신규 입장 제한
 - 최대 강연 시간 180분 전후의 종료 조건 검증
 - 자동 종료 시 기존 투표 및 STT 종료 처리 유지
 - 수동 종료와 자동 종료의 경합 시 중복 종료 방지
@@ -182,7 +182,7 @@ IntelliJ 테스트와 Gradle 테스트를 동시에 실행하지 않는다. 병�
 
 PC·모바일 모두 **내 강연 기록**에서 방금 종료한 강연의 보고서를 열고, 브라우저 뒤로 가기로 목록에 돌아와 같은 강연의 종료 화면을 다시 연다. 여러 페이지의 위치 복원, 상태별 갱신과 오류 복구는 `frontend/tests/browser/room-history.spec.js`에서 응답을 제어해 검증한다.
 
-1. 별도 MySQL 스키마와 Redis를 사용하는 Spring 서버를 `127.0.0.1:18080`에 실행한다. 서버에는 테스트 전용 DB 연결 정보와 `PARTICIPANT_JOIN_SECRET`을 설정한다. `ROOM_JOIN_BASE_URL`과 `CORS_ALLOWED_ORIGINS`는 모두 `http://127.0.0.1:15173`으로, 로컬 HTTP용 `SESSION_COOKIE_SECURE`는 `false`로 지정한다. 같은 스키마에 다른 테스트가 남긴 LIVE 방이 동시 LIVE 방 한도(`MAX_LIVE_ROOMS`, 기본 6)를 채우면 강연 시작이 거절되므로, 테스트용 서버에는 `MAX_LIVE_ROOMS`를 크게(예: 1000) 지정한다.
+1. 별도 MySQL 스키마와 Redis를 사용하는 Spring 서버를 `127.0.0.1:18080`에 실행한다. 서버에는 테스트 전용 DB 연결 정보와 `PARTICIPANT_JOIN_SECRET`을 설정한다. `ROOM_JOIN_BASE_URL`과 `CORS_ALLOWED_ORIGINS`는 모두 `http://127.0.0.1:15173`으로, 로컬 HTTP용 `SESSION_COOKIE_SECURE`는 `false`로 지정한다. 전체 LIVE 강연방 수 제한은 없으며, 강연자별 동시 강연방 제한은 유지한다.
 2. `docker compose up -d mailpit`으로 테스트용 받은편지함을 실행한다. 호스트에서 실행하는 백엔드에 `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_AUTH=false`, `SMTP_STARTTLS=false`, `AUTH_MAIL_FROM=studio@react.test`, `AUTH_PUBLIC_URL=http://127.0.0.1:15173`을 설정한다. 브라우저 테스트는 기본적으로 `http://127.0.0.1:8025`에서 테스트 주소에 발송한 메일을 읽는다. `frontend`에서 `npm ci`와 `npx playwright install chromium`으로 의존성을 준비한다.
 3. `npx playwright test -c tests/integration/playwright.config.js`를 실행한다. 테스트가 15173 포트에 프론트 서버를 띄운다. 강연자·청중 채팅, 삭제 확인창, 청중 대기·퇴장 화면 캡처는 `frontend/playwright-report/room-integration/`에 저장된다.
 
@@ -192,7 +192,7 @@ PC·모바일 모두 **내 강연 기록**에서 방금 종료한 강연의 보�
 
 기능 통합 테스트와 실제 동시 사용자 처리 성능을 검증하는 부하 테스트는 구분한다.
 
-초기 운영 목표는 최대 LIVE 강연방 6개, 강연방별 등록 청중 50명이다.
+초기 성능 검증 목표는 LIVE 강연방 6개, 강연방별 청중 50명이다.
 
 단일 강연방의 입장, WebSocket 연결 유지, 채팅 전송, 이해도 응답을 위한 기존 k6 스크립트와 보고서 동시 생성 부하 테스트를 사용한다.
 

@@ -12,9 +12,6 @@ const subscribeNone = () => () => {}
 const noRecorder = () => null
 
 const startLimitMessages = {
-  LIVE_ROOM_LIMIT_EXCEEDED:
-      '현재 동시에 진행할 수 있는 강연방 수에 도달했습니다. 다른 강연이 종료된 후 다시 시도해 주세요.',
-
   HOST_LIVE_ROOM_LIMIT_EXCEEDED:
       '이미 진행 중인 강연이 있습니다. 기존 강연을 종료한 후 새로운 강연을 시작해 주세요.',
 }
