@@ -8,11 +8,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 응답 저장이 커밋된 뒤에 방 주인 강연자에게 갱신된 결과를 방송한다. 커밋 전에 보내면 롤백된 응답이
@@ -27,8 +27,10 @@ public class PollResultsBroadcaster {
     private final PollService polls;
     private final SimpMessagingTemplate broker;
     private final Executor executor;
-    // 투표별로 밀린 방송 요청 수. 0 에서 1 이 된 작업만 방송을 맡고, 그동안 쌓인 요청은 한 번 더 읽어 보내는 것으로 합친다.
-    private final Map<Long, AtomicInteger> requests = new ConcurrentHashMap<>();
+    // pending은 마지막 집계 시작 이후 변경된 투표, submitted는 실행기에 등록되어 대기 또는 방송 중인 투표다.
+    // 두 집합은 같은 모니터로 보호한다. DB 조회와 방송은 모니터 밖에서 수행한다.
+    private final Set<PollResponseSavedEvent> pending = new LinkedHashSet<>();
+    private final Set<PollResponseSavedEvent> submitted = new HashSet<>();
 
     public PollResultsBroadcaster(PollService polls, SimpMessagingTemplate broker,
                                   @Qualifier("pollResultsBroadcastExecutor") Executor executor) {
@@ -38,26 +40,42 @@ public class PollResultsBroadcaster {
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onResponseSaved(PollResponseSavedEvent event) {
-        // 응답은 이미 저장됐다. 방송이 실패해도 청중의 응답이 실패하면 안 되므로 로그만 남기고 삼킨다.
-        try {
-            executor.execute(() -> broadcast(event));
-        } catch (RejectedExecutionException e) {
-            log.warn("투표 결과 방송 작업을 등록하지 못했습니다. roomId={}, pollId={}", event.roomId(), event.pollId(), e);
+    public synchronized void onResponseSaved(PollResponseSavedEvent event) {
+        if (pending.add(event) && !submitted.contains(event)) {
+            submitPending();
+        }
+    }
+
+    // 모니터를 잡은 상태에서 호출한다. 거절된 투표는 원래 순서를 유지해 다음 빈자리를 먼저 받는다.
+    private void submitPending() {
+        for (var event : pending) {
+            if (!submitted.add(event)) {
+                continue;
+            }
+            try {
+                executor.execute(() -> broadcast(event));
+            } catch (RejectedExecutionException full) {
+                submitted.remove(event);
+                return;
+            }
         }
     }
 
     private void broadcast(PollResponseSavedEvent event) {
-        var waiting = requests.computeIfAbsent(event.pollId(), id -> new AtomicInteger());
-        if (waiting.getAndIncrement() > 0) {
-            return;
+        synchronized (this) {
+            pending.remove(event);
+            // 전용 실행기가 대기 작업을 꺼낸 시점에 빈자리가 생긴다. 새 응답 없이도 밀린 투표를 등록한다.
+            submitPending();
         }
-        int handled;
-        do {
-            // 센 요청은 모두 커밋된 뒤에 들어왔으므로 지금 읽는 집계에 반영돼 있다. 그 뒤에 온 요청은 다시 읽어 보낸다.
-            handled = waiting.get();
+        try {
             send(event);
-        } while (waiting.addAndGet(-handled) > 0);
+        } finally {
+            synchronized (this) {
+                submitted.remove(event);
+                // 집계 도중 응답이 바뀌었다면 pending에 다시 들어 있다.
+                submitPending();
+            }
+        }
     }
 
     private void send(PollResponseSavedEvent event) {

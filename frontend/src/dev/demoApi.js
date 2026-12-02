@@ -14,7 +14,7 @@ const notFound = path => {
   return json({ code: 'NOT_FOUND', message: '데모 데이터 없음', details: null, timestamp: new Date().toISOString() }, 404)
 }
 
-function respond(method, url) {
+function respond(method, url, body) {
   const path = url.pathname.replace(/^\/api\/v1/, '')
   const q = url.searchParams
   if (path === '/auth/csrf') return json({ headerName: 'X-CSRF-TOKEN', token: 'demo-token' })
@@ -40,8 +40,9 @@ function respond(method, url) {
   }
   if (rest === '/ai/question-groups') {
     const wanted = q.get('answerStatus') || 'UNANSWERED'
-    const groups = topicGroups.filter(g => g.category === 'QUESTION').map(g => ({ topicGroupId: g.topicGroupId,
+    const groups = topicGroups.filter(g => ['QUESTION', 'REQUEST', 'MIXED'].includes(g.category)).map(g => ({ topicGroupId: g.topicGroupId,
       analysisId: g.analysisId, topic: g.topic, summary: g.summary, messageCount: g.messageCount, windowEndAt: g.windowEndAt,
+      category: g.category,
       answerStatus: answered.has(g.topicGroupId) ? 'ANSWERED' : 'UNANSWERED',
       answeredAt: answered.has(g.topicGroupId) ? g.windowEndAt : null }))
       .filter(g => g.answerStatus === wanted)
@@ -58,8 +59,14 @@ function respond(method, url) {
   match = /^\/ai\/topic-groups\/(\d+)\/answer-status$/.exec(rest)
   if (match && method === 'PUT') {
     const group = topicGroups.find(g => g.topicGroupId === Number(match[1]))
+    if (!group) return notFound(path)
+    const requested = typeof body === 'string' ? JSON.parse(body) : body
+    const isAnswered = requested?.answered === true
+    if (isAnswered) answered.add(group.topicGroupId)
+    else answered.delete(group.topicGroupId)
     return json({ topicGroupId: group.topicGroupId, analysisId: group.analysisId, topic: group.topic, summary: group.summary,
-      messageCount: group.messageCount, windowEndAt: group.windowEndAt, answerStatus: 'ANSWERED', answeredAt: new Date().toISOString() })
+      messageCount: group.messageCount, windowEndAt: group.windowEndAt, category: group.category,
+      answerStatus: isAnswered ? 'ANSWERED' : 'UNANSWERED', answeredAt: isAnswered ? new Date().toISOString() : null })
   }
   if (rest === '/polls') {
     const status = q.get('status')
@@ -88,7 +95,7 @@ const realFetch = window.fetch.bind(window)
 window.fetch = (input, init = {}) => {
   const url = new URL(typeof input === 'string' ? input : input.url, location.origin)
   if (!active() || !url.pathname.startsWith('/api/v1/')) return realFetch(input, init)
-  return Promise.resolve(respond((init.method || 'GET').toUpperCase(), url))
+  return Promise.resolve(respond((init.method || 'GET').toUpperCase(), url, init.body))
 }
 
 // 실시간 연결은 STOMP CONNECTED 만 돌려주는 가짜 소켓으로 대신한다. 종료된 강연이라 이벤트는 오지 않는다.

@@ -45,7 +45,11 @@ async function startSocialSignup(page, provider, email, duplicate = false) {
       state.authenticated = true
       return data({ returnTo: '/host/profile' })
     }
-    if (path.endsWith('/me') && state.authenticated) return data({ userId: 12, name: '테스트 강연자', email, hasAvatar: false })
+    if (state.authenticated) {
+      if (path.endsWith('/auth/me')) return data({ userId: 12, name: '테스트 강연자', email, hasAvatar: false })
+      if (path.endsWith('/rooms/home')) return data({ liveRooms: [], readyRooms: { rooms: [], nextCursor: null } })
+      if (path.endsWith('/rooms/history')) return data({ rooms: [], nextCursor: null, totalCount: 0, serverTime: '2026-12-02T00:00:00Z' })
+    }
     return route.fulfill({ status: 401, json: { code: 'UNAUTHENTICATED' } })
   })
   await page.goto('/social-signup')
@@ -72,6 +76,7 @@ for (const provider of ['google', 'naver']) test(`${provider}에서 받은 이�
   expect(state.submissions).toHaveLength(0)
   await acceptTerms(page)
   await page.getByRole('button', { name: '회원가입', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '나의 강연 활동', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/host\/profile$/)
   expect(state.submissions).toEqual([socialSignupBody])
   expect(state.mailRequests).toEqual([])
@@ -96,6 +101,7 @@ for (const duplicate of [false, true]) test(`제공자 이메일 ${duplicate ? '
   await page.getByRole('button', { name: '인증 확인' }).click()
   await expect(page.getByText('인증 완료', { exact: true })).toBeVisible()
   await signup.click()
+  await expect(page.getByRole('heading', { name: '나의 강연 활동', exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/host\/profile$/)
   expect(state.submissions.at(-1)).toEqual({ ...socialSignupBody, email, verificationToken: 'proof' })
   expect(state.mailRequests).toEqual([

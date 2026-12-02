@@ -104,7 +104,7 @@ SCRUM-159의 `ReportInputService.collectTimeline(roomId, hostEmail)`은 같은 �
 
 `timeline.understandingChecks`는 체크를 연 시각이 속한 60초 구간에 한 번 연결하며, `openedAt`은 투표 생성 시각, `closedAt`은 실제 마감 시각이다. 최종 결과가 시작 구간에 표시되더라도 해당 구간 종료 시점의 실시간 상태를 뜻하지 않는다. 체크가 없는 구간은 빈 배열이며 이해도 0% 또는 모두 이해함으로 해석하지 않는다.
 
-마감 시 확정된 `totalParticipants`(누적 고유 참여자 식별자 수), `respondedParticipants`, `unrespondedParticipants`, `responseRate`와 선택별 최종 인원을 함께 기록한다. 미응답은 전체에서 응답 인원을 뺀 값이며 `NOT_UNDERSTOOD`에 합치지 않는다. 선택별 비율은 응답자 기준과 전체 참여자 기준을 구분한다. 분모가 0이면 비율은 0.0이며 응답 없음으로 표시한다. 보고서 조회 때 현재 인원으로 다시 계산하지 않는다.
+마감 시 확정된 `totalParticipants`(마감 시점에 접속 중인 청중과 응답자를 합친 고유 인원, [poll.md](poll.md) 참고), `respondedParticipants`, `unrespondedParticipants`, `responseRate`와 선택별 최종 인원을 함께 기록한다. 미응답은 전체에서 응답 인원을 뺀 값이며 `NOT_UNDERSTOOD`에 합치지 않는다. 선택별 비율은 응답자 기준과 전체 참여자 기준을 구분한다. 분모가 0이면 비율은 0.0이며 응답 없음으로 표시한다. 보고서 조회 때 현재 인원으로 다시 계산하지 않는다.
 
 이해 부족 라운드 표시를 포함할 때는 POLL-06의 기준을 따른다. `lackCount = CONFUSED + NOT_UNDERSTOOD`, `lackRatio`의 분모는 응답자 수이며 소수 첫째 자리로 반올림한다. 기본 `minCount=3`, `ratio=40` 기준을 모두 충족할 때 `lowUnderstanding=true`다. 이 수치는 해당 라운드의 관찰 결과이며 강의 전체의 이해도나 설명 실패를 뜻하지 않는다. 진행 중 라운드가 남거나 마감 집계가 확정되지 않았다면 `REPORT_INPUT_NOT_READY`로 처리한다.
 

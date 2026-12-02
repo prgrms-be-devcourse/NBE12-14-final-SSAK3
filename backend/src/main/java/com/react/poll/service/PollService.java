@@ -2,6 +2,7 @@ package com.react.poll.service;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
+import com.react.global.websocket.RoomSubscriptions;
 import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.MyPollResponseView;
 import com.react.poll.dto.PollCloseView;
@@ -34,8 +35,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -56,6 +59,7 @@ public class PollService {
     private final PollRepository polls;
     private final PollResponseRepository responses;
     private final PollQueryRepository rooms;
+    private final RoomSubscriptions subscriptions;
     private final ApplicationEventPublisher events;
 
     @Transactional
@@ -78,7 +82,7 @@ public class PollService {
             if (!open.isExpired(now)) {
                 throw new BusinessException(ErrorCode.POLL_ALREADY_OPEN);
             }
-            open.expire(rooms.countParticipantsAtTimeout(roomId, open.getId(), open.getClosesAt()));
+            open.expire(participantsAtTimeout(open));
             publishClosed(open);
         }
 
@@ -105,7 +109,7 @@ public class PollService {
         if (poll.effectiveStatus(now) == PollStatus.CLOSED) {
             throw new BusinessException(ErrorCode.POLL_ALREADY_CLOSED);
         }
-        poll.closeByHost(now, rooms.countParticipants(roomId));
+        poll.closeByHost(now, activeParticipants(poll));
         publishClosed(poll);
         return new PollCloseView(poll.getId(), poll.getStatus(), poll.getClosedAt(), poll.getCloseReason());
     }
@@ -163,9 +167,9 @@ public class PollService {
         List<Poll> open = polls.findByLectureRoomIdAndStatus(roomId, PollStatus.OPEN);
         for (Poll poll : open) {
             if (poll.isExpired(now)) {
-                poll.expire(rooms.countParticipantsAtTimeout(roomId, poll.getId(), poll.getClosesAt()));
+                poll.expire(participantsAtTimeout(poll));
             } else {
-                poll.closeByRoomEnded(now, rooms.countParticipants(roomId));
+                poll.closeByRoomEnded(now, activeParticipants(poll));
             }
             publishClosed(poll);
         }
@@ -187,7 +191,7 @@ public class PollService {
         if (poll == null || poll.getStatus() != PollStatus.OPEN || !poll.isExpired(now())) {
             return false;
         }
-        poll.expire(rooms.countParticipantsAtTimeout(roomId, poll.getId(), poll.getClosesAt()));
+        poll.expire(participantsAtTimeout(poll));
         publishClosed(poll);
         return true;
     }
@@ -322,9 +326,28 @@ public class PollService {
             return poll.getClosedTotalParticipants();
         }
         if (poll.isExpired(now)) {
-            return rooms.countParticipantsAtTimeout(poll.getLectureRoomId(), poll.getId(), poll.getClosesAt());
+            return participantsAtTimeout(poll);
         }
-        return rooms.countParticipants(poll.getLectureRoomId());
+        return activeParticipants(poll);
+    }
+
+    /**
+     * 투표 분모(전체 참여 인원). 지금 강연방에 접속 중인 청중과 이 투표에 응답한 청중을 합친 수다.
+     * 강연자 화면의 접속 중인 청중 수와 같은 기준이라, 떠난 청중이 미응답으로 쌓이지 않는다.
+     * 응답한 뒤 나간 청중은 넣어서 응답 인원이 전체를 넘지 않게 한다.
+     */
+    private long activeParticipants(Poll poll) {
+        Set<Long> ids = new HashSet<>(subscriptions.connectedParticipants(poll.getLectureRoomId()));
+        ids.addAll(rooms.findRespondentIds(poll.getId()));
+        return ids.size();
+    }
+
+    /** 시간 만료 마감의 분모. 마감 예정 시각 뒤에 입장한 청중은 참여할 수 없었으므로 뺀다. 응답자는 그대로 넣는다. */
+    private long participantsAtTimeout(Poll poll) {
+        Set<Long> ids = new HashSet<>(subscriptions.connectedParticipants(poll.getLectureRoomId()));
+        ids.retainAll(rooms.findParticipantIdsJoinedBefore(poll.getLectureRoomId(), poll.getClosesAt()));
+        ids.addAll(rooms.findRespondentIds(poll.getId()));
+        return ids.size();
     }
 
     private PollListView listOf(long roomId, PollStatus status) {
