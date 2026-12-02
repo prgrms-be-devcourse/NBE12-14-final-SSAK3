@@ -55,6 +55,9 @@ services:
       - --collector.meminfo
       - --collector.filesystem
       - --collector.loadavg
+      # 부하테스트 때 방송 송신량을 보기 위한 네트워크 지표. 루프백과 도커 가상 인터페이스는 뺀다.
+      - --collector.netdev
+      - --collector.netdev.device-exclude=^(lo|veth.*|docker.*|br-.*)$$
 
   grafana:
     image: grafana/grafana:13.3.0-ubuntu
