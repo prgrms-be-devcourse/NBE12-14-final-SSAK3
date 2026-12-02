@@ -517,3 +517,409 @@ MySQL은 이미 초기화된 데이터 볼륨의 계정 정보를 사용하므�
 - **운영 검증:** 실제 사용량에서의 성능·안정성, 배포 실패 시 롤백 및 인증서 자동 갱신 검증
 
 운영 서비스 주소는 https://www.re-act.site 이며, 운영 자동배포 트리거는 `main` Push이다.
+
+## 10. 운영 MySQL 백업 및 복원
+
+### 백업 구성
+
+- 운영 MySQL 8.4 Docker Volume의 데이터를 S3에 백업한다.
+- 기존 EC2 IAM Role을 사용하며 별도의 AWS Access Key는 생성하지 않는다.
+- Terraform으로 S3 버킷 및 백업용 IAM 정책을 관리한다.
+- S3 Public Access Block 및 AES256 서버 측 암호화를 적용한다.
+- 백업 파일은 `mysql/` 경로에 저장하며 30일간 보관한다.
+- Terraform에서 태그를 지원하는 AWS 리소스에 `Team: devcos-team03` 태그를 적용한다.
+- 백업과 운영 배포는 동일한 `.deploy.lock`을 사용하여 동시에 실행하지 않는다.
+
+### 관련 파일
+
+| 경로 | 역할 |
+|---|---|
+| `infra/terraform/providers.tf` | AWS 리소스 공통 태그 설정 |
+| `infra/terraform/s3.tf` | S3 백업 버킷 및 IAM 정책 |
+| `infra/terraform/outputs.tf` | S3 백업 버킷 이름 출력 |
+| `infra/deploy/backup.sh` | MySQL 덤프, 압축 및 S3 업로드 |
+| `infra/deploy/restore.sh` | S3 백업 파일 복원 검증 |
+| `infra/deploy/react-mysql-backup.service` | systemd 백업 실행 설정 |
+| `infra/deploy/react-mysql-backup.timer` | 매일 17:00 KST 백업 실행 설정 |
+
+### 백업 및 복원 구조
+
+```text
+운영 MySQL
+    ↓ mysqldump
+SQL 덤프 압축 및 SHA-256 확인
+    ↓ EC2 IAM Role
+S3 Backup Bucket
+    ↓ 다운로드 및 무결성 확인
+격리된 MySQL 테스트 컨테이너
+    ↓
+SQL 복원 및 주요 데이터 비교
+```
+
+- 운영 애플리케이션 DB 전체를 mysqldump로 백업한다.
+- `--single-transaction`을 사용하며 백업 중 DDL 변경을 피한다.
+- `--hex-blob`을 사용하여 프로필 사진 등의 바이너리 데이터를 보존한다.
+- 압축 파일의 무결성과 SHA-256 체크섬을 확인한다.
+- S3에서 백업 파일을 내려받아 격리된 MySQL 컨테이너에서 복원한다.
+- 복원 검증 과정에서 운영 MySQL 및 기존 Docker Volume을 수정하지 않는다.
+- 복원된 주요 테이블과 데이터 수를 원본과 비교한다.
+- EC2 자원이 부족한 경우 허용된 별도 환경에서 복원 검증을 진행한다.
+
+### Terraform 적용
+
+로컬 환경의 `infra/terraform/`에서 실행한다.
+
+```bash
+export AWS_PROFILE=react
+
+terraform fmt
+terraform validate
+terraform state list
+terraform plan -out=s3-backup.tfplan
+```
+
+기존 리소스에 대한 변경 사항과 신규 리소스 생성 계획을 확인한다.
+기존 운영 리소스의 삭제 또는 재생성이 포함된 경우 적용하지 않는다.
+
+```bash
+terraform apply s3-backup.tfplan
+terraform output -raw mysql_backup_bucket_name
+```
+
+2026-12-01 Terraform 적용 결과:
+
+```text
+Apply complete! Resources: 5 added, 12 changed, 0 destroyed.
+```
+
+- S3 백업 버킷 1개 생성
+- S3 공개 접근 차단 설정
+- S3 서버 측 암호화 설정
+- S3 백업 보관 및 미완료 업로드 정리 정책 설정
+- 기존 EC2 IAM Role에 S3 백업 정책 추가
+- 기존 AWS 리소스 12개에 Team 태그 추가
+- 기존 운영 인프라 삭제 및 재생성 없음
+
+### EC2 설치 및 실행
+
+백업 및 복원 스크립트는 기존 애플리케이션 CD와 분리하여 관리한다.
+최초 설치 및 스크립트 변경 시 EC2에 수동으로 반영한다.
+
+#### 사전 준비
+
+- Terraform으로 S3 백업 버킷 및 IAM 정책 생성
+- EC2 호스트의 AWS CLI 설치 및 실행 여부 확인
+- EC2 IAM Role 사용 여부 확인
+- EC2 메모리 및 디스크 여유 공간 확인
+- 복원 검증 환경에 MySQL 8.4 이미지 준비
+
+AWS Session Manager로 EC2에 접속한 후 다음을 실행한다.
+
+```bash
+aws --version
+sudo aws sts get-caller-identity
+
+free -h
+df -h
+sudo docker ps
+sudo docker stats --no-stream
+```
+
+복원 검증 환경의 MySQL 이미지를 확인한다.
+
+```bash
+sudo docker image inspect mysql:8.4 --format '{{.Id}}'
+```
+
+복원 검증 환경에 MySQL 이미지가 없는 경우 다음 명령어로 준비한다.
+
+```bash
+sudo docker pull mysql:8.4
+```
+
+#### 파일 설치 경로
+
+| 저장소 파일 | EC2 설치 경로 |
+|---|---|
+| `infra/deploy/backup.sh` | `/opt/react/backup.sh` |
+| `infra/deploy/restore.sh` | `/opt/react/restore.sh` |
+| `infra/deploy/react-mysql-backup.service` | `/etc/systemd/system/react-mysql-backup.service` |
+| `infra/deploy/react-mysql-backup.timer` | `/etc/systemd/system/react-mysql-backup.timer` |
+
+AWS SSM으로 EC2에 접속하여 각 파일을 지정된 경로에 배치한다.
+
+```bash
+sudo vi /opt/react/backup.sh
+sudo vi /opt/react/restore.sh
+sudo vi /etc/systemd/system/react-mysql-backup.service
+sudo vi /etc/systemd/system/react-mysql-backup.timer
+```
+
+파일 소유자 및 접근 권한을 설정한다.
+
+```bash
+sudo chown root:root \
+  /opt/react/backup.sh \
+  /opt/react/restore.sh \
+  /etc/systemd/system/react-mysql-backup.service \
+  /etc/systemd/system/react-mysql-backup.timer
+
+sudo chmod 700 /opt/react/backup.sh
+sudo chmod 700 /opt/react/restore.sh
+sudo chmod 644 /etc/systemd/system/react-mysql-backup.service
+sudo chmod 644 /etc/systemd/system/react-mysql-backup.timer
+
+sudo bash -n /opt/react/backup.sh
+sudo bash -n /opt/react/restore.sh
+```
+
+모든 스크립트와 systemd 설정 파일은 LF 줄바꿈을 사용한다.
+
+#### 수동 백업
+
+로컬 Terraform 출력값에서 S3 버킷 이름을 확인한다.
+
+```bash
+terraform output -raw mysql_backup_bucket_name
+```
+
+EC2에서 백업 대상 버킷 이름을 설정한다.
+
+```bash
+BACKUP_BUCKET="실제-S3-버킷-이름"
+```
+
+원본 DB와 복원 DB의 데이터를 비교할 수 있도록 백업 전후에
+운영 데이터가 변경되지 않는 시간에 검증을 진행한다.
+
+운영 MySQL의 주요 테이블 및 데이터 수를 확인한다.
+
+```bash
+sudo docker exec react-app-mysql-1 sh -c '
+  export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+
+  exec mysql --user=root "$MYSQL_DATABASE" -e "
+    SHOW TABLES;
+
+    SELECT COUNT(*) AS user_count
+    FROM users;
+
+    SELECT COUNT(*) AS photo_count,
+           COALESCE(SUM(OCTET_LENGTH(thumbnail)), 0) AS photo_bytes
+    FROM host_profile_photos;
+
+    SELECT COUNT(*) AS migration_count
+    FROM flyway_schema_history;
+  "
+'
+```
+
+운영 MySQL 백업을 실행한다.
+
+```bash
+sudo bash /opt/react/backup.sh "$BACKUP_BUCKET"
+```
+
+백업 성공 시 다음 항목을 확인한다.
+
+- MySQL 덤프 및 압축 성공
+- gzip 파일 무결성 확인
+- S3 업로드 성공
+- S3 객체 크기 및 SHA-256 메타데이터 확인
+- 백업 파일의 S3 저장 위치
+
+AWS 콘솔의 S3 버킷에서 `mysql/` 경로에 백업 파일이 생성되었는지 확인한다.
+
+#### 수동 복원 검증
+
+백업 결과에 출력된 S3 객체 키를 사용하여 복원을 수행한다.
+
+```bash
+OBJECT_KEY="mysql/실제-백업-파일명.sql.gz"
+
+sudo bash /opt/react/restore.sh \
+  "$BACKUP_BUCKET" \
+  "$OBJECT_KEY" \
+  react_restore_test
+```
+
+복원 검증 과정에서 다음 항목을 확인한다.
+
+- S3 백업 파일 다운로드 성공
+- gzip 파일 무결성 확인
+- 다운로드한 파일의 SHA-256 체크섬 일치
+- 격리된 MySQL 테스트 컨테이너에서 SQL 복원 성공
+- 원본 및 복원 DB의 테이블 목록 비교
+- 회원 수 비교
+- 프로필 사진 수 및 전체 바이너리 크기 비교
+- Flyway 마이그레이션 기록 수 비교
+- 테스트 컨테이너 및 임시 파일 정리
+
+SQL 복원 성공과 주요 데이터 일치 검증은 구분하여 기록한다.
+주요 테이블 건수 비교만으로 전체 데이터의 완전한 일치를 보장하지는 않는다.
+
+복원 과정에서 운영 MySQL 및 기존 Docker Volume은 변경하지 않는다.
+
+### 자동 백업
+
+- 실행 시각: 매일 17:00 KST
+- 실행 방식: systemd timer
+- 실행 기록: systemd journal
+- 실패 시 재시도: systemd service
+- 백업 파일 보관 기간: 30일
+- 기존 운영 배포와 백업 실행 시각이 겹치지 않도록 관리한다.
+
+EC2 중지로 실행하지 못한 백업은 Persistent 설정을 통해
+타이머가 다시 활성화된 이후 실행한다.
+해당 설정은 중지된 EC2를 직접 시작하지 않는다.
+
+#### 자동 백업 활성화
+
+수동 백업 및 복원 검증이 완료된 이후 자동 백업을 활성화한다.
+
+EC2의 `/opt/react/backup.env` 파일을 생성한다.
+
+```bash
+printf 'BACKUP_BUCKET=%s\n' "$BACKUP_BUCKET" \
+  | sudo tee /opt/react/backup.env
+
+sudo chown root:root /opt/react/backup.env
+sudo chmod 600 /opt/react/backup.env
+```
+
+systemd 설정을 반영하고 검증한다.
+
+```bash
+sudo systemctl daemon-reload
+
+sudo systemd-analyze verify \
+  /etc/systemd/system/react-mysql-backup.service \
+  /etc/systemd/system/react-mysql-backup.timer
+```
+
+백업 서비스를 수동으로 실행한다.
+
+```bash
+sudo systemctl start react-mysql-backup.service
+
+sudo journalctl \
+  -u react-mysql-backup.service \
+  -n 50 \
+  --no-pager
+```
+
+수동 서비스 실행 및 S3 백업 객체 생성을 확인한 후 타이머를 활성화한다.
+
+```bash
+sudo systemctl enable --now react-mysql-backup.timer
+sudo systemctl list-timers --all react-mysql-backup.timer
+```
+
+#### 자동 백업 상태 확인
+
+```bash
+sudo systemctl status react-mysql-backup.timer --no-pager
+
+sudo systemctl list-timers --all react-mysql-backup.timer
+
+sudo journalctl \
+  -u react-mysql-backup.service \
+  -n 50 \
+  --no-pager
+```
+
+타이머 활성화 및 다음 실행 시각을 확인한다.
+실제 예약 백업의 성공 여부는 실행 기록과 S3 객체를 통해 별도로 검증한다.
+
+#### 자동 백업 중지
+
+자동 백업을 중지해야 하는 경우 다음 명령어를 사용한다.
+
+```bash
+sudo systemctl disable --now react-mysql-backup.timer
+```
+
+타이머 비활성화는 이미 실행 중인 백업 작업을 중단하지 않는다.
+
+### 백업 범위 및 제한 사항
+
+이번 백업의 대상은 RE:ACT 애플리케이션 MySQL 데이터베이스이다.
+
+다음 항목은 백업 범위에 포함하지 않는다.
+
+- Redis 데이터
+- 임시 PDF 파일
+- Nginx Proxy Manager 설정
+- SSL 인증서
+- 운영 환경변수 및 비밀값
+- Terraform State
+
+교육용 AWS 계정 지원 종료일인 2026년 12월 21일 이전에
+필요한 백업 데이터를 허용된 계정으로 이전하고 복원 검증을 수행해야 한다.
+
+S3 백업은 현재 교육용 AWS 계정에 저장되므로 계정 지원 종료 이후의
+데이터 보존을 자동으로 보장하지 않는다.
+
+### 검증 기록
+
+2026-12-01 운영 환경에서 MySQL 백업 및 복원 검증을 수행하였다.
+
+#### Terraform 인프라 검증
+
+- Terraform Validate 성공
+- Terraform Plan 검증 완료
+- Terraform Apply 성공 (5 added, 12 changed, 0 destroyed)
+- S3 백업 버킷 및 IAM 정책 생성 완료
+- 기존 Terraform 관리 리소스 12개에 Team 태그 적용
+- 기존 운영 인프라 삭제 및 재생성 없음
+- 기존 Root EBS 볼륨에 Team 태그 적용 및 AWS CLI 검증 완료
+- 기존 Root EBS 20GiB 용량 및 기존 태그 유지 확인
+
+#### MySQL 백업 및 복원 검증
+
+- EC2 IAM Role을 이용한 S3 백업 성공
+- MySQL 전체 애플리케이션 DB 덤프 및 압축 성공
+- 백업 파일 크기: 656,920 bytes
+- S3 백업 파일 다운로드 성공
+- gzip 무결성 및 SHA-256 체크섬 검증 성공
+- 격리된 MySQL 8.4 테스트 컨테이너에서 SQL 복원 성공
+- 복원 검증 이후 테스트 컨테이너 정리 확인
+
+| 검증 항목 | 원본 DB | 복원 DB | 결과 |
+|---|---:|---:|---|
+| 테이블 수 | 30 | 30 | 일치 |
+| 사용자 수 | 7 | 7 | 일치 |
+| 프로필 사진 수 | 1 | 1 | 일치 |
+| 프로필 사진 데이터 크기 | 7,906 bytes | 7,906 bytes | 일치 |
+| Flyway 마이그레이션 기록 수 | 24 | 24 | 일치 |
+
+원본 및 복원 DB의 주요 데이터 조회 결과가 일치함을 확인하였다.
+전체 행의 데이터 일치 여부까지 검증한 것은 아니다.
+
+#### 자동 백업 검증
+
+- systemd service 및 timer 설치 완료
+- systemd 백업 서비스 수동 실행 성공
+- systemd 백업 서비스 실행 시간: 약 3초
+- 자동 백업 타이머 활성화 완료
+- 매일 17:00 KST 백업 예약 확인
+- S3 백업 파일 30일 보관 정책 적용
+
+#### 운영 서비스 검증
+
+- 기존 운영 컨테이너 5개 정상 실행 확인
+- MySQL 및 Redis healthy 상태 확인
+- Backend Health Check UP 확인
+- 백업 및 복원 이후 운영 서비스 정상 동작 확인
+
+| 서버 자원 | 작업 전 | 작업 후 |
+|---|---:|---:|
+| 메모리 사용량 | 1.3 GiB | 1.4 GiB |
+| 가용 메모리 | 2.2 GiB | 2.2 GiB |
+| Swap 사용량 | 0 B | 0 B |
+| 디스크 사용량 | 8.3 GiB | 8.3 GiB |
+| 디스크 사용률 | 42% | 42% |
+
+#### 후속 검증 사항
+
+- 실제 예약 시각의 자동 백업 실행 결과 확인

@@ -1,0 +1,20 @@
+[Unit]
+Description=RE:ACT MySQL S3 Backup
+Wants=network-online.target
+Requires=docker.service
+After=network-online.target docker.service
+StartLimitIntervalSec=1800
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/react
+EnvironmentFile=/opt/react/backup.env
+ExecStart=/usr/bin/bash /opt/react/backup.sh ${BACKUP_BUCKET}
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=120s
+UMask=0077
+StandardOutput=journal
+StandardError=journal

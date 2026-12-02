@@ -1,0 +1,11 @@
+[Unit]
+Description=RE:ACT Daily MySQL Backup Timer
+
+[Timer]
+OnCalendar=*-*-* 17:00:00 Asia/Seoul
+Persistent=true
+AccuracySec=1min
+Unit=react-mysql-backup.service
+
+[Install]
+WantedBy=timers.target
