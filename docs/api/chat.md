@@ -52,9 +52,10 @@
 - 저장이 끝난 메시지를 강연방 참가자에게 전파한다.
 - 강연자와 청중 모두 전송 직후 연결이 끊겨 결과를 확인할 수 없으면 작성한 문구를 보관하고 “전송 여부를 확인하지 못했어요. 채팅 내역을 확인해 주세요”라고 안내한다. 재연결되면 해당 방의 채팅 내역을 먼저 갱신한다. 자동 재전송은 하지 않으며, 방이 LIVE인 동안 사용자가 내역을 확인하고 ‘다시 보내기’를 선택했을 때만 재전송한다.
 - 다른 강연방 채널에 전송하거나 구독할 수 없다.
+- 청중은 강연방마다 전송 횟수를 제한한다. 한 번에 5건까지 보낼 수 있고 이후 2초마다 1건씩 다시 보낼 수 있다(10초에 5건 꼴, `app.chat.send-rate-limit`). 넘은 전송은 저장하지 않고 `CHAT_SEND_RATE_LIMITED` 로 거절하며, 화면은 입력한 문구를 그대로 두고 안내를 보여 준다. 강연자는 제한하지 않는다. 제한 상태는 Redis 에 두며, Redis 를 쓸 수 없으면 같은 규칙을 서버 메모리에서 세어 채팅은 계속 받고 제한도 유지한다.
 - 채팅 저장은 AI 분석 완료 여부와 독립적이다. AI 청중 의견 요약에는 청중 작성 메시지만 포함한다.
 
-오류 이벤트는 발신자 전용 채널 `/user/queue/errors` 로 전달한다. 유효한 `X-Chat-Attempt`가 있으면 오류 본문의 `attempt`에도 같은 값을 담는다. 코드는 REST 와 같다: `INVALID_INPUT`(빈 문자열·1,000자 초과·본문 형식 오류), `UNAUTHENTICATED`(이 방의 쿠키·로그인 없음), `FORBIDDEN`(다른 방 소속), `ROOM_NOT_LIVE`, `ROOM_ENDED`. 예상하지 못한 오류는 내부 내용 없이 `INTERNAL_ERROR` 만 알린다.
+오류 이벤트는 발신자 전용 채널 `/user/queue/errors` 로 전달한다. 유효한 `X-Chat-Attempt`가 있으면 오류 본문의 `attempt`에도 같은 값을 담는다. 코드는 REST 와 같다: `INVALID_INPUT`(빈 문자열·1,000자 초과·본문 형식 오류), `UNAUTHENTICATED`(이 방의 쿠키·로그인 없음), `FORBIDDEN`(다른 방 소속), `ROOM_NOT_LIVE`, `ROOM_ENDED`, `CHAT_SEND_RATE_LIMITED`(청중 전송 횟수 초과). 예상하지 못한 오류는 내부 내용 없이 `INTERNAL_ERROR` 만 알린다.
 
 ```json
 { "type": "ERROR", "code": "ROOM_NOT_LIVE", "message": "진행 중인 강연이 아닙니다." }
