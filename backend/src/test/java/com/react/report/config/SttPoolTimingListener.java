@@ -4,7 +4,7 @@ import org.hibernate.SessionEventListener;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-/** Reports cumulative JDBC checkout time to the load generator for each STT save request. */
+/** Reports cumulative Hibernate JDBC checkout time for STT saves and poll responses during load tests. */
 public class SttPoolTimingListener implements SessionEventListener {
     private static final String HEADER = "X-Load-Stt-Acquire-Nanos";
     private long started;
@@ -14,7 +14,11 @@ public class SttPoolTimingListener implements SessionEventListener {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
             var request = attributes.getRequest();
             var path = request.getRequestURI();
-            if ("POST".equals(request.getMethod()) && (path.endsWith("/segments") || path.endsWith("/segments/batch"))) {
+            boolean sttSave = "POST".equals(request.getMethod())
+                    && (path.endsWith("/segments") || path.endsWith("/segments/batch"));
+            boolean pollResponse = "PUT".equals(request.getMethod())
+                    && path.contains("/polls/") && path.endsWith("/responses/me");
+            if (sttSave || pollResponse) {
                 started = System.nanoTime();
             }
         }

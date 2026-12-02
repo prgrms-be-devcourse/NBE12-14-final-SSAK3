@@ -6,6 +6,7 @@ provider "aws" {
     tags = {
       Project   = "react"
       ManagedBy = "terraform"
+      Team      = "devcos-team03"
     }
   }
 }

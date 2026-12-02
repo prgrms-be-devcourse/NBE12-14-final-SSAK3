@@ -63,7 +63,7 @@ class BarrierHandler(BaseHTTPRequestHandler):
         if self.path == "/receipts":
             try:
                 size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size < 16384:
+                if not 0 < size <= 256 * 1024:
                     raise ValueError("Invalid receipt size")
                 receipt = json.loads(self.rfile.read(size))
                 room = receipt["roomId"]
