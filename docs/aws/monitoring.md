@@ -79,6 +79,7 @@ infra/
         dashboard.yaml
         dashboards/
           react-production.json
+          react-load-test.json
 ```
 
 기존 로컬 모니터링 설정은 `local/` 디렉터리로 이동하였다.
@@ -156,7 +157,7 @@ Grafana의 계정 및 내부 설정은 grafana-data Docker Volume에 저장한�
 - Grafana 회원가입 및 익명 접근을 비활성화한다.
 - Node Exporter의 호스트 파일시스템은 읽기 전용으로 마운트한다.
 - Node Exporter에 Docker Socket 및 privileged 권한을 부여하지 않는다.
-- Node Exporter의 수집기를 CPU, 메모리, 파일시스템 및 시스템 부하로 제한한다.
+- Node Exporter의 수집기를 CPU, 메모리, 파일시스템, 시스템 부하 및 네트워크로 제한한다. 네트워크는 루프백과 Docker 가상 인터페이스(`veth*`, `docker*`, `br-*`)를 제외한다.
 
 Node Exporter는 호스트 시스템 메트릭 수집을 위해 호스트 PID 및 파일시스템에 접근한다.
 
@@ -178,6 +179,7 @@ Node Exporter는 호스트 시스템 메트릭 수집을 위해 호스트 PID �
       dashboard.yaml
       dashboards/
         react-production.json
+        react-load-test.json
 ```
 
 | 경로 | 역할 |
@@ -427,6 +429,7 @@ Grafana 데이터 소스 및 대시보드는 설정 파일을 통해 자동 등�
 Dashboards
   RE-ACT Production
     RE:ACT Production Monitoring
+    RE:ACT Production Load Test
 ```
 
 ### 7.3 대시보드 지표
@@ -448,7 +451,31 @@ Dashboards
 
 운영 대시보드는 기본 시스템 및 애플리케이션 지표를 대상으로 한다.
 
-기존 로컬 부하 테스트에서 사용하는 WebSocket, LLM, k6 및 MySQL Exporter 기반 상세 지표는 이번 운영 구성 범위에 포함하지 않는다.
+WebSocket, 채팅, LLM 지표는 부하테스트 대시보드(7.4)에서 확인한다. k6 및 MySQL Exporter 기반 지표는 운영 구성 범위에 포함하지 않는다.
+
+### 7.4 부하테스트 대시보드
+
+`RE:ACT Production Load Test` 는 운영 환경 부하테스트(채팅·투표) 동안 보는 대시보드다. 채팅 한 건이 지나가는 순서대로 패널을 묶었다.
+
+| 구분 | 패널 | 메트릭 |
+|---|---|---|
+| 0. 입장 | 입장 API 응답 시간(p95, p99), 상태코드별 요청량 | `http_server_requests_seconds` (`POST /api/v1/public/rooms/{joinCode}/participants`). 409 는 정원 초과 등 충돌 |
+| 0. 입장 | 전체 API 오류율(4xx, 5xx) | `http_server_requests_seconds` (`/api/` 전체) |
+| 1. 연결·수신 | WebSocket 연결 수 | `react_websocket_sessions_active` |
+| 1. 연결·수신 | 수신 대기열·스레드 | `executor_queued_tasks`, `executor_active_threads`, `executor_pool_size_threads` (`clientInboundChannelExecutor`) |
+| 2. 저장 | 초당 채팅 저장 | `react_chat_messages_saved_total` |
+| 2. 저장 | DB 커넥션 풀, 커넥션 획득 시간 | `hikaricp_connections_*`, `hikaricp_connections_acquire_seconds_max` |
+| 3. 방송 | 방송 대기열·스레드 | `executor_*` (`clientOutboundChannelExecutor`) |
+| 3. 방송 | 초당 채팅 방송 실패 | `react_chat_broadcast_failures_total` |
+| 4. 투표 응답 | 응답 API 응답 시간(p95, p99), 요청량·오류 | `http_server_requests_seconds` (`PUT /api/v1/rooms/{roomId}/polls/{pollId}/responses/me`) |
+| 5. 자원 | CPU (EC2 전체 / 백엔드) | `node_cpu_seconds_total`, `process_cpu_usage` |
+| 5. 자원 | 네트워크 송수신 | `node_network_transmit_bytes_total`, `node_network_receive_bytes_total` |
+| 5. 자원 | JVM 힙·스레드·GC | `jvm_memory_*`, `jvm_threads_live_threads`, `jvm_gc_pause_seconds_max` |
+| 6. AI | LLM 호출, 추정 비용 | `react_llm_calls_total`, `react_llm_cost_estimated_microusd_total` |
+
+패널은 수집 주기 5초를 기준으로 한다. 평소 30초 수집에서는 rate 기반 패널이 비어 보일 수 있으므로 부하테스트 동안에만 수집 주기를 낮춘다(9.7).
+
+k6 결과는 운영 Prometheus 로 보내지 않는다. 부하테스트를 실행한 PC 에 따로 저장하고 시각을 맞춰 비교한다.
 
 ## 8. HTTP 메트릭 검증
 
@@ -581,6 +608,38 @@ docker ps
 
 curl -fsS http://127.0.0.1:18080/actuator/health
 ```
+
+### 9.7 부하테스트 동안 수집 주기 변경
+
+부하테스트 시작 전에 수집 주기를 30초에서 5초로 낮추고, 끝나면 되돌린다. 저장소의 `prometheus.yml` 은 30초로 유지하므로 테스트 동안에만 EC2 설정이 저장소와 다르다.
+
+```bash
+cd /opt/react-monitoring
+
+# 5초로 변경
+sed -i 's/^  scrape_interval: 30s/  scrape_interval: 5s/' prometheus.yml
+grep -n 'scrape_interval' prometheus.yml
+
+docker compose -f compose.monitoring.prod.yaml \
+  run --rm --no-deps --entrypoint /bin/promtool \
+  prometheus check config /etc/prometheus/prometheus.yml
+
+docker compose -f compose.monitoring.prod.yaml \
+  up -d --no-deps --force-recreate prometheus
+```
+
+`sed -i` 는 파일을 새로 만들기 때문에, 파일 하나만 마운트한 컨테이너는 다시 만들어야 바뀐 설정을 읽는다. 수집 데이터는 `prometheus-data` Volume 에 남는다.
+
+테스트가 끝나면 같은 방법으로 되돌린다.
+
+```bash
+sed -i 's/^  scrape_interval: 5s/  scrape_interval: 30s/' prometheus.yml
+
+docker compose -f compose.monitoring.prod.yaml \
+  up -d --no-deps --force-recreate prometheus
+```
+
+5초 수집 동안 Prometheus 메모리 사용량을 `docker stats --no-stream` 으로 확인한다. 메모리 제한은 384 MiB 다.
 
 ## 10. 운영 검증 기록
 
