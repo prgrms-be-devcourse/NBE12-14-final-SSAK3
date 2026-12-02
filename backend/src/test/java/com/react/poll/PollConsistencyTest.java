@@ -2,7 +2,6 @@ package com.react.poll;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
-import com.react.global.websocket.RoomSubscriptions;
 import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.PollOptionResultView;
 import com.react.poll.dto.PollResultView;
@@ -16,10 +15,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
@@ -44,10 +43,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @ActiveProfiles("test")
+// 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
+@Import(ConnectedAudience.class)
 class PollConsistencyTest {
-    // 이 테스트는 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
-    @MockitoSpyBean RoomSubscriptions connectedAudience;
-
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Autowired JdbcClient jdbc;
@@ -60,7 +58,6 @@ class PollConsistencyTest {
 
     @BeforeEach
     void prepare() {
-        ConnectedAudience.everyJoinedParticipant(connectedAudience, jdbc);
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).endsWith("_test");
         Flyway.configure().dataSource(dataSource).load().migrate();
         hostEmail = UUID.randomUUID() + "@example.com";

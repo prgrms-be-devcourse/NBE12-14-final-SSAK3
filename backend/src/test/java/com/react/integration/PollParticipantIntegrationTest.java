@@ -2,7 +2,6 @@ package com.react.integration;
 
 import com.react.auth.entity.User;
 import com.react.auth.repository.UserRepository;
-import com.react.global.websocket.RoomSubscriptions;
 import com.react.poll.ConnectedAudience;
 import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.PollCloseView;
@@ -20,9 +19,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,10 +41,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
+// 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
+@Import(ConnectedAudience.class)
 class PollParticipantIntegrationTest {
-    // 이 테스트는 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
-    @MockitoSpyBean RoomSubscriptions connectedAudience;
-
 
     @Autowired
     JdbcClient jdbc;
@@ -78,7 +76,6 @@ class PollParticipantIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        ConnectedAudience.everyJoinedParticipant(connectedAudience, jdbc);
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).isEqualTo("react_test");
         Flyway.configure().dataSource(dataSource).load().migrate();
 

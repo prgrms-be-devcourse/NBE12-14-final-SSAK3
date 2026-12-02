@@ -2,7 +2,6 @@ package com.react.poll;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
-import com.react.global.websocket.RoomSubscriptions;
 import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.PollOptionResultView;
 import com.react.poll.dto.PollResultView;
@@ -16,34 +15,33 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.doReturn;
 
 /** 투표 결과 집계: 인원·비율 규칙, 방 격리와 소유자 확인, 마감 후 불변을 확인한다. */
 @SpringBootTest
 @ActiveProfiles("test")
+// 기본은 입장한 청중이 모두 접속 중이다. 분모 규칙 테스트는 connected(...) 로 접속 중인 청중을 직접 정한다.
+@Import(ConnectedAudience.class)
 class PollResultTest {
-    // 이 테스트는 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
-    @MockitoSpyBean RoomSubscriptions connectedAudience;
-
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
     @Autowired JdbcClient jdbc;
     @Autowired DataSource dataSource;
     @Autowired PollService service;
+    @Autowired ConnectedAudience.EveryJoinedParticipant connectedAudience;
     private String hostEmail;
     private long host;
     private long room;
@@ -51,7 +49,7 @@ class PollResultTest {
 
     @BeforeEach
     void prepare() {
-        ConnectedAudience.everyJoinedParticipant(connectedAudience, jdbc);
+        connectedAudience.reset();
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).endsWith("_test");
         Flyway.configure().dataSource(dataSource).load().migrate();
         hostEmail = UUID.randomUUID() + "@example.com";
@@ -290,9 +288,9 @@ class PollResultTest {
         assertCode(ErrorCode.ROOM_NOT_FOUND, () -> service.results(room + 99_999, poll.pollId(), hostEmail));
     }
 
-    /** 이 강연방에 지금 접속 중인 청중을 정한다. 이 테스트 기본값(입장한 청중 전원)보다 우선한다. */
+    /** 이 강연방에 지금 접속 중인 청중을 정한다. 기본값(입장한 청중 전원)보다 우선한다. */
     private void connected(List<Long> participants) {
-        doReturn(new HashSet<>(participants)).when(connectedAudience).connectedParticipants(room);
+        connectedAudience.connect(room, Set.copyOf(participants));
     }
 
     private PollView createGeneral(long roomId) {
