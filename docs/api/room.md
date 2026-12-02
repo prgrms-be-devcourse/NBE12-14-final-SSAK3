@@ -202,16 +202,16 @@ Response — 200 OK
 
 | 항목 | 기본값 |
 | --- | --- |
-| 전체 LIVE 강연방 수 | 6개 |
+| 전체 LIVE 강연방 수 | 별도 제한 없음 |
 | 강연자당 LIVE 강연방 수 | 1개 |
 
-- 강연 시작 요청 시 강연자별 LIVE 강연방 수와 전체 LIVE 강연방 수를 검증한다.
+- 강연 시작 요청 시 강연자별 LIVE 강연방 수만 검증한다.
 - READY·ENDED 상태의 강연방은 동시 LIVE 강연방 수에 포함하지 않는다.
 - 기존 LIVE 강연방이 종료되면 새로운 READY 강연방을 시작할 수 있다.
 - 강연방 행과 `lecture_room_start_lock`의 공통 잠금 행을 비관적 락으로 잠근 뒤 제한 검증과 상태 변경을 같은 트랜잭션에서 수행한다.
 - 트랜잭션 격리 수준은 `READ_COMMITTED`를 사용하여 앞선 강연 시작 요청의 커밋 결과를 반영한다.
 - 동시 시작 요청으로 강연방 제한을 초과하지 않도록 서버에서 검증한다.
-- 제한값은 `app.limits.max-live-rooms`, `app.limits.max-live-rooms-per-host`로 설정한다.
+- 제한값은 `app.limits.max-live-rooms-per-host`로 설정한다.
 
 시작 요청 중에는 중복 클릭을 막는다. 응답이 불확실하면 방 상세를 조회하고 `LIVE`이면 진행 화면, `ENDED`이면 종료 화면을 표시한다. `READY`에서만 ‘강연 시작 다시 시도’를 제공하고 조회도 실패하면 ‘상태 다시 확인’을 제공한다.
 
@@ -222,7 +222,6 @@ Response — 200 OK
 - `404 ROOM_NOT_FOUND`: 강연방 없음
 - `409 INVALID_ROOM_STATUS`: READY 상태가 아닌 강연방 시작 시도
 - `409 HOST_LIVE_ROOM_LIMIT_EXCEEDED`: 강연자별 동시 LIVE 강연방 제한 초과
-- `409 LIVE_ROOM_LIMIT_EXCEEDED`: 전체 동시 LIVE 강연방 제한 초과
 
 엔터티: `lecture_rooms`, `lecture_room_start_lock`
 
@@ -348,7 +347,7 @@ Set-Cookie: PARTICIPANT_SESSION_10=<token>; HttpOnly; Secure; SameSite=Lax; Path
 - 강연방별 최대 활성 청중 수의 기본값은 50명이다.
 - READY·LIVE 상태에서 신규 참여자 생성 시 적용한다.
 - 정원은 활성 청중 수를 기준으로 한다. 활성 청중은 다음 둘의 합집합이다(같은 참여자는 한 번만 센다).
-  - 지금 그 강연방 채널(`chat`·`status`·`polls`)을 WebSocket 으로 구독 중인 참여자
+  - 지금 그 강연방 채널(`chat`·`status`·`polls`)을 WebSocket 으로 구독 중인 참여자(연결이 끊긴 뒤 30초 안이면 다시 연결할 수 있도록 계속 센다)
   - 최근 60초 안에 입장해 아직 WebSocket 을 연결하기 전일 수 있는 참여자
 - 카카오톡 인앱 브라우저로 입장했다가 다른 브라우저로 다시 입장하는 경우처럼, 연결이 끊긴 이전 참여자 기록은 60초가 지나면 정원을 차지하지 않는다. 그래서 `lecture_participants` 등록 수는 정원보다 많을 수 있다.
 - 접속 상태는 서버 메모리에서 관리하며 서버 1대 운영을 전제로 한다. 서버를 재시작하면 청중이 다시 연결할 때까지 최근 입장 청중만 센다.
@@ -356,7 +355,7 @@ Set-Cookie: PARTICIPANT_SESSION_10=<token>; HttpOnly; Secure; SameSite=Lax; Path
 - 강연방 행을 비관적 락으로 잠근 뒤 기존 토큰, 종료 상태, 활성 청중 수를 확인하고 신규 참여자를 저장한다.
 - 트랜잭션 격리 수준은 `READ_COMMITTED`를 사용하며, 동시 입장 요청에도 정원을 초과하지 않도록 한다(먼저 커밋된 입장은 최근 입장 청중으로 센다).
 - 제한값은 `app.limits.max-participants-per-room`으로 설정한다.
-- 기본 운영 설정에서 전체 LIVE 강연방의 활성 청중 수는 최대 약 300명(6개 × 50명)이다. 전체 300명에 대한 별도의 검사 로직은 두지 않는다.
+- 전체 LIVE 강연방 수와 전체 청중 수에는 별도의 상한을 두지 않는다.
 
 오류:
 

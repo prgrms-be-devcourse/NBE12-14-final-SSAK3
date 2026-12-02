@@ -24,7 +24,7 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** 결과 집계에 쓰는 두 쿼리: 선택지별 응답 인원, 방의 누적 참여자 수. */
+/** 결과 집계에 쓰는 쿼리: 선택지별 응답 인원, 분모 계산에 쓰는 응답자·입장 시각 기준 청중. */
 @SpringBootTest
 @ActiveProfiles("test")
 class PollResultQueryTest {
@@ -89,14 +89,30 @@ class PollResultQueryTest {
     }
 
     @Test
-    void 방의_누적_참여자_수를_센다_다른_방_참여자는_제외() {
+    void 이_투표에_응답한_청중만_찾는다() {
+        long first = newParticipant(room);
+        long second = newParticipant(room);
         newParticipant(room);
-        newParticipant(room);
-        newParticipant(room);
-        newParticipant(newRoom());
+        service.respond(room, poll.pollId(), first, optionId(poll, 0));
+        service.respond(room, poll.pollId(), second, optionId(poll, 1));
+        long otherRoom = newRoom();
+        PollView other = service.create(otherRoom, hostEmail, new CreatePollRequest(PollType.UNDERSTANDING, null, null, 60));
+        respond(otherRoom, other, optionId(other, 0));
 
-        assertThat(rooms.countParticipants(room)).isEqualTo(3);
-        assertThat(rooms.countParticipants(newRoom())).isZero();
+        assertThat(rooms.findRespondentIds(poll.pollId())).containsExactlyInAnyOrder(first, second);
+    }
+
+    @Test
+    void 정한_시각_전에_입장한_이_방_청중만_찾는다() {
+        LocalDateTime now = LocalDateTime.now(SEOUL).withNano(0);
+        long early = newParticipant(room, now.minusMinutes(2));
+        long late = newParticipant(room, now.plusMinutes(1));
+        newParticipant(newRoom(), now.minusMinutes(2));
+
+        assertThat(rooms.findParticipantIdsJoinedBefore(room, now.atZone(SEOUL).toInstant()))
+                .contains(early).doesNotContain(late)
+                .allMatch(id -> jdbc.sql("SELECT lecture_room_id FROM lecture_participants WHERE id = ?")
+                        .param(id).query(Long.class).single() == room);
     }
 
     private Map<Long, Long> countsOf(PollView target) {
@@ -121,10 +137,14 @@ class PollResultQueryTest {
     }
 
     private long newParticipant(long roomId) {
+        return newParticipant(roomId, LocalDateTime.now(SEOUL));
+    }
+
+    private long newParticipant(long roomId, LocalDateTime joinedAt) {
         return insert("""
                 INSERT INTO lecture_participants(lecture_room_id,nickname,participant_token_hash,joined_at)
                 VALUES (?, '청중', ?, ?)
-                """, roomId, UUID.randomUUID().toString(), LocalDateTime.now(SEOUL));
+                """, roomId, UUID.randomUUID().toString(), joinedAt);
     }
 
     private long insert(String sql, Object... params) {

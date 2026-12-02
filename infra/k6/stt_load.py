@@ -129,7 +129,7 @@ def run(rooms, backlog, offline_seconds, batch_size=1, compare=False, blocks=2, 
     else:
         variants = [1, 5, 5, 1] * blocks if compare else [batch_size]
         rounds = [(size, 10 if compare else None) for size in variants]
-    settings = {"MAX_LIVE_ROOMS": str(max(6, rooms))}
+    settings = {}
     if is_comparison:
         settings["JAVA_TOOL_OPTIONS"] = "-XX:ActiveProcessorCount=2 -Xmx512m"
     if compare:

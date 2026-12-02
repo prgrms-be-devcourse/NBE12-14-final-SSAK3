@@ -20,9 +20,6 @@ public interface LectureRoomRepository extends JpaRepository<LectureRoom, Long> 
 
     Optional<LectureRoom> findByJoinCode(String joinCode);
 
-    // 전체 진행 중인 강연방 개수
-    long countByStatus(LectureRoomStatus status);
-
     // 강연자별 진행 중인 강연방 개수
     long countByHost_IdAndStatus(Long hostId, LectureRoomStatus status);
 

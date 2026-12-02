@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../ui/Icon.jsx'
 import { openRoomSocket } from '../../ws/roomSocket.js'
-import { useQuestionGroups } from './questionGroups.js'
+import {
+    actionableCategories,
+    useQuestionGroups,
+} from './questionGroups.js'
 
 const categories = {
     QUESTION: '질문',
@@ -164,7 +167,7 @@ function useQuestionNotifications(state) {
             if (!finishedNow) continue
 
             for (const topic of analysis.topicGroups || []) {
-                if (topic.category === 'QUESTION') {
+                if (actionableCategories.has(topic.category)) {
                     newQuestions.push(topic)
                 }
             }
@@ -385,15 +388,15 @@ export function LiveAnalysisPanel({
     const pending = state.candidate &&
         state.candidate.analysisId !== state.current?.analysisId
 
-    // 질문은 서버의 미답변·답변 완료 목록을 사용한다.
-    // 질문 이외 유형은 기존 분석 결과와 화면 확인 상태를 유지한다.
+    // 질문·요청은 서버의 미답변·답변 완료 목록을 사용한다.
+    // 그 외 유형은 기존 분석 결과와 화면 확인 상태를 유지한다.
     const topics = [
         ...new Map(
             [state.current, ...state.visibleAnalyses]
                 .filter(analysis => analysis?.status === 'COMPLETED')
                 .flatMap(analysis =>
                     analysis.topicGroups
-                        .filter(topic => topic.category !== 'QUESTION')
+                        .filter(topic => !actionableCategories.has(topic.category))
                         .map(topic => [topic.topicGroupId, topic]),
                 ),
         ).values(),
@@ -448,7 +451,7 @@ export function LiveAnalysisPanel({
         (state.current?.topicGroups || []).map(topic => topic.topic),
     )].slice(0, 3)
 
-    // 새 질문 알림을 누르면 새 질문을 목록 위로 올리고, 그 카드로 이동해 강조하고 원문을 펼친다.
+    // 새 질문·요청 알림을 누르면 해당 항목을 목록 위로 올리고, 카드로 이동해 강조하고 원문을 펼친다.
     function showNewQuestions() {
         const target = waitingQuestions.find(question => notifications.unread.has(question.topicGroupId))
             ?? [...notifications.unread][0]
@@ -470,7 +473,7 @@ export function LiveAnalysisPanel({
         }
     }
 
-    // 질문 카드로 이동해 잠시 강조하고 원문을 펼친다. 카드가 아직 목록에 없으면 목록이 갱신될 때 이동한다.
+    // 질문·요청 카드로 이동해 잠시 강조하고 원문을 펼친다. 카드가 아직 목록에 없으면 목록이 갱신될 때 이동한다.
     const [flash, setFlash] = useState(null)
     const jumped = useRef(null)
 
@@ -502,7 +505,7 @@ export function LiveAnalysisPanel({
         return () => window.clearTimeout(timer)
     }, [flash])
 
-    // '새 질문' 버튼 아래 드롭다운: 확인할 질문의 제목·AI 한 줄 요약, 새 질문이면 NEW.
+    // '새 질문 및 요청' 버튼 아래 드롭다운: 확인할 항목의 제목·AI 한 줄 요약, 새 항목이면 NEW.
     const [menuOpen, setMenuOpen] = useState(false)
     const menuRef = useRef(null)
     useEffect(() => {
@@ -537,7 +540,7 @@ export function LiveAnalysisPanel({
     async function toggleCompleted(topic) {
         const id = topic.topicGroupId
 
-        if (topic.category === 'QUESTION') {
+        if (actionableCategories.has(topic.category)) {
             const answered = topic.answerStatus !== 'ANSWERED'
 
             const saved = await questions.change(id, answered)
@@ -596,19 +599,19 @@ export function LiveAnalysisPanel({
                     <BellIcon />
 
                     {notifications.unread.size
-                        ? `새 질문 ${notifications.unread.size}개`
-                        : '새 질문 없음'}
+                        ? `새 질문 및 요청 ${notifications.unread.size}개`
+                        : '새 질문 및 요청 없음'}
 
                     <Icon name="chevron-right" size={17} className={menuOpen ? 'rl-chevron-open' : 'rl-chevron'} />
                 </button>
 
-                {menuOpen && <div id="rl-question-menu" className="rl-question-menu" role="region" aria-label="확인할 질문 목록">
+                {menuOpen && <div id="rl-question-menu" className="rl-question-menu" role="region" aria-label="질문 및 요청 목록">
                     <p className="rl-question-menu-head">
-                        확인할 질문 {menuQuestions.length}개
-                        {notifications.unread.size > 0 && ` · 새 질문 ${notifications.unread.size}개`}
+                        질문 및 요청 {menuQuestions.length}개
+                        {notifications.unread.size > 0 && ` · 새 항목 ${notifications.unread.size}개`}
                     </p>
-                    {!questions.loaded ? <p className="rl-question-menu-empty" role="status">질문 목록을 불러오고 있습니다.</p>
-                        : menuQuestions.length === 0 ? <p className="rl-question-menu-empty">아직 확인할 질문이 없어요.</p>
+                    {!questions.loaded ? <p className="rl-question-menu-empty" role="status">질문 및 요청 목록을 불러오고 있습니다.</p>
+                        : menuQuestions.length === 0 ? <p className="rl-question-menu-empty">아직 확인할 질문이나 요청이 없어요.</p>
                             : <ul>{menuQuestions.map(question => <li key={question.topicGroupId}>
                                 <button type="button" onClick={() => jumpTo(question.topicGroupId)}>
                                     <span className="rl-question-menu-title">
@@ -632,12 +635,12 @@ export function LiveAnalysisPanel({
             <Icon name="message" size={26} />
 
             <div>
-                <strong>새로운 질문이 확인되었습니다.</strong>
+                <strong>새로운 질문 또는 요청이 확인되었습니다.</strong>
 
                 <p>
                     {notifications.notice.topic}
                     {notifications.notice.count > 1 &&
-                        ` 외 ${notifications.notice.count - 1}개 질문 주제`}
+                        ` 외 ${notifications.notice.count - 1}개 항목`}
                 </p>
 
                 <button
@@ -737,7 +740,7 @@ export function LiveAnalysisPanel({
 
         </div>}
 
-        <nav className="rl-tabs" aria-label="질문 확인 상태">
+        <nav className="rl-tabs" aria-label="질문 및 요청 확인 상태">
 
             <button
                 type="button"
@@ -829,14 +832,14 @@ export function LiveAnalysisPanel({
 
                 <strong>
                     {tab === 'waiting'
-                        ? '현재 확인할 질문이나 의견이 없습니다.'
+                        ? '현재 확인할 질문, 요청이나 의견이 없습니다.'
                         : '확인 완료한 항목이 없습니다.'}
                 </strong>
 
                 <p>
                     {tab === 'waiting'
                         ? '새로운 분석 결과가 도착하면 알려드립니다.'
-                        : '확인한 질문과 의견은 이곳에 표시됩니다.'}
+                        : '확인한 질문, 요청과 의견은 이곳에 표시됩니다.'}
                 </p>
 
             </div>}
@@ -851,7 +854,7 @@ export function LiveAnalysisPanel({
         <div className="rl-question-list">
 
             {shown.map(topic => {
-                const question = topic.category === 'QUESTION'
+                const question = actionableCategories.has(topic.category)
 
                 const done = question
                     ? topic.answerStatus === 'ANSWERED'
@@ -885,8 +888,8 @@ export function LiveAnalysisPanel({
         {state.loaded && <div className="rl-analysis-footer">
 
       <span>
-        전체 질문 · 최근 {state.limit}개 분석 구간의 의견
-        · 질문 답변 상태는 서버에 저장됩니다.
+        질문 및 요청 · 최근 {state.limit}개 분석 구간의 의견
+        · 질문 및 요청의 완료 상태는 서버에 저장됩니다.
       </span>
 
             {state.limit < 50 && <button

@@ -88,7 +88,6 @@
 
 | HTTP 상태 | 오류 코드 | 메시지 |
 | --- | --- | --- |
-| 409 | `LIVE_ROOM_LIMIT_EXCEEDED` | 동시에 진행할 수 있는 강연방 수를 초과했습니다. |
 | 409 | `HOST_LIVE_ROOM_LIMIT_EXCEEDED` | 이미 진행 중인 강연이 있습니다. |
 | 409 | `ROOM_PARTICIPANT_LIMIT_EXCEEDED` | 강연방의 최대 청중 인원을 초과했습니다. |
 

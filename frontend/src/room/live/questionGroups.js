@@ -5,6 +5,11 @@ import { loginFor } from '../state.js'
 const UNANSWERED = 'UNANSWERED'
 const ANSWERED = 'ANSWERED'
 const REFRESH_INTERVAL = 30000
+export const actionableCategories = new Set([
+    'QUESTION',
+    'REQUEST',
+    'MIXED',
+])
 
 function initialState() {
     return {
@@ -20,7 +25,8 @@ function initialState() {
 function validQuestion(question, status) {
     return Number.isSafeInteger(question?.topicGroupId) &&
         question.topicGroupId > 0 &&
-        question.answerStatus === status
+        question.answerStatus === status &&
+        actionableCategories.has(question.category)
 }
 
 // 기존 질문 목록 API의 커서를 사용하여
@@ -60,10 +66,7 @@ export async function readQuestionGroups(
                 throw new Error('INVALID_QUESTION_STATUS')
             }
 
-            groups.set(question.topicGroupId, {
-                ...question,
-                category: 'QUESTION',
-            })
+            groups.set(question.topicGroupId, question)
         }
 
         cursor = data.nextCursor ?? null
@@ -102,15 +105,13 @@ export async function saveQuestionStatus(
 
     if (
         result?.topicGroupId !== topicGroupId ||
-        ![UNANSWERED, ANSWERED].includes(result?.answerStatus)
+        ![UNANSWERED, ANSWERED].includes(result?.answerStatus) ||
+        !actionableCategories.has(result?.category)
     ) {
         throw new Error('INVALID_ANSWER_RESPONSE')
     }
 
-    return {
-        ...result,
-        category: 'QUESTION',
-    }
+    return result
 }
 
 function sortQuestions(questions) {
@@ -124,13 +125,13 @@ export function useQuestionGroups(roomId, enabled, analyses) {
     const [state, setState] = useState(initialState)
     const controls = useRef(null)
 
-    // 질문이 포함된 분석 결과가 변경된 경우에만
-    // 분석 조회와 별도로 질문 목록을 즉시 갱신한다.
+    // 질문·요청이 포함된 분석 결과가 변경된 경우에만
+    // 분석 조회와 별도로 목록을 즉시 갱신한다.
     const signature = analyses
         .filter(analysis => analysis.status === 'COMPLETED')
         .flatMap(analysis =>
             (analysis.topicGroups || [])
-                .filter(topic => topic.category === 'QUESTION')
+                .filter(topic => actionableCategories.has(topic.category))
                 .map(topic => topic.topicGroupId),
         )
         .sort((a, b) => a - b)

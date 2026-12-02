@@ -7,7 +7,9 @@ import org.springframework.stereotype.Repository;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 
 /** 엔티티가 없는 강연방 테이블을 확인하고 잠그는 저장소. */
 @Repository
@@ -36,24 +38,20 @@ public class PollQueryRepository {
                 .single() > 0;
     }
 
-    /** 강연방의 누적 고유 참여자 수. 현재 접속 인원이 아니라 지금까지 입장한 청중 전체다. */
-    public long countParticipants(long roomId) {
-        return jdbc.sql("SELECT COUNT(*) FROM lecture_participants WHERE lecture_room_id = ?")
-                .param(roomId)
+    /** 이 투표에 응답한 청중 ID. 응답한 뒤 접속을 끊은 청중도 투표 분모에 넣기 위해 쓴다. */
+    public Set<Long> findRespondentIds(long pollId) {
+        return new HashSet<>(jdbc.sql("SELECT participant_id FROM poll_responses WHERE poll_id = ?")
+                .param(pollId)
                 .query(Long.class)
-                .single();
+                .list());
     }
 
-    /** 제한 시간 정각부터는 투표에 참여할 수 없다. 기존 초 단위 입장 기록의 반올림을 고려해 실제 응답자는 포함한다. */
-    public long countParticipantsAtTimeout(long roomId, long pollId, Instant closesAt) {
-        return jdbc.sql("""
-                        SELECT COUNT(*) FROM lecture_participants p
-                        WHERE p.lecture_room_id = ? AND (p.joined_at < ? OR EXISTS (
-                            SELECT 1 FROM poll_responses r WHERE r.poll_id = ? AND r.participant_id = p.id))
-                        """)
-                .params(roomId, LocalDateTime.ofInstant(closesAt, ZoneId.of("Asia/Seoul")), pollId)
+    /** 강연방에 joinedBefore 전에 입장한 청중 ID. 제한 시간 정각부터는 투표에 참여할 수 없으므로 마감 후 입장자를 거른다. */
+    public Set<Long> findParticipantIdsJoinedBefore(long roomId, Instant joinedBefore) {
+        return new HashSet<>(jdbc.sql("SELECT id FROM lecture_participants WHERE lecture_room_id = ? AND joined_at < ?")
+                .params(roomId, LocalDateTime.ofInstant(joinedBefore, ZoneId.of("Asia/Seoul")))
                 .query(Long.class)
-                .single();
+                .list());
     }
 
     /**

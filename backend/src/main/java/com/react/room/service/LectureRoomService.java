@@ -63,7 +63,6 @@ public class LectureRoomService {
     private final SttSessionService sttSessionService;
     private final ApplicationEventPublisher eventPublisher;
     private final String joinBaseUrl;
-    private final int maxLiveRooms;
     private final int maxLiveRoomsPerHost;
 
     public LectureRoomService(
@@ -76,8 +75,6 @@ public class LectureRoomService {
             ApplicationEventPublisher eventPublisher,
             @Value("${ROOM_JOIN_BASE_URL:http://localhost:5173}")
             String joinBaseUrl,
-            @Value("${app.limits.max-live-rooms:6}")
-            int maxLiveRooms,
             @Value("${app.limits.max-live-rooms-per-host:1}")
             int maxLiveRoomsPerHost
     ) {
@@ -89,7 +86,6 @@ public class LectureRoomService {
         this.sttSessionService = sttSessionService;
         this.eventPublisher = eventPublisher;
         this.joinBaseUrl = joinBaseUrl;
-        this.maxLiveRooms = maxLiveRooms;
         this.maxLiveRoomsPerHost = maxLiveRoomsPerHost;
     }
 
@@ -332,17 +328,6 @@ public class LectureRoomService {
         if (hostLiveRoomCount >= maxLiveRoomsPerHost) {
             throw new BusinessException(
                     ErrorCode.HOST_LIVE_ROOM_LIMIT_EXCEEDED
-            );
-        }
-
-        long liveRoomCount =
-                lectureRoomRepository.countByStatus(
-                        LectureRoomStatus.LIVE
-                );
-
-        if (liveRoomCount >= maxLiveRooms) {
-            throw new BusinessException(
-                    ErrorCode.LIVE_ROOM_LIMIT_EXCEEDED
             );
         }
     }
