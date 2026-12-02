@@ -12,14 +12,15 @@ import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.exception.InvalidAiAnalysisResultException;
 import com.react.ai.exception.InvalidStoredAiBatchDataException;
+import com.react.ai.exception.AiAnalysisCallLimitExceededException;
 import com.react.ai.repository.AiAnalysisBatchAttemptRepository;
 import com.react.ai.repository.AiAnalysisBatchRepository;
 import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
-import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -33,7 +34,6 @@ import java.util.function.BooleanSupplier;
 
 /** 입력 상한을 넘는 분석의 배치를 실행한다. 배치별 DB 작업만 짧게 실행한다. */
 @Service
-@RequiredArgsConstructor
 public class AudienceAnalysisBatchService {
     private static final Logger log = LoggerFactory.getLogger(AudienceAnalysisBatchService.class);
     private final AiAnalysisRepository analyses;
@@ -45,8 +45,38 @@ public class AudienceAnalysisBatchService {
     private final AiLlmCallUsageRepository usages;
     private final AudienceAnalysisRetryProperties retry;
     private final AudienceAnalysisCostProperties costs;
+    private final AudienceAnalysisCallBudget callBudget;
     private final AiAnalysisSourceValidator sources = new AiAnalysisSourceValidator();
     private final AiLlmCostCalculator costCalculator = new AiLlmCostCalculator();
+
+    public AudienceAnalysisBatchService(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
+                                        AiAnalysisBatchAttemptRepository attempts,
+                                        AudienceAnalysisBatchInputRestorer inputRestorer,
+                                        AudienceAnalysisLlmClient llm, AiAnalysisJsonParser parser,
+                                        AiLlmCallUsageRepository usages, AudienceAnalysisRetryProperties retry,
+                                        AudienceAnalysisCostProperties costs) {
+        this(analyses, batches, attempts, inputRestorer, llm, parser, usages, retry, costs,
+                AudienceAnalysisCallBudget.unlimited());
+    }
+
+    @Autowired
+    public AudienceAnalysisBatchService(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
+                                        AiAnalysisBatchAttemptRepository attempts,
+                                        AudienceAnalysisBatchInputRestorer inputRestorer,
+                                        AudienceAnalysisLlmClient llm, AiAnalysisJsonParser parser,
+                                        AiLlmCallUsageRepository usages, AudienceAnalysisRetryProperties retry,
+                                        AudienceAnalysisCostProperties costs, AudienceAnalysisCallBudget callBudget) {
+        this.analyses = analyses;
+        this.batches = batches;
+        this.attempts = attempts;
+        this.inputRestorer = inputRestorer;
+        this.llm = llm;
+        this.parser = parser;
+        this.usages = usages;
+        this.retry = retry;
+        this.costs = costs;
+        this.callBudget = callBudget == null ? AudienceAnalysisCallBudget.unlimited() : callBudget;
+    }
 
     public RunResult process(long analysisId, Duration leaseDuration) {
         return process(analysisId, leaseDuration, () -> true);
@@ -79,7 +109,8 @@ public class AudienceAnalysisBatchService {
             }
             try {
                 AudienceAnalysisBatch input = inputRestorer.restore(analysis, stored);
-                AudienceAnalysisLlmResponse response = analyzeWithRetry(analysisId, stored.id(), token, input);
+                AudienceAnalysisLlmResponse response = analyzeWithRetry(analysis.roomId(), analysisId, stored.id(),
+                        token, input);
                 if (response == null || response.content() == null || response.modelName() == null
                         || response.modelName().isBlank() || response.modelName().length() > 100) {
                     throw new InvalidAiAnalysisResultException("LLM 응답에 모델 정보 또는 결과가 없습니다.");
@@ -116,7 +147,7 @@ public class AudienceAnalysisBatchService {
         return new RunResult(completed, BatchOutcome.ALL_BATCHES_COMPLETED);
     }
 
-    private AudienceAnalysisLlmResponse analyzeWithRetry(long analysisId, long batchId, UUID token,
+    private AudienceAnalysisLlmResponse analyzeWithRetry(long roomId, long analysisId, long batchId, UUID token,
                                                          AudienceAnalysisBatch input) {
         int retryCount = 0;
         while (true) {
@@ -126,6 +157,9 @@ public class AudienceAnalysisBatchService {
             int attemptNumber = attempts.reserve(analysisId);
             if (!batches.isClaimCurrent(batchId, token)) {
                 throw new ClaimLostException();
+            }
+            if (!callBudget.tryReserve(roomId)) {
+                throw new AiAnalysisCallLimitExceededException();
             }
             long started = System.nanoTime();
             try {
@@ -196,6 +230,9 @@ public class AudienceAnalysisBatchService {
         }
         if (e instanceof InvalidStoredAiBatchDataException storedData) {
             return storedData.errorCode();
+        }
+        if (e instanceof AiAnalysisCallLimitExceededException) {
+            return AiAnalysisCallLimitExceededException.ERROR_CODE;
         }
         return "AI_ANALYSIS_PROCESSING_FAILED";
     }

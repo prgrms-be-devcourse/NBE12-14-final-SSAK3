@@ -10,6 +10,7 @@ import com.react.ai.service.AudienceAnalysisLlmClient;
 import com.react.ai.service.AudienceMessagePreprocessor;
 import com.react.ai.service.AudienceAnalysisService;
 import com.react.ai.service.AudienceAnalysisBatchCoordinator;
+import com.react.ai.service.AudienceAnalysisCallBudgetService;
 import com.react.ai.service.GeminiAudienceAnalysisLlmClient;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -19,7 +20,7 @@ import org.springframework.web.client.RestClient;
 
 @Configuration
 @EnableConfigurationProperties({GeminiAudienceAnalysisProperties.class, AudienceAnalysisRetryProperties.class,
-        AudienceAnalysisCostProperties.class, AiAnalysisSchedulerProperties.class})
+        AudienceAnalysisCostProperties.class, AiAnalysisSchedulerProperties.class, AudienceAnalysisCallLimitProperties.class})
 public class AiAnalysisConfiguration {
 
     @Bean
@@ -50,8 +51,9 @@ public class AiAnalysisConfiguration {
                                                     AudienceAnalysisCostProperties costProperties,
                                                     AiAnalysisCompletionService completions,
                                                     AudienceMessagePreprocessor preprocessor,
-                                                    AudienceAnalysisBatchCoordinator batchCoordinator) {
+                                                    AudienceAnalysisBatchCoordinator batchCoordinator,
+                                                    AudienceAnalysisCallBudgetService callBudget) {
         return new AudienceAnalysisService(analyses, messages, llmClient, jsonParser, retryProperties,
-                usages, costProperties, completions, preprocessor, batchCoordinator);
+                usages, costProperties, completions, preprocessor, batchCoordinator, callBudget);
     }
 }
