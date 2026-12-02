@@ -1,0 +1,15 @@
+{
+  "policyVersion": 2,
+  "baseFixture": "gemini-audience-analysis-mixed-policy-extension-cases.json",
+  "purpose": "확정된 MIXED 정책을 위한 별도 기대 category다. 기존 8개 fixture 및 과거 평가 결과와 독립적으로 관리한다.",
+  "expectations": [
+    { "scenarioId": "mixed-cache-question-request", "clusterId": "cache-invalidation-flow", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "mixed-logging-request-opinion", "clusterId": "request-id-logging", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "mixed-transaction-question-confusion", "clusterId": "transaction-propagation", "allowedCategories": ["MIXED"] },
+    { "scenarioId": "opinion-confusion-main-opinion", "clusterId": "event-driven-complexity", "allowedCategories": ["OPINION"] },
+    { "scenarioId": "request-only-reexplain", "clusterId": "index-explain-request", "allowedCategories": ["REQUEST"] },
+    { "scenarioId": "question-only-authentication", "clusterId": "token-lifecycle-question", "allowedCategories": ["QUESTION"] },
+    { "scenarioId": "separate-question-and-request-topics", "clusterId": "connection-pool-question", "allowedCategories": ["QUESTION"] },
+    { "scenarioId": "separate-question-and-request-topics", "clusterId": "repository-link-request", "allowedCategories": ["REQUEST"] }
+  ]
+}

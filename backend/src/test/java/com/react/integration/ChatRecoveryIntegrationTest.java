@@ -36,6 +36,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -99,7 +100,8 @@ class ChatRecoveryIntegrationTest {
                 """).param(room.getId()).update();
 
         LectureParticipantService.JoinResult joined = participants.join(
-                joinCode, "청중", UUID.randomUUID().toString(), Map.of());
+                joinCode, "청중", UUID.randomUUID().toString(), Map.of(),
+                CURRENT_VERSION);
 
         participantId = joined.response().participantId();
         participantCookie = "PARTICIPANT_SESSION_" + room.getId() + "=" + joined.rawToken();

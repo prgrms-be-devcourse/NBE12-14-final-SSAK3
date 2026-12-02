@@ -9,6 +9,7 @@ const participant = {
     participantId: 7,
     roomId,
     nickname: '테스트 청중',
+    recordingNoticeVersion: '2026-12-02',
     joinedAt: '2026-11-21T01:00:00Z',
 }
 
@@ -89,6 +90,7 @@ test.describe('강연방 운영 제한', () => {
         })
 
         await nickname.fill(participant.nickname)
+        await page.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
         await joinButton.click()
 
         await expect(page.getByText(
@@ -96,7 +98,7 @@ test.describe('강연방 운영 제한', () => {
             { exact: true },
         )).toBeVisible()
 
-        await expect(joinButton).toBeEnabled()
+        await expect(joinButton).toBeDisabled()
         await expect(nickname).toBeEditable()
         await expect(nickname).toHaveValue(participant.nickname)
 

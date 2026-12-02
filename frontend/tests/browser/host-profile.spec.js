@@ -1,3 +1,4 @@
+import { confirmRecording } from './stt-fixture.js'
 import { expect, test } from '@playwright/test'
 import { setupHostRoom } from './host-room-fixture.js'
 
@@ -130,6 +131,7 @@ test('녹음 중 프로필로 이동하기 전에 확인하고 원래 강연방�
   await setup(context)
   await page.goto('/host/rooms/10')
   await button(page, '녹음 시작').click()
+  await confirmRecording(page)
   await expect(page.locator('.rl-record-status')).toHaveText('녹음 중')
   await openAccount(page, '김강연')
   await button(page.getByRole('dialog'), '계속 녹음하기').click()

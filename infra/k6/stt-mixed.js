@@ -41,6 +41,7 @@ const voteAttempts = new Counter('stt_mixed_vote_attempts');
 const voteSuccess = new Counter('stt_mixed_votes_success');
 const voteWindow = new Counter('stt_mixed_votes_in_window');
 const voteMs = new Trend('stt_mixed_vote_ms', true);
+const voteAcquireMs = new Trend('stt_mixed_vote_acquire_ms', true);
 const transportErrors = new Counter('stt_mixed_transport_errors');
 const dispatchLag = new Trend('stt_mixed_stt_dispatch_lag_ms', true);
 const scheduledSave = new Trend('stt_mixed_stt_scheduled_to_ack_ms', true);
@@ -137,7 +138,7 @@ async function createPoll(room, roomIndex) {
     pollsCreated.add(1);
 }
 
-async function saveSegment(room, sequence, startAt, dueAt) {
+async function saveSegment(room, sequence, startAt, dueAt, samples) {
     const key = 'mix-stt-' + room.roomId + '-' + sequence;
     const started = Date.now();
     dispatchLag.add(Math.max(0, started - dueAt));
@@ -160,9 +161,9 @@ async function saveSegment(room, sequence, startAt, dueAt) {
     success.add(1);
     saveMs.add(response.timings.duration);
     scheduledSave.add(completed - dueAt);
-    const acquisition = response.headers['X-Load-Stt-Acquire-Nanos'];
-    if (fixture.scale && acquisition != null && /^\d+$/.test(acquisition)) {
-        acquireMs.add(Number(acquisition) / 1e6);
+    if (fixture.scale) {
+        const checkout = recordAcquireMs(acquireMs, response);
+        samples.push([started, response.timings.duration, checkout]);
     }
     if (started >= startAt + 15000 && started < startAt + 20000) {
         burstMs.add(response.timings.duration);
@@ -175,6 +176,14 @@ function setHostCookies(room) {
     for (const [name, value] of Object.entries(room.cookies)) {
         http.cookieJar().set(origin, name, value, { path: '/' });
     }
+}
+
+function recordAcquireMs(trend, response) {
+    const nanos = response.headers['X-Load-Stt-Acquire-Nanos'];
+    if (nanos == null || !/^\d+$/.test(nanos)) return null;
+    const ms = Number(nanos) / 1e6;
+    trend.add(ms);
+    return ms;
 }
 
 export async function host() {
@@ -200,9 +209,10 @@ function stomp(command, headers, body = '') {
         .join('\n') + '\0';
 }
 
-function vote(room, index, memberId, csrf, poll, start, jar, failures) {
+function vote(room, index, memberId, csrf, poll, start, jar, failures, samples) {
     const optionId = poll.options[index % poll.options.length].optionId;
-    const elapsed = Date.now() - start;
+    const started = Date.now();
+    const elapsed = started - start;
     if (elapsed >= 15000 && elapsed < 20000) voteWindow.add(1);
     voteAttempts.add(1);
     const url = api + '/rooms/' + room.roomId + '/polls/' + poll.pollId + '/responses/me';
@@ -219,6 +229,8 @@ function vote(room, index, memberId, csrf, poll, start, jar, failures) {
         }
         voteSuccess.add(1);
         voteMs.add(response.timings.duration);
+        const checkout = recordAcquireMs(voteAcquireMs, response);
+        if (samples) samples.push([started, response.timings.duration, checkout]);
     }
     const body = JSON.stringify({ optionId });
     const config = params('mixed_vote', csrf);
@@ -226,7 +238,7 @@ function vote(room, index, memberId, csrf, poll, start, jar, failures) {
     record(http.put(url, body, config));
 }
 
-function receiveChat(batch, roomId, seenKeys, seenIds) {
+function receiveChat(batch, roomId, seenKeys, seenIds, samples) {
     if (batch?.roomId !== roomId || !Array.isArray(batch.messages)) {
         error('Incorrect chat batch');
         return;
@@ -245,7 +257,9 @@ function receiveChat(batch, roomId, seenKeys, seenIds) {
         seenIds.add(msg.messageId);
         seenKeys.add(key);
         chatReceived.add(1);
-        chatDuration.add(Date.now() - sent);
+        const duration = Date.now() - sent;
+        chatDuration.add(duration);
+        if (samples) samples.push([sent, duration]);
     }
 }
 
@@ -262,7 +276,7 @@ export function participant(preparation) {
     joinParams.headers['Idempotency-Key'] = crypto.randomUUID();
     const nickname = 'mix-' + index;
     const join = http.post(api + '/public/rooms/' + room.joinCode + '/participants',
-        JSON.stringify({ nickname }), joinParams);
+        JSON.stringify({ nickname, recordingNoticeVersion: '2026-12-02' }), joinParams);
     const member = data(join, 201, 'audience join');
     if (!member) return;
     if (member.roomId !== room.roomId || member.nickname !== nickname) throw new Error('Incorrect participant');
@@ -360,7 +374,7 @@ async function openScaledMember(room, roomIndex, index, run) {
     const join = params('mixed_join', token);
     join.headers['Idempotency-Key'] = crypto.randomUUID();
     const joined = await request('POST', '/public/rooms/' + room.joinCode + '/participants',
-        'mixed_join', JSON.stringify({ nickname }), join);
+        'mixed_join', JSON.stringify({ nickname, recordingNoticeVersion: '2026-12-02' }), join);
     const member = data(joined, 201, 'audience join');
     if (!member || member.roomId !== room.roomId || member.nickname !== nickname) {
         throw new Error('Could not prepare audience identity');
@@ -407,7 +421,7 @@ async function openScaledMember(room, roomIndex, index, run) {
                     const delimiter = /\r?\n\r?\n/.exec(frame);
                     if (!delimiter) { error('Invalid STOMP frame'); continue; }
                     const event = JSON.parse(frame.slice(delimiter.index + delimiter[0].length));
-                    if (event.type === 'CHAT_BATCH') receiveChat(event.data, room.roomId, state.seenKeys, state.seenIds);
+                    if (event.type === 'CHAT_BATCH') receiveChat(event.data, room.roomId, state.seenKeys, state.seenIds, run.timings.chat);
                     else if (event.type === 'ERROR') error('STOMP application error ' + event.code);
                     else if (event.type === 'POLL_CREATED') {
                         if (state.sawPoll || event.data?.roomId !== room.roomId || event.data.options?.length !== 3) {
@@ -419,7 +433,8 @@ async function openScaledMember(room, roomIndex, index, run) {
                         if (index < voters) {
                             const offset = Math.floor(4250 * slot(index, roomIndex) / (voters * rooms.length));
                             state.voteTask = delayUntil(run.start + 15250 + offset)
-                                .then(() => vote(room, index, member.participantId, csrf, event.data, run.start, jar, run.voteFailures));
+                                .then(() => vote(room, index, member.participantId, csrf, event.data, run.start,
+                                    jar, run.voteFailures, run.timings.vote));
                         }
                     }
                 } else if (command === 'ERROR') {
@@ -434,7 +449,8 @@ async function openScaledMember(room, roomIndex, index, run) {
 export async function scaledRoom(preparation) {
     const roomIndex = exec.scenario.iterationInTest;
     const room = rooms[roomIndex];
-    const run = { members: [], start: 0, closing: false, voteFailures: {}, sttKeys: [] };
+    const run = { members: [], start: 0, closing: false, voteFailures: {}, sttKeys: [],
+        timings: { stt: [], vote: [], chat: [] } };
     setHostCookies(room);
     transportErrors.add(0);
     try {
@@ -448,7 +464,7 @@ export async function scaledRoom(preparation) {
         for (let seq = 1; seq <= 12; seq++) {
             const due = run.start + 1000 + Math.floor(1000 * roomIndex / rooms.length) + (seq - 1) * 5000;
             pending.push(delayUntil(due).then(async () => {
-                const key = await saveSegment(room, seq, run.start, due);
+                const key = await saveSegment(room, seq, run.start, due, run.timings.stt);
                 if (key) run.sttKeys.push(key);
             }));
         }
@@ -474,7 +490,7 @@ export async function scaledRoom(preparation) {
             }
         }
         const result = http.post(control + '/receipts',
-            JSON.stringify({ roomId: room.roomId, sttKeys: run.sttKeys, voteFailures: run.voteFailures }),
+            JSON.stringify({ roomId: room.roomId, sttKeys: run.sttKeys, voteFailures: run.voteFailures, timings: run.timings }),
             { ...params('control_receipts'), jar: new http.CookieJar() });
         if (result.status !== 200) error('Could not register room receipts');
     } finally {

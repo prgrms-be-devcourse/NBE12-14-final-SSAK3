@@ -52,7 +52,7 @@ async function startSocialSignup(page, provider, email, duplicate = false) {
   return state
 }
 
-const socialSignupBody = { name: '테스트 강연자', pendingToken: 'pending', termsVersion: '2026-11-30', privacyVersion: '2026-11-30' }
+const socialSignupBody = { name: '테스트 강연자', pendingToken: 'pending', termsVersion: '2026-12-02', privacyVersion: '2026-12-02' }
 
 async function acceptTerms(page) {
   await page.getByRole('checkbox', { name: /서비스 이용약관/ }).check()

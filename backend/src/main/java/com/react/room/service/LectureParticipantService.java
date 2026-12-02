@@ -4,6 +4,7 @@ import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
 import com.react.global.idempotency.IdempotencyKeyValidator;
 import com.react.global.idempotency.IdempotencyTokenGenerator;
+import com.react.room.RecordingNotice;
 import com.react.room.dto.JoinParticipantResponse;
 import com.react.room.dto.ParticipantMeResponse;
 import com.react.room.entity.LectureParticipant;
@@ -60,8 +61,10 @@ public class LectureParticipantService {
             String joinCode,
             String nickname,
             String idempotencyKey,
-            Map<Long, String> tokensByRoom
+            Map<Long, String> tokensByRoom,
+            String recordingNoticeVersion
     ) {
+        RecordingNotice.requireCurrent(recordingNoticeVersion);
         // 참여 코드는 강연방 식별자일 뿐, 개인 인증 수단이 아니다.
         LectureRoom room = roomRepository.findByJoinCode(joinCode)
                 .orElseThrow(() ->
@@ -78,7 +81,7 @@ public class LectureParticipantService {
 
             // 동일 방의 재입장: 새 참여자를 만들거나 새 토큰을 발급하지 않는다.
             return new JoinResult(
-                    toJoinResponse(existing.get()),
+                    acceptedJoinResponse(existing.get(), recordingNoticeVersion),
                     null,
                     false
             );
@@ -106,7 +109,8 @@ public class LectureParticipantService {
             return repeatedJoin(
                     previous.get(),
                     room.getId(),
-                    rawToken
+                    rawToken,
+                    recordingNoticeVersion
             );
         }
 
@@ -116,19 +120,21 @@ public class LectureParticipantService {
                     joinWriteService.saveIfAbsent(
                             room.getId(),
                             validNickname,
-                            tokenHash
+                            tokenHash,
+                            recordingNoticeVersion
                     );
 
             if (!result.created()) {
                 return repeatedJoin(
                         result.participant(),
                         room.getId(),
-                        rawToken
+                        rawToken,
+                        recordingNoticeVersion
                 );
             }
 
             return new JoinResult(
-                    toJoinResponse(result.participant()),
+                    acceptedJoinResponse(result.participant(), recordingNoticeVersion),
                     rawToken,
                     true
             );
@@ -141,7 +147,8 @@ public class LectureParticipantService {
                             repeatedJoin(
                                     participant,
                                     room.getId(),
-                                    rawToken
+                                    rawToken,
+                                    recordingNoticeVersion
                             )
                     )
                     .orElseThrow(() -> e);
@@ -164,14 +171,16 @@ public class LectureParticipantService {
                 participant.getId(),
                 participant.getLectureRoom().getId(),
                 participant.getNickname(),
-                toInstant(participant.getJoinedAt())
+                toInstant(participant.getJoinedAt()),
+                participant.getRecordingNoticeVersion()
         );
     }
 
     private JoinResult repeatedJoin(
             LectureParticipant participant,
             Long roomId,
-            String rawToken
+            String rawToken,
+            String recordingNoticeVersion
     ) {
         if (!participant.getLectureRoom().getId().equals(roomId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
@@ -183,7 +192,7 @@ public class LectureParticipantService {
         }
 
         return new JoinResult(
-                toJoinResponse(participant),
+                acceptedJoinResponse(participant, recordingNoticeVersion),
                 rawToken,
                 false
         );
@@ -238,9 +247,10 @@ public class LectureParticipantService {
         }
     }
 
-    private JoinParticipantResponse toJoinResponse(
-            LectureParticipant participant
-    ) {
+    private JoinParticipantResponse acceptedJoinResponse(LectureParticipant participant, String version) {
+        if (!version.equals(participant.getRecordingNoticeVersion()) || participant.getRecordingNoticeAcceptedAt() == null) {
+            participantRepository.acceptRecordingNotice(participant.getId(), version, LocalDateTime.now(SEOUL));
+        }
         LectureRoom room = participant.getLectureRoom();
 
         return new JoinParticipantResponse(
@@ -248,7 +258,8 @@ public class LectureParticipantService {
                 room.getId(),
                 participant.getNickname(),
                 room.getStatus().name(),
-                toInstant(participant.getJoinedAt())
+                toInstant(participant.getJoinedAt()),
+                version
         );
     }
 

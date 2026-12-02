@@ -1,0 +1,16 @@
+# RE:ACT 운영 대시보드 자동 등록
+
+apiVersion: 1
+
+providers:
+  - name: react-production-monitoring
+    orgId: 1
+    folder: RE-ACT Production
+    type: file
+
+    disableDeletion: false
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+
+    options:
+      path: /var/lib/grafana/dashboards

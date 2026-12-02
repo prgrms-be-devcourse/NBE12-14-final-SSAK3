@@ -155,7 +155,7 @@ class PollMixedCookieApiTest {
                         .with(csrf())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"nickname\":\"청중\"}")
+                        .content("{\"nickname\":\"청중\",\"recordingNoticeVersion\":\"2026-12-02\"}")
         ).andReturn();
 
         assertThat(result.getResponse().getStatus()).isEqualTo(201);

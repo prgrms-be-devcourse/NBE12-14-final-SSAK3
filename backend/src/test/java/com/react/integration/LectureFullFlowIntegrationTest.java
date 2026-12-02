@@ -54,6 +54,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -180,7 +181,7 @@ class LectureFullFlowIntegrationTest {
         String startKey = UUID.randomUUID().toString();
 
         JsonNode sttSession = post(hostBrowser, roomPath() + "/stt/sessions",
-                Map.of("startKey", startKey), 201);
+                Map.of("startKey", startKey, "recordingNoticeVersion", CURRENT_VERSION), 201);
 
         long sttSessionId = sttSession.path("sttSessionId").asLong();
         String serverTime = sttSession.path("serverTime").asText();
@@ -486,7 +487,7 @@ class LectureFullFlowIntegrationTest {
 
         String startKey = UUID.randomUUID().toString();
         JsonNode sttSession = post(hostBrowser, roomPath() + "/stt/sessions",
-                Map.of("startKey", startKey), 201);
+                Map.of("startKey", startKey, "recordingNoticeVersion", CURRENT_VERSION), 201);
         long sttSessionId = sttSession.path("sttSessionId").asLong();
         long segmentId = saveSegment(sttSessionId, startKey, sttSession.path("serverTime").asText(), 201)
                 .path("segmentId").asLong();
@@ -533,7 +534,7 @@ class LectureFullFlowIntegrationTest {
 
         String startKey = UUID.randomUUID().toString();
         JsonNode sttSession = post(hostBrowser, roomPath() + "/stt/sessions",
-                Map.of("startKey", startKey), 201);
+                Map.of("startKey", startKey, "recordingNoticeVersion", CURRENT_VERSION), 201);
         long sttSessionId = sttSession.path("sttSessionId").asLong();
         String serverTime = sttSession.path("serverTime").asText();
         saveSegment(sttSessionId, startKey, serverTime, 201);
@@ -903,7 +904,7 @@ class LectureFullFlowIntegrationTest {
                 browser,
                 "POST",
                 "/api/v1/public/rooms/" + joinCode + "/participants",
-                Map.of("nickname", nickname),
+                Map.of("nickname", nickname, "recordingNoticeVersion", CURRENT_VERSION),
                 201
         );
 

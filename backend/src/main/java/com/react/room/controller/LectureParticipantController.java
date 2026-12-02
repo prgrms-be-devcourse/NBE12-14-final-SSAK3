@@ -42,7 +42,8 @@ public class LectureParticipantController {
                 joinCode,
                 request.nickname(),
                 idempotencyKey,
-                tokensByRoom(servletRequest)
+                tokensByRoom(servletRequest),
+                request.recordingNoticeVersion()
         );
 
         ResponseEntity.BodyBuilder builder = ResponseEntity

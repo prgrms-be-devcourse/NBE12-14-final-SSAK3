@@ -102,7 +102,7 @@ export function setup() {
         let token = csrf(jar);
         let r = http.post(`${BASE_URL}/api/v1/auth/signup`,
             JSON.stringify({ email, password: PASSWORD, name: `E2E 강연자${i}`, verificationToken: `fixture-${email}`,
-                termsVersion: '2026-11-30', privacyVersion: '2026-11-30' }), json(token, jar));
+                termsVersion: '2026-12-02', privacyVersion: '2026-12-02' }), json(token, jar));
         if (r.status !== 201) throw new Error(`signup ${r.status} ${r.body}`);
         token = csrf(jar);
         r = http.post(`${BASE_URL}/api/v1/auth/login`, JSON.stringify({ email, password: PASSWORD }), json(token, jar));
@@ -141,7 +141,7 @@ export function host(data) {
     // 발언 기록
     sleepUntil(at(2));
     const startKey = crypto.randomUUID();
-    const session = post('/stt/sessions', { startKey });
+    const session = post('/stt/sessions', { startKey, recordingNoticeVersion: '2026-12-02' });
     check(session, { [`방${ri} STT 세션 시작`]: (r) => r.status === 201 });
     const sessionId = session.json('data.sttSessionId');
     const saveSegment = (text) => {
@@ -239,7 +239,7 @@ export function audience(data) {
 
     const token = csrf(null);
     const joined = http.post(`${BASE_URL}/api/v1/public/rooms/${room.joinCode}/participants`,
-        JSON.stringify({ nickname: `e2e-${ri}-${user}` }), json(token, null, { 'Idempotency-Key': crypto.randomUUID() }));
+        JSON.stringify({ nickname: `e2e-${ri}-${user}`, recordingNoticeVersion: '2026-12-02' }), json(token, null, { 'Idempotency-Key': crypto.randomUUID() }));
     const passed = check(joined, { '청중 입장': (r) => r.status === 201 });
     joinOk.add(passed);
     if (!passed) return;

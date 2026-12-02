@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -152,7 +153,7 @@ class ChatMessageTest {
         long live = newRoom();
         String joinCode = jdbc.sql("SELECT join_code FROM lecture_rooms WHERE id = ?")
                 .param(live).query(String.class).single();
-        var joined = participants.join(joinCode, "새 청중", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(joinCode, "새 청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         var cookie = new Cookie("PARTICIPANT_SESSION_" + live, joined.rawToken());
         var joinedAt = LocalDateTime.ofInstant(joined.response().joinedAt(), ZoneOffset.ofHours(9)).withNano(0);
         // 실제 입장 서비스가 저장한 DATETIME 은 JVM 시간대와 관계없이 같은 서울 시각이어야 한다.
@@ -194,7 +195,7 @@ class ChatMessageTest {
         String otherHost = UUID.randomUUID() + "@example.com";
         insert("INSERT INTO users(email,password_hash,name,created_at) VALUES (?, 'hash','다른 강연자', NOW())", otherHost);
         String code = jdbc.sql("SELECT join_code FROM lecture_rooms WHERE id = ?").param(room).query(String.class).single();
-        var joined = participants.join(code, "청중", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(code, "청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         long otherRoom = newRoom();
         String url = "/api/v1/rooms/{room}/messages";
         mvc.perform(get(url, room)).andExpect(status().isUnauthorized());

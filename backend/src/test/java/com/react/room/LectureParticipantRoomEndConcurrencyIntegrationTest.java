@@ -182,7 +182,7 @@ class LectureParticipantRoomEndConcurrencyIntegrationTest {
                                     )
                                     .contentType(MediaType.APPLICATION_JSON)
                                     .content("""
-                                            {"nickname":"동시입장청중"}
+                                            {"nickname":"동시입장청중","recordingNoticeVersion":"2026-12-02"}
                                             """)
                     ).andReturn();
                 });

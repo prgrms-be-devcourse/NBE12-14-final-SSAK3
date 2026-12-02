@@ -70,7 +70,7 @@ export default function (data) {
     // 청중별 고유 입장 요청
     const joinResponse = http.post(
         `${BASE_URL}/api/v1/public/rooms/${JOIN_CODE}/participants`,
-        JSON.stringify({ nickname }),
+        JSON.stringify({ nickname, recordingNoticeVersion: '2026-12-02' }),
         {
             headers: {
                 'Content-Type': 'application/json',

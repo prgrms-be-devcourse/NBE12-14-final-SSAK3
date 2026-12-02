@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -127,7 +128,7 @@ class StompActorResolverTest {
     }
 
     private static ParticipantMeResponse me(long participantId, long roomId) {
-        return new ParticipantMeResponse(participantId, roomId, "청중", Instant.now());
+        return new ParticipantMeResponse(participantId, roomId, "청중", Instant.now(), CURRENT_VERSION);
     }
 
     private static User user(long id) {

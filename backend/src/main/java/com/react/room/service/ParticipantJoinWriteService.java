@@ -62,7 +62,8 @@ public class ParticipantJoinWriteService {
     public SaveResult saveIfAbsent(
             Long roomId,
             String nickname,
-            String tokenHash
+            String tokenHash,
+            String recordingNoticeVersion
     ) {
         LectureRoom room = roomRepository.findForUpdate(roomId)
                 .orElseThrow(() ->
@@ -105,7 +106,8 @@ public class ParticipantJoinWriteService {
                 new LectureParticipant(
                         room,
                         nickname,
-                        tokenHash
+                        tokenHash,
+                        recordingNoticeVersion
                 )
         );
 

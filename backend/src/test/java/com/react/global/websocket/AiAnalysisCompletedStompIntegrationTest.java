@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -43,7 +44,7 @@ class AiAnalysisCompletedStompIntegrationTest extends StompIntegrationTestSuppor
         room = newRoom(host, "AI 완료 이벤트 테스트");
         jdbc.sql("UPDATE lecture_rooms SET status = 'LIVE', started_at = ? WHERE id = ?")
                 .params(start, room.getId()).update();
-        participantId = participants.join(room.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of())
+        participantId = participants.join(room.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION)
                 .response().participantId();
 
         hostSession = client.connect(StompTestClient.ALLOWED_ORIGIN, loginCookies(hostEmail));

@@ -1,5 +1,6 @@
 package com.react.room.entity;
 
+import com.react.room.RecordingNotice;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -38,10 +39,21 @@ public class LectureParticipant {
     @Column(name = "joined_at", nullable = false)
     private LocalDateTime joinedAt;
 
-    public LectureParticipant(LectureRoom lectureRoom, String nickname, String participantTokenHash) {
+    @Column(name = "recording_notice_version", length = 16)
+    private String recordingNoticeVersion;
+
+    @JdbcTypeCode(SqlTypes.LOCAL_DATE_TIME)
+    @Column(name = "recording_notice_accepted_at")
+    private LocalDateTime recordingNoticeAcceptedAt;
+
+    public LectureParticipant(LectureRoom lectureRoom, String nickname, String participantTokenHash, String recordingNoticeVersion) {
+        RecordingNotice.requireCurrent(recordingNoticeVersion);
         this.lectureRoom = lectureRoom;
         this.nickname = nickname;
         this.participantTokenHash = participantTokenHash;
-        this.joinedAt = LocalDateTime.now(SEOUL).withNano(0);
+        LocalDateTime acceptedAt = LocalDateTime.now(SEOUL);
+        this.joinedAt = acceptedAt.withNano(0);
+        this.recordingNoticeVersion = recordingNoticeVersion;
+        this.recordingNoticeAcceptedAt = acceptedAt;
     }
 }

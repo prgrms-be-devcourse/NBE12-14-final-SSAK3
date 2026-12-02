@@ -19,7 +19,7 @@ python infra/k6/report_load.py 40
 저장소 루트에서 모니터링 구성을 한 번 적용한다. 기존 Grafana와 Prometheus가 실행 중이어도 같은 명령으로 대시보드와 수신 설정을 반영할 수 있다.
 
 ```powershell
-docker compose -f infra/monitoring/compose.monitoring.yaml up -d --no-deps report-results prometheus grafana
+docker compose -f infra/monitoring/local/compose.monitoring.yaml up -d --no-deps report-results prometheus grafana
 ```
 
 [보고서 부하 테스트 대시보드](http://localhost:3000/d/react-report-load)에서 11월 27일에 저장한 8회 측정값을 볼 수 있다. 새 결과도 본 측정 폴더의 k6 요약과 DB 검증 파일이 작성되면 표시된다. 회차별 종료 API와 보고서 완료 p95, 마지막 청중 분석 확정에 걸린 시간, 보고서 검증 건수를 함께 비교할 수 있다.

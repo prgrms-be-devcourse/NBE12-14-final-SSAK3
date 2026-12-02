@@ -9,6 +9,7 @@ import { sttApi } from './api.js'
 import { createStore, acquireTab } from './storage.js'
 import { createSpeech, speechConstructor } from './speech.js'
 import { Recorder } from './recorder.js'
+import { HostRecordingDialog } from './HostRecordingDialog.jsx'
 import './stt.css'
 
 const labels = {
@@ -35,6 +36,7 @@ function RecordingView({
   )
 
   const [actionError, setActionError] = useState('')
+  const [confirming, setConfirming] = useState(false)
 
   const supported =
       !!speechConstructor() &&
@@ -172,6 +174,10 @@ function RecordingView({
           {state.message}
         </p>}
 
+    {state.phase === 'listening' && <p className="stt-notice">
+      새로 온 분이 있거나 누군가 동의를 철회하면 녹음을 멈추세요. 채팅과 투표는 계속 사용할 수 있습니다.
+    </p>}
+
     {state.unsecuredSegmentCount > 0 &&
         <aside className="stt-archive">
           <strong>
@@ -201,12 +207,14 @@ function RecordingView({
               !state.canStart ||
               state.stopPending
           }
-          onClick={() => recorder.start()}
+          onClick={() => { recorder.cancelAutomaticResume(); setConfirming(true) }}
       >
         {state.hasSession && state.phase !== 'ended'
             ? '녹음 재개'
             : '녹음 시작'}
       </button>}
+      {showStart && confirming && !ending && state.canStart && !state.stopPending &&
+          <HostRecordingDialog recorder={recorder} onClose={() => setConfirming(false)} />}
 
       {showStop && <button
           className={

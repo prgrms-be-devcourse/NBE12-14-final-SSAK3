@@ -68,6 +68,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -168,7 +169,7 @@ class LectureFailureIsolationIntegrationTest {
         JsonNode participant = post(
                 audienceBrowser,
                 "/api/v1/public/rooms/" + joinCode + "/participants",
-                Map.of("nickname", "청중"),
+                Map.of("nickname", "청중", "recordingNoticeVersion", CURRENT_VERSION),
                 201
         );
 
@@ -485,7 +486,7 @@ class LectureFailureIsolationIntegrationTest {
                 lateAudience,
                 "POST",
                 "/api/v1/public/rooms/" + joinCode + "/participants",
-                Map.of("nickname", "늦게 온 청중"),
+                Map.of("nickname", "늦게 온 청중", "recordingNoticeVersion", CURRENT_VERSION),
                 409
         );
 
@@ -701,7 +702,7 @@ class LectureFailureIsolationIntegrationTest {
         JsonNode session = post(
                 hostBrowser,
                 roomPath() + "/stt/sessions",
-                Map.of("startKey", startKey),
+                Map.of("startKey", startKey, "recordingNoticeVersion", CURRENT_VERSION),
                 201
         );
 

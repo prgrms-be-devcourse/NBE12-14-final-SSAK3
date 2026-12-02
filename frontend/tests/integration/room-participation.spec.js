@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { installTestSpeech } from '../browser/stt-fixture.js'
+import { confirmRecording, installTestSpeech } from '../browser/stt-fixture.js'
 import { createRoom } from './helpers.js'
 
 async function enterAsAudience(audience, { roomId, invitation }) {
@@ -16,6 +16,7 @@ async function enterAsAudience(audience, { roomId, invitation }) {
   })
   await audience.goto(invitation)
   await audience.getByLabel('닉네임').fill('참여자 하나')
+  await audience.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
   await audience.getByRole('button', { name: '입장', exact: true }).click()
   await expect(audience.getByRole('heading', { name: '강연 시작 대기 중' })).toBeVisible()
   await expect.poll(() => subscribed).toBe(true)
@@ -36,6 +37,7 @@ test('강사 시계가 5분 느려도 발언과 인식 중단·복구가 서버 
   }
   const started = responseAt('/sessions')
   await host.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(host)
   const startResponse = await started
   expect(startResponse.status()).toBe(201)
   const { sttSessionId, serverTime } = (await startResponse.json()).data
@@ -64,6 +66,7 @@ test('강사 시계가 5분 느려도 발언과 인식 중단·복구가 서버 
   const resumed = responseAt('/sessions')
   const closed = responseAt(session + `/gaps/${gap.gapId}/close`, 'PATCH')
   await host.getByRole('button', { name: '녹음 재개', exact: true }).click()
+  await confirmRecording(host)
   const resumeResponse = await resumed
   expect(resumeResponse.status()).toBe(200)
   const freshSample = Date.parse((await resumeResponse.json()).data.serverTime)
@@ -137,7 +140,7 @@ test('늦게 입장한 청중과 강연자가 채팅하고 재접속 후에도 �
   async function send(page, content) {
     const chat = panel(page)
     await chat.getByRole('textbox', { name: '메시지' }).fill(content)
-    await chat.getByRole('button', { name: '보내기', exact: true }).click()
+    await chat.getByRole('button', { name: page === host ? '메시지 보내기' : '보내기', exact: true }).click()
     await expect(chat.getByRole('log').getByText(content, { exact: true })).toBeVisible()
     await expect(chat.getByRole('textbox', { name: '메시지' })).toHaveValue('')
   }
@@ -160,6 +163,7 @@ test('늦게 입장한 청중과 강연자가 채팅하고 재접속 후에도 �
     await expect.poll(Date.now).toBeGreaterThanOrEqual(Date.parse(savedMessages[0].receivedAt) + 1000)
     await audience.goto(room.invitation)
     await audience.getByLabel('닉네임').fill('늦게 온 청중')
+    await audience.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
     await audience.getByRole('button', { name: '입장', exact: true }).click()
     await expect(audience.getByRole('heading', { name: '강연 진행 중' })).toBeVisible()
     const restricted = await history(audience, 'PARTICIPANT')
@@ -190,6 +194,7 @@ test('늦게 입장한 청중과 강연자가 채팅하고 재접속 후에도 �
     await host.getByRole('button', { name: '강연 종료', exact: true }).click()
     await host.getByRole('dialog').getByRole('button', { name: '강연 종료' }).click()
     await expect(audience).toHaveURL(/\/participation-ended\/ended$/)
+    await host.getByRole('region', { name: '채팅 전체 보기', exact: true }).getByRole('button', { expanded: false }).click()
     await expect(panel(host).getByRole('textbox')).toHaveCount(0)
     await expect(panel(host).getByText(earlier, { exact: true })).toBeVisible()
     await expect(panel(host).getByText(question, { exact: true })).toBeVisible()

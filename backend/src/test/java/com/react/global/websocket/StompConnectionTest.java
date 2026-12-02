@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -225,7 +226,8 @@ class StompConnectionTest extends StompIntegrationTestSupport {
                 room.getJoinCode(),
                 "청중",
                 UUID.randomUUID().toString(),
-                Map.of()
+                Map.of(),
+                CURRENT_VERSION
         );
 
         return "PARTICIPANT_SESSION_"

@@ -44,6 +44,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(
@@ -277,7 +278,7 @@ class ChatBatchConcurrencyIntegrationTest {
         HttpResponse<String> response = post(
                 browser,
                 "/api/v1/public/rooms/" + joinCode + "/participants",
-                Map.of("nickname", nickname),
+                Map.of("nickname", nickname, "recordingNoticeVersion", CURRENT_VERSION),
                 201
         );
 

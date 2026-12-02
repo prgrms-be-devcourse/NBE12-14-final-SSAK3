@@ -1,0 +1,91 @@
+# RE:ACT 운영 모니터링 환경
+# 기존 애플리케이션 Docker Compose와 분리하여 실행한다.
+# 모니터링 포트는 EC2 내부에서만 접근할 수 있다.
+
+name: react-production-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+
+    network_mode: host
+
+    mem_limit: 384m
+    cpus: 0.5
+
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=24h
+      - --storage.tsdb.retention.size=512MB
+      - --web.listen-address=127.0.0.1:9090
+
+  # EC2 호스트의 CPU, 메모리 및 디스크 지표를 수집한다.
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+
+    network_mode: host
+    pid: host
+
+    mem_limit: 64m
+    cpus: 0.15
+
+    read_only: true
+
+    cap_drop:
+      - ALL
+
+    security_opt:
+      - no-new-privileges:true
+
+    volumes:
+      - /:/host:ro,rslave
+
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=127.0.0.1:9100
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.filesystem
+      - --collector.loadavg
+
+  grafana:
+    image: grafana/grafana:13.3.0-ubuntu
+    restart: unless-stopped
+
+    network_mode: host
+
+    depends_on:
+      - prometheus
+
+    mem_limit: 512m
+    cpus: 1.0
+
+    environment:
+      GF_SERVER_HTTP_ADDR: 127.0.0.1
+      GF_SERVER_HTTP_PORT: 3000
+      GF_SERVER_ROOT_URL: http://127.0.0.1:13000/
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+
+    volumes:
+      - grafana-data:/var/lib/grafana
+
+      # 데이터 소스 및 운영 대시보드 자동 구성
+      - ./grafana/datasource.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
+      - ./grafana/dashboard.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  prometheus-data:
+  grafana-data:

@@ -161,6 +161,10 @@ resource "aws_instance" "app" {
     volume_size           = var.root_volume_size
     encrypted             = true
     delete_on_termination = true
+
+    tags = {
+      Team = "devcos-team03"
+    }
   }
 
   tags = {
