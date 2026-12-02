@@ -12,6 +12,7 @@ import com.react.ai.service.AiAnalysisWindowCalculator;
 import com.react.ai.service.AudienceAnalysisService;
 import com.react.auth.entity.User;
 import com.react.auth.repository.UserRepository;
+import com.react.poll.ConnectedAudience;
 import com.react.report.service.ReportGenerationWorker;
 import com.react.report.service.ReportOverviewClient;
 import org.flywaydb.core.Flyway;
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -67,6 +69,8 @@ import static org.mockito.Mockito.when;
         }
 )
 @ActiveProfiles("test")
+// 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
+@Import(ConnectedAudience.class)
 class LectureFullFlowIntegrationTest {
 
     private static final String PASSWORD = "test-password-1!";
