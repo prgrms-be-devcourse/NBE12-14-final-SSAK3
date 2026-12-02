@@ -71,6 +71,42 @@ class AudienceAnalysisSchedulerTest {
     }
 
     @Test
+    void 기본_2초_유예가_지나기_전에는_완료된_window를_분석하지_않는다() {
+        LocalDateTime windowEnd = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(windowEnd.plusSeconds(1).atZone(ZoneId.of("Asia/Seoul")).toInstant(),
+                ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock,
+                new AiAnalysisSchedulerProperties(3), new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+
+        scheduler.processCompletedRegularWindows();
+
+        verifyNoInteractions(analyses, service);
+    }
+
+    @Test
+    void 기본_2초_유예가_지난_완료_window만_분석하고_유예중_window는_적체로_집계하지_않는다() {
+        LocalDateTime windowEnd = startedAt.plusSeconds(30);
+        LocalDateTime nowAfterFirstWindow = windowEnd.plusSeconds(2);
+        LocalDateTime eligibleUntil = windowEnd;
+        Clock clock = Clock.fixed(nowAfterFirstWindow.atZone(ZoneId.of("Asia/Seoul")).toInstant(),
+                ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock,
+                new AiAnalysisSchedulerProperties(3), new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+        when(analyses.findRecordedWindowStarts(10L, startedAt, eligibleUntil))
+                .thenReturn(Set.of(), Set.of(startedAt));
+        when(service.process(eq(10L), eq(startedAt), eq(windowEnd), any()))
+                .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 0));
+
+        scheduler.processCompletedRegularWindows();
+
+        verify(service).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+        verify(service, never()).process(eq(10L), eq(windowEnd), any(), any());
+        assertThat(meterRegistry.get("react.ai.scheduler.live.remaining.windows").summary().totalAmount()).isZero();
+    }
+
+    @Test
     void 정규_구간_처리는_stale_복구_SQL을_실행하지_않는다() {
         when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of());
 
@@ -363,7 +399,8 @@ class AudienceAnalysisSchedulerTest {
     }
 
     private AiAnalysisSchedulerProperties properties(int maxWindowsPerRun) {
-        return new AiAnalysisSchedulerProperties(maxWindowsPerRun);
+        return new AiAnalysisSchedulerProperties(maxWindowsPerRun, 5, java.time.Duration.ofSeconds(90),
+                java.time.Duration.ofMinutes(2), 2, java.time.Duration.ZERO);
     }
 
     private ThreadPoolTaskExecutor liveRoomExecutor(int parallelism) {

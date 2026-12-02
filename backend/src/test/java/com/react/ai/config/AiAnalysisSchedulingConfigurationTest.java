@@ -4,6 +4,7 @@ import com.react.ai.service.AiAnalysisFinalizationScheduler;
 import com.react.ai.service.AiAnalysisStaleRecoveryScheduler;
 import com.react.ai.service.AudienceAnalysisScheduler;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
@@ -21,8 +22,14 @@ class AiAnalysisSchedulingConfigurationTest {
                     "app.ai.audience.scheduler.max-windows-per-run=3",
                     "app.ai.audience.scheduler.max-finalization-rooms-per-run=5",
                     "app.ai.audience.scheduler.finalization-lease-duration=90s",
-                    "app.ai.audience.scheduler.stale-analysis-threshold=2m"
+                    "app.ai.audience.scheduler.stale-analysis-threshold=2m",
+                    "app.ai.audience.scheduler.window-settle-delay=2s"
             );
+
+    /** application.yml의 placeholder와 실제 환경변수 이름을 함께 검증하는 runner다. */
+    private final ApplicationContextRunner applicationYamlRunner = new ApplicationContextRunner()
+            .withInitializer(new ConfigDataApplicationContextInitializer())
+            .withUserConfiguration(AiAnalysisSchedulingConfiguration.class);
 
     @Test
     void live_finalization_staleRecovery는_서로_다른_전용_scheduler를_사용한다() throws NoSuchMethodException {
@@ -115,5 +122,43 @@ class AiAnalysisSchedulingConfigurationTest {
     void 잘못된_LIVE_강연방_병렬도는_애플리케이션_시작을_실패시킨다() {
         contextRunner.withPropertyValues("app.ai.audience.scheduler.live-room-parallelism=0")
                 .run(context -> assertThat(context.getStartupFailure()).isNotNull());
+    }
+
+    @Test
+    void application_yml의_기본_window_유예는_2초로_바인딩된다() {
+        applicationYamlRunner.run(context -> assertThat(context.getBean(AiAnalysisSchedulerProperties.class)
+                .windowSettleDelay()).isEqualTo(java.time.Duration.ofSeconds(2)));
+    }
+
+    @Test
+    void 환경변수_placeholder로_0초_window_유예를_바인딩한다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_WINDOW_SETTLE_DELAY=0s")
+                .run(context -> assertThat(context.getBean(AiAnalysisSchedulerProperties.class)
+                        .windowSettleDelay()).isZero());
+    }
+
+    @Test
+    void 환경변수_placeholder로_5초_window_유예를_바인딩한다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_WINDOW_SETTLE_DELAY=5s")
+                .run(context -> assertThat(context.getBean(AiAnalysisSchedulerProperties.class)
+                        .windowSettleDelay()).isEqualTo(java.time.Duration.ofSeconds(5)));
+    }
+
+    @Test
+    void 음수_window_유예는_ConfigurationProperties_바인딩에서_시작을_실패시킨다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_WINDOW_SETTLE_DELAY=-1s")
+                .run(context -> {
+                    assertThat(context.getStartupFailure()).isNotNull();
+                    assertThat(rootCause(context.getStartupFailure()).getMessage())
+                            .contains("유예 시간은 0 이상");
+                });
+    }
+
+    private Throwable rootCause(Throwable throwable) {
+        Throwable current = throwable;
+        while (current.getCause() != null) {
+            current = current.getCause();
+        }
+        return current;
     }
 }

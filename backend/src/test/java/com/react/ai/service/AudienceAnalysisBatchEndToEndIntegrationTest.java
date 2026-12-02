@@ -58,7 +58,8 @@ import static org.mockito.Mockito.when;
 @RecordApplicationEvents
 class AudienceAnalysisBatchEndToEndIntegrationTest {
     private static final LocalDateTime START = LocalDateTime.of(2002, 1, 1, 10, 0);
-    private static final AiAnalysisSchedulerProperties SCHEDULER = new AiAnalysisSchedulerProperties(3);
+    private static final AiAnalysisSchedulerProperties SCHEDULER = new AiAnalysisSchedulerProperties(
+            3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), 2, Duration.ZERO);
     private static final AudienceAnalysisRetryProperties RETRY =
             new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5));
     private static final AudienceAnalysisCostProperties COST = new AudienceAnalysisCostProperties(null, null);
