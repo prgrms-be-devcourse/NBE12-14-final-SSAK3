@@ -12,6 +12,8 @@ import com.react.ai.service.AiAnalysisWindowCalculator;
 import com.react.ai.service.AudienceAnalysisService;
 import com.react.auth.entity.User;
 import com.react.auth.repository.UserRepository;
+import com.react.global.websocket.RoomSubscriptions;
+import com.react.poll.ConnectedAudience;
 import com.react.report.service.ReportGenerationWorker;
 import com.react.report.service.ReportOverviewClient;
 import org.flywaydb.core.Flyway;
@@ -31,6 +33,7 @@ import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
@@ -68,6 +71,9 @@ import static org.mockito.Mockito.when;
 )
 @ActiveProfiles("test")
 class LectureFullFlowIntegrationTest {
+    // 이 테스트는 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
+    @MockitoSpyBean RoomSubscriptions connectedAudience;
+
 
     private static final String PASSWORD = "test-password-1!";
     private static final String TRANSCRIPT = "트랜잭션은 여러 작업을 하나의 단위로 처리합니다.";
@@ -124,6 +130,7 @@ class LectureFullFlowIntegrationTest {
 
     @BeforeEach
     void setUp() throws Exception {
+        ConnectedAudience.everyJoinedParticipant(connectedAudience, jdbc);
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single())
                 .endsWith("_test");
 

@@ -2,6 +2,8 @@ package com.react.integration;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
+import com.react.global.websocket.RoomSubscriptions;
+import com.react.poll.ConnectedAudience;
 import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.PollOptionResultView;
 import com.react.poll.dto.PollResultView;
@@ -17,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -38,6 +41,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest
 @ActiveProfiles("test")
 class PollConcurrencyIntegrationTest {
+    // 이 테스트는 분모 규칙이 아니라 다른 것을 검증하므로, 입장한 청중은 모두 접속 중으로 둔다.
+    @MockitoSpyBean RoomSubscriptions connectedAudience;
+
 
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
 
@@ -60,6 +66,7 @@ class PollConcurrencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        ConnectedAudience.everyJoinedParticipant(connectedAudience, jdbc);
         assertThat(jdbc.sql("SELECT DATABASE()").query(String.class).single()).isEqualTo("react_test");
         Flyway.configure().dataSource(dataSource).load().migrate();
 
