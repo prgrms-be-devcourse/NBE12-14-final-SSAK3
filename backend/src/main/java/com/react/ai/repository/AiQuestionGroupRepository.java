@@ -38,7 +38,8 @@ public class AiQuestionGroupRepository {
                        g.answered_at, a.window_end_at, COUNT(m.id) AS message_count
                 FROM ai_topic_groups g JOIN ai_analyses a ON a.id = g.analysis_id
                 LEFT JOIN ai_topic_group_messages m ON m.topic_group_id = g.id
-                WHERE a.lecture_room_id = ? AND a.status = 'COMPLETED' AND g.category = 'QUESTION'
+                WHERE a.lecture_room_id = ? AND a.status = 'COMPLETED'
+                  AND g.category IN ('QUESTION', 'REQUEST', 'MIXED')
                   AND (g.answered_at IS NOT NULL) = ?
                   AND (? IS NULL OR (a.window_end_at, g.id) >
                       (SELECT ac.window_end_at, gc.id FROM ai_topic_groups gc
@@ -54,14 +55,14 @@ public class AiQuestionGroupRepository {
                     UPDATE ai_topic_groups g JOIN ai_analyses a ON a.id = g.analysis_id
                     SET g.answered_at = NOW(), g.answered_by_user_id = ?
                     WHERE g.id = ? AND a.lecture_room_id = ? AND a.status = 'COMPLETED'
-                      AND g.category = 'QUESTION' AND g.answered_at IS NULL
+                      AND g.category IN ('QUESTION', 'REQUEST', 'MIXED') AND g.answered_at IS NULL
                     """).params(hostId, groupId, roomId).update();
         }
         return jdbc.sql("""
                 UPDATE ai_topic_groups g JOIN ai_analyses a ON a.id = g.analysis_id
                 SET g.answered_at = NULL, g.answered_by_user_id = NULL
                 WHERE g.id = ? AND a.lecture_room_id = ? AND a.status = 'COMPLETED'
-                  AND g.category = 'QUESTION' AND g.answered_at IS NOT NULL
+                  AND g.category IN ('QUESTION', 'REQUEST', 'MIXED') AND g.answered_at IS NOT NULL
                 """).params(groupId, roomId).update();
     }
 
