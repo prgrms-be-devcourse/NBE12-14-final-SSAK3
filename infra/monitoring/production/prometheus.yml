@@ -1,0 +1,26 @@
+# RE:ACT 운영 환경 Prometheus 지표 수집 설정
+
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  scrape_timeout: 10s
+
+scrape_configs:
+  # Spring Boot 애플리케이션 지표 수집
+  - job_name: re-act-backend
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - 127.0.0.1:18080
+
+  # EC2 호스트 시스템 지표 수집
+  - job_name: re-act-ec2
+    static_configs:
+      - targets:
+          - 127.0.0.1:9100
+
+  # Prometheus 자체 상태 확인
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - 127.0.0.1:9090

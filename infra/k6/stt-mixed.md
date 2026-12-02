@@ -48,5 +48,5 @@ python infra/k6/stt_mixed_load.py --pairs 1 --audience-per-room 2
 실행이 끝나면 테스트 백엔드·DB와 임시 계정 정보가 정리된다. 대시보드를 다시 열 수 있도록 전용 모니터링 스택은 실행 상태로 둔다. 확인 후 아래 명령으로 중지할 수 있다.
 
 ```powershell
-docker compose -f infra/monitoring/compose.stt-mixed.yaml stop
+docker compose -f infra/monitoring/local/compose.stt-mixed.yaml stop
 ```
