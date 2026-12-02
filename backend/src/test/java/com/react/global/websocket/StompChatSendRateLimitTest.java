@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 청중별 채팅 전송 제한: 넘으면 보낸 사람에게만 CHAT_SEND_RATE_LIMITED 를 알리고 저장하지 않는다. */
@@ -106,7 +107,7 @@ class StompChatSendRateLimitTest extends StompIntegrationTestSupport {
     }
 
     private String join(String nickname) {
-        var joined = participants.join(room.getJoinCode(), nickname, UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(room.getJoinCode(), nickname, UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         return "PARTICIPANT_SESSION_" + room.getId() + "=" + joined.rawToken();
     }
 
