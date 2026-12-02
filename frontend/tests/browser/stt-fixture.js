@@ -1,3 +1,11 @@
+import { recordingNoticeVersion } from '../../src/stt/recordingNoticeVersion.js'
+
+export async function confirmRecording(page) {
+  const dialog = page.getByRole('dialog', { name: '녹음 전 현장 동의 확인' })
+  await dialog.getByRole('checkbox').check()
+  await dialog.getByRole('button', { name: '확인 후 녹음' }).click()
+}
+
 export async function installTestSpeech(context) {
   await context.addInitScript(() => {
     class SpeechRecognition {
@@ -64,9 +72,17 @@ export async function setup(context) {
     if (path.endsWith('/auth/login')) return ok({ authenticated: true })
     if (path.endsWith('/stt/segments')) return ok({ roomId: 10, segments: [], gaps: state.gaps })
     if (path.endsWith('/sessions')) {
+      if (body.recordingNoticeVersion !== recordingNoticeVersion) {
+        return route.fulfill({ status: 400, json: { code: 'INVALID_INPUT' } })
+      }
       state.keys.push(body.startKey)
       return ok({ sttSessionId: 7, status: state.stopped ? 'STOPPED' : 'RECORDING',
-        canRecord: !state.stopped, serverTime: state.serverTime() })
+        canRecord: !state.stopped, recordingNoticeVersion, serverTime: state.serverTime() })
+    }
+    if (path.endsWith('/sessions/lookup')) {
+      if (!state.keys.includes(body.startKey)) return route.fulfill({ status: 404, json: { code: 'NOT_FOUND' } })
+      return ok({ sttSessionId: 7, status: state.stopped ? 'STOPPED' : 'RECORDING',
+        canRecord: !state.stopped, recordingNoticeVersion, serverTime: state.serverTime() })
     }
     if (path.endsWith('/segments')) {
       state.sends.push(body)

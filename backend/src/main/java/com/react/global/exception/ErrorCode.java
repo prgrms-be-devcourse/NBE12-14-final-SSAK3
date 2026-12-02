@@ -57,6 +57,7 @@ public enum ErrorCode {
 
     // 요청 제한: 429
     TOO_MANY_REQUESTS(HttpStatus.TOO_MANY_REQUESTS, "요청 횟수가 초과되었습니다."),
+    CHAT_SEND_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "메시지를 너무 빠르게 보내고 있습니다. 잠시 후 다시 보내 주세요."),
     LOGIN_RATE_LIMIT_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "현재 로그인을 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."),
 
     // 서버 및 외부 서비스 오류

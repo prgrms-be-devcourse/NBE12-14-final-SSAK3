@@ -28,16 +28,24 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SttSessionController {
     private final SttSessionService sessions;
-    public record StartRequest(@NotNull UUID startKey) {}
+    public record StartRequest(@NotNull UUID startKey, String recordingNoticeVersion) {}
+    public record LookupRequest(@NotNull UUID startKey) {}
     public record StartResponse(@JsonUnwrapped SttSessionView session, Instant serverTime) {}
     public record StopRequest(@NotNull SttSessionService.StopReason reason) {}
 
     @PostMapping("/sessions")
     public ResponseEntity<ApiResponse<StartResponse>> start(@PathVariable long roomId,
             @Valid @RequestBody StartRequest request, Authentication authentication) {
-        var result = sessions.start(roomId, email(authentication), request.startKey());
+        var result = sessions.start(roomId, email(authentication), request.startKey(), request.recordingNoticeVersion());
         var response = new StartResponse(result.session(), Instant.now().truncatedTo(ChronoUnit.MILLIS));
         return ResponseEntity.status(result.created() ? 201 : 200).body(ApiResponse.of(response));
+    }
+
+    @PostMapping("/sessions/lookup")
+    public ApiResponse<StartResponse> lookup(@PathVariable long roomId,
+            @Valid @RequestBody LookupRequest request, Authentication authentication) {
+        var session = sessions.lookup(roomId, email(authentication), request.startKey());
+        return ApiResponse.of(new StartResponse(session, Instant.now().truncatedTo(ChronoUnit.MILLIS)));
     }
 
     @PostMapping("/sessions/{sessionId}/stop")

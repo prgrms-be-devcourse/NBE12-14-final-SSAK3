@@ -100,6 +100,7 @@ export default function (data) {
         `${BASE_URL}/api/v1/public/rooms/${JOIN_CODE}/participants`,
         JSON.stringify({
             nickname: nickname,
+            recordingNoticeVersion: '2026-12-02',
         }),
         {
             headers: {

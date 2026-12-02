@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -150,7 +151,7 @@ class PollResultsBroadcastTest extends StompIntegrationTestSupport {
     }
 
     private long join(LectureRoom target) {
-        return participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of())
+        return participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION)
                 .response().participantId();
     }
 

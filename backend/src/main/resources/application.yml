@@ -11,6 +11,11 @@ spring:
     hikari:
       # 채팅 저장·투표 응답이 방 여러 개에서 몰려도 커넥션 대기로 지연되지 않게 한다. 수신 스레드 수(app.websocket.inbound-threads)보다 크게 둔다.
       maximum-pool-size: ${DB_POOL_SIZE:30}
+  data:
+    redis:
+      # Redis 명령 응답 대기 시간. 기본값(60초)이면 Redis 장애 때 채팅 전송·로그인이 그만큼 멈춘다.
+      # 보고서 PDF 큐는 대기(block) 없이 읽으므로 짧게 둬도 된다.
+      timeout: ${REDIS_COMMAND_TIMEOUT:500ms}
   jpa:
     hibernate:
       # 테이블은 Flyway 마이그레이션(db/migration)으로 만들고, 엔티티와 일치하는지만 검사한다.
@@ -89,6 +94,14 @@ app:
           - 10m
           - 1h
         state-ttl: 30d
+
+  # 청중별 채팅 전송 제한: 한 번에 5건까지, 이후 2초마다 1건(10초에 5건 꼴). 넘으면 거절하고 화면에 안내한다.
+  chat:
+    send-rate-limit:
+      enabled: ${CHAT_SEND_RATE_LIMIT_ENABLED:true}
+      key-prefix: chat:send:v1
+      capacity: ${CHAT_SEND_RATE_LIMIT_CAPACITY:5}
+      refill-interval: ${CHAT_SEND_RATE_LIMIT_REFILL_INTERVAL:2s}
 
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173}

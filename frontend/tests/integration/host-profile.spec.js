@@ -21,6 +21,7 @@ test('두 기기에서 강연자 프로필을 관리하고 탈퇴 후 기존 세
     await expect(mobile.getByText(email)).toBeVisible()
     await audience.goto(invitation)
     await audience.getByLabel('닉네임').fill('청중')
+    await audience.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
     await button(audience, '입장').click()
     await expect(audience.getByRole('heading', { name: '강연 시작 대기 중' })).toBeVisible()
     expect((await audience.request.get('/api/v1/auth/me/avatar')).status()).toBe(401)

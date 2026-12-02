@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChatPanel } from '../chat/ChatPanel.jsx'
 import { PollVotePanel } from '../poll/PollVotePanel.jsx'
 import { UnderstandingCheck } from '../poll/UnderstandingCheck.jsx'
+import { RecordingNotice, recordingNoticeVersion } from '../stt/RecordingNotice.jsx'
 import { Brand } from '../ui/Brand.jsx'
 import { Icon } from '../ui/Icon.jsx'
 import { randomUuid } from '../uuid.js'
@@ -67,6 +68,19 @@ function JoinRoomPage({ code }) {
   const [participant, setParticipant] = useState(null)
   const [lookupFailed, setLookupFailed] = useState(false)
   const [lookup, setLookup] = useState(0)
+  const admitted = participant?.recordingNoticeVersion === recordingNoticeVersion
+
+  useEffect(() => {
+    function recheck(event) {
+      if (!event.persisted) return
+      setRoom(null)
+      setParticipant(null)
+      setLookupFailed(false)
+      setLookup(n => n + 1)
+    }
+    window.addEventListener('pageshow', recheck)
+    return () => window.removeEventListener('pageshow', recheck)
+  }, [])
 
   const finish = useCallback(reason => {
     clearAttempt(code)
@@ -89,7 +103,7 @@ function JoinRoomPage({ code }) {
           return
         }
 
-        if (result.participant) clearAttempt(code)
+        if (result.participant?.recordingNoticeVersion === recordingNoticeVersion) clearAttempt(code)
 
         setParticipant(result.participant)
         setRoom(result.room)
@@ -129,6 +143,11 @@ function JoinRoomPage({ code }) {
     setParticipant(result)
   }
 
+  const restoreParticipant = useCallback((next, snapshot) => {
+    setParticipant(next)
+    if (next?.recordingNoticeVersion !== recordingNoticeVersion) setRoom(snapshot)
+  }, [])
+
   if (!room) return <AudienceLayout>
     <div className="participation-state">
       <span className="participation-state-icon">
@@ -150,14 +169,14 @@ function JoinRoomPage({ code }) {
     </div>
   </AudienceLayout>
 
-  return <AudienceLayout live={Boolean(participant) && room.status === 'LIVE'}>
-    {participant ? <JoinedRoom
+  return <AudienceLayout live={admitted && room.status === 'LIVE'}>
+    {admitted ? <JoinedRoom
         code={code}
         room={room}
         participant={participant}
         finish={finish}
         onStatus={updateStatus}
-        setParticipant={setParticipant}
+        setParticipant={restoreParticipant}
     /> : <>
       <div className="participation-cover">
         <span className="participation-status">
@@ -174,8 +193,11 @@ function JoinRoomPage({ code }) {
       </details>}
 
       <JoinForm
+          key={`${room.roomId}-${participant?.participantId ?? 'new'}`}
           code={code}
           roomId={room.roomId}
+          recordingActive={room.recordingActive}
+          existing={participant}
           onJoined={joined}
           finish={finish}
       />
@@ -283,9 +305,13 @@ function JoinedRoom({ code, room, participant, finish, onStatus, setParticipant 
   </>
 }
 
-function JoinForm({ code, roomId, onJoined, finish }) {
-  const [attempt, setAttempt] = useState(() => loadAttempt(code, roomId))
-  const [nickname, setNickname] = useState(attempt?.nickname ?? '')
+function JoinForm({ code, roomId, recordingActive, existing, onJoined, finish }) {
+  const [attempt, setAttempt] = useState(() => {
+    const saved = loadAttempt(code, roomId)
+    return existing && existing.nickname !== saved?.nickname ? null : saved
+  })
+  const [nickname, setNickname] = useState(existing?.nickname ?? attempt?.nickname ?? '')
+  const [accepted, setAccepted] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -300,7 +326,7 @@ function JoinForm({ code, roomId, onJoined, finish }) {
   async function submit(event) {
     event.preventDefault()
 
-    if (submitting.current || !nickname.trim()) return
+    if (submitting.current || !nickname.trim() || !accepted) return
 
     submitting.current = true
 
@@ -325,11 +351,18 @@ function JoinForm({ code, roomId, onJoined, finish }) {
     }
 
     try {
-      const result = await joinRoom(code, next)
+      const result = await joinRoom(code, next, recordingNoticeVersion)
 
-      if (mounted.current) onJoined(result)
+      if (!mounted.current) return
+      if (result.recordingNoticeVersion === recordingNoticeVersion) onJoined(result)
+      else {
+        setAccepted(false)
+        setAttempt(next)
+        setError('서버에서 동의 기록을 확인하지 못했습니다. 화면을 새로고침해 주세요.')
+      }
     } catch (error) {
       if (!mounted.current) return
+      setAccepted(false)
 
       const reason = endReason(error)
 
@@ -359,6 +392,10 @@ function JoinForm({ code, roomId, onJoined, finish }) {
         clearAttempt(code)
         setAttempt(null)
         setError('닉네임은 공백을 제외하고 1자 이상, 50자 이내로 입력해 주세요.')
+      } else if (error.code === 'INVALID_INPUT') {
+        clearAttempt(code)
+        setAttempt(null)
+        setError('현재 안내로 입장할 수 없습니다. 새로고침 후 안내를 다시 확인해 주세요.')
       } else {
         // 요청 결과가 불확실한 경우 기존 입장 키를 유지한다.
         setNickname(next.nickname)
@@ -374,6 +411,7 @@ function JoinForm({ code, roomId, onJoined, finish }) {
   let label = '입장'
 
   if (attempt) label = attempt.key ? '입장 다시 시도' : '새로 입장'
+  else if (existing) label = '동의하고 다시 참여'
 
   return <form className="participation-join" onSubmit={submit}>
     <label htmlFor="audience-nickname">닉네임</label>
@@ -386,7 +424,7 @@ function JoinForm({ code, roomId, onJoined, finish }) {
         placeholder="강연에서 사용할 이름"
         aria-describedby="nickname-hint"
         value={nickname}
-        readOnly={Boolean(attempt?.key) || busy}
+        readOnly={Boolean(existing || attempt?.key) || busy}
         onChange={event => {
           setNickname(event.target.value)
           setError('')
@@ -395,8 +433,26 @@ function JoinForm({ code, roomId, onJoined, finish }) {
     />
 
     <p id="nickname-hint" className="participation-hint">
-      채팅에 이 이름이 표시됩니다.
+      {existing ? '이 닉네임으로 다시 참여하려면 아래 안내를 확인해 주세요.' : '채팅에 이 이름이 표시됩니다.'}
     </p>
+
+    <section className="participation-consent" aria-labelledby="recording-check-title">
+      <h2 id="recording-check-title">강연 음성 전사</h2>
+      <p id="participation-recording-state" className="participation-recording-state">
+        {recordingActive === true ? '조회 시점에 음성을 전사하고 있습니다.'
+            : recordingActive === false ? '조회 시점에 음성을 전사하고 있지 않습니다.'
+            : '현재 음성 전사 여부를 확인할 수 없습니다.'}
+      </p>
+      <p id="participation-recording-scope">강연자가 전사를 시작하면 강연자 기기의 마이크에 들리는 현장 발언이 텍스트로 저장됩니다. 청중 기기의 마이크는 사용하지 않습니다.</p>
+      <RecordingNotice />
+      <label className="participation-consent-check">
+        <input type="checkbox" checked={accepted} disabled={busy} required autoComplete="off"
+            aria-describedby="participation-recording-state participation-recording-scope"
+            onChange={event => setAccepted(event.target.checked)} />
+        음성 전사와 전사문 저장에 동의합니다.
+      </label>
+      <p className="participation-hint">동의하지 않으면 이 강연방의 채팅과 투표에 참여할 수 없습니다. 현장에 있다면 강연자에게 전사 중지를 요청해 주세요.</p>
+    </section>
 
     {attempt && <p role="status">
       {attempt.key
@@ -409,10 +465,11 @@ function JoinForm({ code, roomId, onJoined, finish }) {
     <button
         className="participation-action"
         type="submit"
-        disabled={busy || !nickname.trim()}
+        disabled={busy || !nickname.trim() || !accepted}
     >
       {busy ? '입장 중' : label}
       <Icon name="arrow-right" size={18} />
     </button>
+    {!busy && <Link className="participation-decline" to="/join">동의하지 않고 나가기</Link>}
   </form>
 }

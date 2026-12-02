@@ -2,6 +2,7 @@ package com.react.stt.service;
 
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
+import com.react.room.RecordingNotice;
 import com.react.stt.dto.SttSessionView;
 import com.react.stt.dto.SttGap;
 import com.react.stt.dto.SttRecordsView;
@@ -51,16 +52,19 @@ public class SttSessionService {
                     endedAt == null ? null : endedAt.toInstant(STT_STORAGE_OFFSET));
         }
     }
-    private record Session(long id, long roomId, String status, LocalDateTime startedAt, LocalDateTime endedAt, String startKey) {
+    private record Session(long id, long roomId, String status, LocalDateTime startedAt, LocalDateTime endedAt, String startKey,
+                           String recordingNoticeVersion) {
         SttSessionView view(String key, String roomStatus) {
             return new SttSessionView(id, roomId, status, startedAt.toInstant(STT_STORAGE_OFFSET),
                     endedAt == null ? null : endedAt.toInstant(STT_STORAGE_OFFSET),
-                    key != null && key.equals(startKey) && "RECORDING".equals(status) && "LIVE".equals(roomStatus));
+                    key != null && key.equals(startKey) && "RECORDING".equals(status) && "LIVE".equals(roomStatus),
+                    recordingNoticeVersion);
         }
     }
 
     private static final String SESSIONS = """
-            SELECT id, lecture_room_id AS room_id, status, started_at, ended_at, start_key FROM stt_sessions WHERE lecture_room_id = ?
+            SELECT id, lecture_room_id AS room_id, status, started_at, ended_at, start_key, recording_notice_version
+            FROM stt_sessions WHERE lecture_room_id = ?
             """;
 
     private static LocalDateTime storageNow() {
@@ -71,25 +75,55 @@ public class SttSessionService {
             SELECT id, stt_session_id, event_key, reason, started_at, ended_at FROM stt_gaps WHERE stt_session_id = ?
             """;
 
-    public StartResult start(long roomId, String email, UUID requestKey) {
-        Room room = lockOwnedRoom(roomId, email);
+    @Transactional(readOnly = true)
+    public boolean recordingActive(long roomId) {
+        return jdbc.sql("SELECT EXISTS(SELECT 1 FROM stt_sessions WHERE lecture_room_id = ? AND status = 'RECORDING')")
+                .param(roomId).query(Boolean.class).single();
+    }
+
+    private Optional<Session> byKey(long roomId, String key) {
+        return jdbc.sql(SESSIONS + "AND start_key = ?").params(roomId, key).query(Session.class).optional();
+    }
+
+    private Optional<Session> activeSession(long roomId) {
+        return jdbc.sql(SESSIONS + "AND status = 'RECORDING'").param(roomId).query(Session.class).optional();
+    }
+
+    @Transactional(readOnly = true)
+    public SttSessionView lookup(long roomId, String email, UUID requestKey) {
+        Room room = ownedRoom(roomId, email, false);
         String key = requestKey.toString();
-        var previous = jdbc.sql(SESSIONS + "AND start_key = ?").params(roomId, key).query(Session.class).optional();
+        return byKey(roomId, key).or(() -> activeSession(roomId))
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND)).view(key, room.status());
+    }
+
+    public StartResult start(long roomId, String email, UUID requestKey, String recordingNoticeVersion) {
+        Room room = lockOwnedRoom(roomId, email);
+        RecordingNotice.requireCurrent(recordingNoticeVersion);
+        String key = requestKey.toString();
+        var previous = byKey(roomId, key);
         if (previous.isPresent()) {
-            return new StartResult(false, previous.get().view(key, room.status()));
+            var session = previous.get();
+            var view = session.view(key, room.status());
+            if (view.canRecord() && !recordingNoticeVersion.equals(session.recordingNoticeVersion())) {
+                jdbc.sql("UPDATE stt_sessions SET recording_notice_version = ?, recording_notice_accepted_at = ? WHERE id = ?")
+                        .params(recordingNoticeVersion, LocalDateTime.now(STT_STORAGE_OFFSET), session.id()).update();
+                view = byKey(roomId, key).orElseThrow().view(key, room.status());
+            }
+            return new StartResult(false, view);
         }
         if (!"LIVE".equals(room.status())) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
-        var active = jdbc.sql(SESSIONS + "AND status = 'RECORDING'").param(roomId).query(Session.class).optional();
+        var active = activeSession(roomId);
         if (active.isPresent()) {
             return new StartResult(false, active.get().view(key, room.status()));
         }
         jdbc.sql("""
-                INSERT INTO stt_sessions(lecture_room_id, start_key, status, started_at)
-                VALUES (?, ?, 'RECORDING', ?)
-                """).params(roomId, key, storageNow()).update();
-        var created = jdbc.sql(SESSIONS + "AND start_key = ?").params(roomId, key).query(Session.class).single();
+                INSERT INTO stt_sessions(lecture_room_id, start_key, status, started_at, recording_notice_version, recording_notice_accepted_at)
+                VALUES (?, ?, 'RECORDING', ?, ?, ?)
+                """).params(roomId, key, storageNow(), recordingNoticeVersion, LocalDateTime.now(STT_STORAGE_OFFSET)).update();
+        var created = byKey(roomId, key).orElseThrow();
         return new StartResult(true, created.view(key, room.status()));
     }
 

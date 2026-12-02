@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 강연자가 이해도 체크를 열고 닫으면 같은 방 청중의 /polls 구독에 바로 POLL_CREATED·POLL_CLOSED 가 온다. */
@@ -106,7 +107,7 @@ class PollLifecycleStompTest extends StompIntegrationTestSupport {
     }
 
     private String participantCookie(LectureRoom target) {
-        var joined = participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         return "PARTICIPANT_SESSION_" + target.getId() + "=" + joined.rawToken();
     }
 

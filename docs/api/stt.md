@@ -57,15 +57,19 @@
 
 세션의 시작·종료 시각은 기존 배포 기준과 동일하게 DB의 `DATETIME`에 고정 오프셋 `+09:00`으로 기록한다. API는 이를 UTC로 반환하며, 진행 중인 세션의 `endedAt`은 `null`이다.
 
-**POST** `/api/v1/rooms/{roomId}/stt/sessions` — HOST, 강연방 소유자 — Request `{ "startKey": "9fad8ee6-dd0b-4402-9817-8da1b7144fe5" }`
+**POST** `/api/v1/rooms/{roomId}/stt/sessions` — HOST, 강연방 소유자 — Request `{ "startKey": "9fad8ee6-dd0b-4402-9817-8da1b7144fe5", "recordingNoticeVersion": "2026-12-02" }`
 
 ```json
-{ "data": { "sttSessionId": 701, "roomId": 10, "status": "RECORDING", "startedAt": "2026-11-17T01:00:02Z", "endedAt": null, "canRecord": true, "serverTime": "2026-11-17T01:00:02.345Z" } }
+{ "data": { "sttSessionId": 701, "roomId": 10, "status": "RECORDING", "startedAt": "2026-12-02T01:00:02Z", "endedAt": null, "canRecord": true, "recordingNoticeVersion": "2026-12-02", "serverTime": "2026-12-02T01:00:02.345Z" } }
 ```
 
 규칙: LIVE 여야 함, 마이크 권한 확인은 프론트에서 수행, 브라우저 Web Speech API 로 STT 시작, 강연방당 동시에 하나의 RECORDING 세션만 허용, 중지 후 재시작하면 새 세션 생성 가능. 엔터티: `stt_sessions`
 
+강연자는 마이크를 켜기 전에 기록 안내를 확인하고 현재 버전 `2026-12-02`를 요청에 포함한다. 서버는 신규 세션에 버전과 동의 시각을 저장한다. 버전의 누락·불일치는 재시도에서도 `400 INVALID_INPUT`을 반환한다. 기존 활성 세션 소유자가 같은 키로 새 버전에 동의하면 그 시점의 서버 시각을 기록한다. 같은 버전 재전송은 동의 시각을 유지한다. 다른 키의 활성 세션 또는 이미 종료된 세션의 동의 내역은 변경하지 않는다.
+
 시작할 때 새 UUID를 만들고 재시도에는 같은 키를 사용한다. 최초 생성은 `201`, 재시도는 기존 세션의 현재 상태와 `200`을 반환한다. 다른 키로 요청했을 때 이미 기록 중이면 `200`, `canRecord: false`를 반환한다. 마이크는 `canRecord: true`일 때만 켠다. 종료된 세션의 시작 키를 재전송해도 재시작하지 않는다.
+
+**POST** `/api/v1/rooms/{roomId}/stt/sessions/lookup` — HOST, 강연방 소유자. 본문으로 `{ "startKey": "<UUID>" }`를 전송한다. 새로고침, 상태 확인, 종료 복구에 사용한다. 같은 키의 세션이 있으면 종료 여부와 관계없이 그 세션을 반환한다. 같은 키가 없으면 현재 기록 중인 세션을 `canRecord=false`로 반환한다. 둘 다 없으면 `404 NOT_FOUND`이다. 성공 응답은 시작 API와 같은 구조다. 동의를 기록하거나 세션을 생성하지 않는다. 이전 배포의 세션에서 `recordingNoticeVersion`은 `null`일 수 있다.
 
 `startedAt`은 세션의 최초 시작 시각이다. `serverTime`은 해당 요청에 응답할 때의 서버 시각(UTC, 밀리초 정밀도)이며, 같은 키로 다시 요청해도 새로 측정한다.
 
@@ -190,7 +194,7 @@ STT가 정상 재시작되면 누락 구간을 닫는다. 종료 시각은 시�
 Request `{ "reason": "MANUAL_STOP" }`
 
 ```json
-{ "data": { "sttSessionId": 701, "roomId": 10, "status": "STOPPED", "startedAt": "2026-11-17T01:00:02Z", "endedAt": "2026-11-17T02:00:00Z", "canRecord": false } }
+{ "data": { "sttSessionId": 701, "roomId": 10, "status": "STOPPED", "startedAt": "2026-12-02T01:00:02Z", "endedAt": "2026-12-02T02:00:00Z", "canRecord": false, "recordingNoticeVersion": "2026-12-02" } }
 ```
 
 규칙: 마지막 확정 전사 결과 저장 후 종료, `MANUAL_STOP`은 `STOPPED`, 복구 불가능한 오류인 `ERROR`는 `ERROR`로 저장한다. 중복 종료 시 최초 종료 상태와 시각을 반환한다, `reason` 은 ERD 에 저장 컬럼이 없는 참고 입력.

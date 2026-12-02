@@ -16,8 +16,8 @@ import java.time.ZoneId;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class User {
 
-    public static final String TERMS_VERSION = "2026-11-30";
-    public static final String PRIVACY_VERSION = "2026-11-30";
+    public static final String TERMS_VERSION = "2026-12-02";
+    public static final String PRIVACY_VERSION = "2026-12-02";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

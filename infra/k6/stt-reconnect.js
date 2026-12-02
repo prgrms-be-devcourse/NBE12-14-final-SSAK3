@@ -249,7 +249,7 @@ export function teardown(firstBaseline) {
     const live = baseline(room);
 
     // After timing the normal flush, race a final write against room closure in just this room.
-    const probe = http.post(c.sessions, JSON.stringify({ startKey: room.startKey }), c.params('stt_session_probe'));
+    const probe = http.post(c.sessions + '/lookup', JSON.stringify({ startKey: room.startKey }), c.params('stt_session_probe'));
     assert(probe.status === 200 && probe.json('data.sttSessionId') === room.sessionId && probe.json('data.canRecord'),
         'existing recording session is active');
     const gapBody = { startKey: room.startKey, eventKey: 'end-gap', reason: 'ERROR', startedAt: probe.json('data.serverTime') };

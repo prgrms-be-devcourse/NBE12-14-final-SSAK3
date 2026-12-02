@@ -174,12 +174,15 @@ Response — 200 OK
     "title": "Redis 실습 강연",
     "description": "Redis와 MySQL의 역할을 알아봅니다.",
     "status": "READY",
-    "canJoin": true
+    "canJoin": true,
+    "recordingActive": false
   }
 }
 ```
 
 규칙: READY·LIVE 에서는 `canJoin=true`, ENDED 에서는 `canJoin=false`, 비공개 관리 정보는 반환하지 않음. 오류: `404 INVALID_JOIN_CODE`
+
+`recordingActive`는 조회 시점에 해당 방에 `RECORDING` 상태의 STT 세션이 있으면 `true`다. 입장 화면은 이 값으로 현재 발언 기록이 진행 중인지 안내한다.
 
 `canJoin`은 강연방의 상태를 기준으로 반환한다. `true`가 신규 청중의 정원 확보를 보장하는 것은 아니며, 실제 정원은 신규 청중 입장 요청 시 검증한다. 정원에 도달한 경우에도 유효한 기존 참여자의 재입장은 허용한다.
 
@@ -290,7 +293,7 @@ Request Headers
 Request
 
 ```json
-{ "nickname": "청중A" }
+{ "nickname": "청중A", "recordingNoticeVersion": "2026-12-02" }
 ```
 
 Response — 최초 입장 시 201 Created
@@ -302,7 +305,8 @@ Response — 최초 입장 시 201 Created
     "roomId": 10,
     "nickname": "청중A",
     "roomStatus": "LIVE",
-    "joinedAt": "2026-11-17T01:00:10Z"
+    "joinedAt": "2026-12-02T01:00:10Z",
+    "recordingNoticeVersion": "2026-12-02"
   }
 }
 ```
@@ -315,6 +319,8 @@ Set-Cookie: PARTICIPANT_SESSION_10=<token>; HttpOnly; Secure; SameSite=Lax; Path
 
 규칙:
 
+- 청중은 입장 전에 발언 기록 안내를 읽고 동의한 버전을 전송한다. 서버는 현재 버전 `2026-12-02`와 서버에서 측정한 동의 시각을 참여자 기록에 저장한다. 같은 버전의 재전송은 최초 동의 시각을 유지한다.
+- 기존 쿠키 또는 동일 입장 키로 동의하면 원래 참여자에게 기록한다. 이전 배포에서 수집하지 않은 버전과 동의 시각은 `null`이다.
 - 회원가입 없이 QR 링크와 닉네임으로 입장한다.
 - 동일 닉네임을 사용하는 서로 다른 참여자를 허용한다.
 - 참여자 ID와 인증 토큰은 서버에서 생성한다.
@@ -355,7 +361,7 @@ Set-Cookie: PARTICIPANT_SESSION_10=<token>; HttpOnly; Secure; SameSite=Lax; Path
 오류:
 
 - `400 INVALID_NICKNAME`: 닉네임이 올바르지 않음
-- `400 INVALID_INPUT`: 신규 입장 키 누락 또는 형식 오류
+- `400 INVALID_INPUT`: 신규 입장 키 누락·형식 오류 또는 기록 안내 버전 누락·불일치
 - `404 INVALID_JOIN_CODE`: 유효하지 않은 강연 참여 코드
 - `409 ROOM_ENDED`: 종료된 강연에 신규 입장 시도
 - `409 CONFLICT`: 만료된 입장 키 재사용
@@ -375,10 +381,13 @@ Response — 200 OK
     "participantId": 101,
     "roomId": 10,
     "nickname": "청중A",
-    "joinedAt": "2026-11-17T01:00:10Z"
+    "joinedAt": "2026-12-02T01:00:10Z",
+    "recordingNoticeVersion": "2026-12-02"
   }
 }
 ```
+
+`recordingNoticeVersion`이 현재 버전이면 기존 세션을 복원한다. READY·LIVE 방에서 이 값이 `null`이거나 이전 버전이면 안내를 다시 표시하고 동의 후 같은 방 쿠키로 입장 요청을 보낸다. 조회만으로는 동의를 기록하지 않는다.
 
 규칙: 새로고침 후 기존 참여 정보 확인, 참여자 식별 정보로 중복 집계 방지, 다른 강연방의 참여자로 인증되지 않음. 요청에 포함된 해당 방의 `PARTICIPANT_SESSION_{roomId}` 쿠키를 검증한다.
 

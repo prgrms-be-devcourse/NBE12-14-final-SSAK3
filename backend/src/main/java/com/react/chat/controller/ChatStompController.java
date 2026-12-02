@@ -6,6 +6,7 @@ import com.react.chat.dto.ChatMessageView;
 import com.react.chat.dto.ChatSendRequest;
 import com.react.chat.service.ChatBroadcastBatcher;
 import com.react.chat.service.ChatMessageService;
+import com.react.chat.service.ChatSendRateLimitService;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
 import com.react.global.monitoring.ChatMessageMetrics;
@@ -31,6 +32,7 @@ public class ChatStompController {
     private static final String ATTEMPT_HEADER = "X-Chat-Attempt";
     private final StompActorResolver actors;
     private final ChatMessageService messages;
+    private final ChatSendRateLimitService rateLimit;
     private final ChatBroadcastBatcher batcher;
     private final ChatMessageMetrics metrics;
 
@@ -40,6 +42,10 @@ public class ChatStompController {
                      SimpMessageHeaderAccessor headers) {
         StompActor actor = actors.resolveChat(roomId, headers);
         String attempt = attempt(headers);
+        // 청중만 전송 횟수를 제한한다. 넘으면 DB 에 닿기 전에 거절한다.
+        if (actor.type() != StompActor.Type.HOST) {
+            rateLimit.acquire(roomId, actor.id());
+        }
         ChatMessageView saved = actor.type() == StompActor.Type.HOST
                 ? messages.saveFromHost(roomId, actor.id(), request.content(), attempt)
                 : messages.saveFromParticipant(roomId, actor.id(), request.content(), attempt);

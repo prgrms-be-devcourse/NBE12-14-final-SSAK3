@@ -276,7 +276,7 @@ export function participant(preparation) {
     joinParams.headers['Idempotency-Key'] = crypto.randomUUID();
     const nickname = 'mix-' + index;
     const join = http.post(api + '/public/rooms/' + room.joinCode + '/participants',
-        JSON.stringify({ nickname }), joinParams);
+        JSON.stringify({ nickname, recordingNoticeVersion: '2026-12-02' }), joinParams);
     const member = data(join, 201, 'audience join');
     if (!member) return;
     if (member.roomId !== room.roomId || member.nickname !== nickname) throw new Error('Incorrect participant');
@@ -374,7 +374,7 @@ async function openScaledMember(room, roomIndex, index, run) {
     const join = params('mixed_join', token);
     join.headers['Idempotency-Key'] = crypto.randomUUID();
     const joined = await request('POST', '/public/rooms/' + room.joinCode + '/participants',
-        'mixed_join', JSON.stringify({ nickname }), join);
+        'mixed_join', JSON.stringify({ nickname, recordingNoticeVersion: '2026-12-02' }), join);
     const member = data(joined, 201, 'audience join');
     if (!member || member.roomId !== room.roomId || member.nickname !== nickname) {
         throw new Error('Could not prepare audience identity');
