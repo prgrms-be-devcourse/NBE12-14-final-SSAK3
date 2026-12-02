@@ -13,11 +13,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class AiQuestionGroupService {
     private static final ZoneOffset STORAGE_OFFSET = ZoneOffset.ofHours(9);
+    private static final Set<String> ACTION_REQUIRED_CATEGORIES = Set.of("QUESTION", "REQUEST", "MIXED");
     private final AiQuestionGroupRepository repository;
 
     @Transactional(readOnly = true)
@@ -30,7 +32,8 @@ public class AiQuestionGroupService {
         if (cursor != null) {
             var cursorGroup = repository.findGroup(roomId, cursor)
                     .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_INPUT));
-            if (!"QUESTION".equals(cursorGroup.category()) || cursorGroup.analysisStatus() != AiAnalysisStatus.COMPLETED) {
+            if (!isActionRequiredCategory(cursorGroup.category())
+                    || cursorGroup.analysisStatus() != AiAnalysisStatus.COMPLETED) {
                 throw new BusinessException(ErrorCode.INVALID_INPUT);
             }
         }
@@ -46,7 +49,7 @@ public class AiQuestionGroupService {
         long hostId = requireOwner(roomId, hostEmail);
         var before = repository.findGroup(roomId, topicGroupId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (!"QUESTION".equals(before.category()) || before.analysisStatus() != AiAnalysisStatus.COMPLETED) {
+        if (!isActionRequiredCategory(before.category()) || before.analysisStatus() != AiAnalysisStatus.COMPLETED) {
             throw new BusinessException(ErrorCode.CONFLICT);
         }
         repository.changeAnswerStatus(roomId, topicGroupId, hostId, answered);
@@ -62,12 +65,16 @@ public class AiQuestionGroupService {
         return owner.id();
     }
 
+    private boolean isActionRequiredCategory(String category) {
+        return ACTION_REQUIRED_CATEGORIES.contains(category);
+    }
+
     private AiQuestionGroupView view(AiQuestionGroupRepository.QuestionGroup group) {
         return view(group, group.answeredAt());
     }
 
     private AiQuestionGroupView view(AiQuestionGroupRepository.QuestionGroup group, LocalDateTime answeredAt) {
-        return new AiQuestionGroupView(group.topicGroupId(), group.analysisId(), group.topic(), group.summary(),
+        return new AiQuestionGroupView(group.topicGroupId(), group.analysisId(), group.topic(), group.summary(), group.category(),
                 group.messageCount(), instant(group.windowEndAt()),
                 answeredAt == null ? "UNANSWERED" : "ANSWERED", instant(answeredAt));
     }

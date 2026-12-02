@@ -36,7 +36,7 @@ class AiQuestionGroupIntegrationTest {
     @Autowired AiQuestionGroupService service;
     @Autowired AiQuestionGroupRepository questions;
     String email;
-    long room, otherRoom, group, mixed, opinion, otherGroup, analysis, pendingGroup;
+    long room, otherRoom, group, request, mixed, opinion, otherGroup, analysis, pendingGroup;
 
     @BeforeEach
     void setUp() {
@@ -49,6 +49,7 @@ class AiQuestionGroupIntegrationTest {
         otherRoom = room(other, "other-" + key, "LIVE");
         analysis = analysis(room);
         group = group(analysis, "QUESTION", "첫 질문");
+        request = group(analysis, "REQUEST", "예제 요청");
         mixed = group(analysis, "MIXED", "Redis를 꼭 도입해야 하나요? 의견도 궁금합니다.");
         opinion = group(analysis, "OPINION", "의견");
         pendingGroup = group(analysis(room, "PENDING"), "QUESTION", "진행 중 질문");
@@ -59,7 +60,9 @@ class AiQuestionGroupIntegrationTest {
     void 완료_취소_중복_목록_및_기존_조회를_검증한다() throws Exception {
         String path = path(room, group);
         mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room).with(host()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(group));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(group))
+                .andExpect(jsonPath("$.data.questionGroups[0].category").value("QUESTION"));
         for (int i = 0; i < 2; i++) mvc.perform(put(path).with(host()).with(csrf())
                 .contentType("application/json").content("{\"answered\":true}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.answerStatus").value("ANSWERED"));
@@ -98,17 +101,38 @@ class AiQuestionGroupIntegrationTest {
     }
 
     @Test
-    void MIXED_그룹은_완료_분석에_저장되고_완료_이벤트에는_포함될_수_있지만_DASH_09_질문_목록과_답변_완료_대상에서는_제외된다() throws Exception {
+    void QUESTION_REQUEST_MIXED_그룹은_질문_및_요청_목록과_상태_변경_대상에_포함되고_실제_category를_반환한다() throws Exception {
         var unanswered = service.list(room, email, "UNANSWERED", 20, null);
         assertThat(unanswered.questionGroups()).extracting(item -> item.topicGroupId())
-                .containsExactly(group)
-                .doesNotContain(mixed);
+                .containsExactly(group, request, mixed)
+                .doesNotContain(opinion);
+        assertThat(unanswered.questionGroups()).extracting(item -> item.category())
+                .containsExactly("QUESTION", "REQUEST", "MIXED");
 
         mvc.perform(put(path(room, mixed)).with(host()).with(csrf()).contentType("application/json")
                         .content("{\"answered\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("MIXED"))
+                .andExpect(jsonPath("$.data.answerStatus").value("ANSWERED"));
+        mvc.perform(put(path(room, request)).with(host()).with(csrf()).contentType("application/json")
+                        .content("{\"answered\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("REQUEST"))
+                .andExpect(jsonPath("$.data.answerStatus").value("ANSWERED"));
+        mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room).param("answerStatus", "ANSWERED").with(host()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(request))
+                .andExpect(jsonPath("$.data.questionGroups[0].category").value("REQUEST"))
+                .andExpect(jsonPath("$.data.questionGroups[1].topicGroupId").value(mixed))
+                .andExpect(jsonPath("$.data.questionGroups[1].category").value("MIXED"));
+        mvc.perform(put(path(room, mixed)).with(host()).with(csrf()).contentType("application/json")
+                        .content("{\"answered\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.category").value("MIXED"))
+                .andExpect(jsonPath("$.data.answerStatus").value("UNANSWERED"));
+        mvc.perform(put(path(room, opinion)).with(host()).with(csrf()).contentType("application/json")
+                        .content("{\"answered\":true}"))
                 .andExpect(status().isConflict());
-        assertThat(jdbc.sql("SELECT answered_at FROM ai_topic_groups WHERE id=?").param(mixed)
-                .query(java.time.LocalDateTime.class).optional()).isEmpty();
     }
 
     @Test
@@ -136,7 +160,7 @@ class AiQuestionGroupIntegrationTest {
     }
 
     @Test
-    void 질문_목록은_오래된_순서로_커서를_이어가고_상태별로_나뉜다() throws Exception {
+    void 질문_및_요청_목록은_오래된_순서로_커서를_이어가고_상태별로_나뉜다() throws Exception {
         long second = group(analysis, "QUESTION", "두 번째 질문");
         mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room).param("limit", "1").with(host()))
                 .andExpect(status().isOk())
@@ -144,6 +168,18 @@ class AiQuestionGroupIntegrationTest {
                 .andExpect(jsonPath("$.data.nextCursor").value(group));
         mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room)
                 .param("limit", "1").param("cursor", Long.toString(group)).with(host()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(request))
+                .andExpect(jsonPath("$.data.questionGroups[0].category").value("REQUEST"))
+                .andExpect(jsonPath("$.data.nextCursor").value(request));
+        mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room)
+                .param("limit", "1").param("cursor", Long.toString(request)).with(host()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(mixed))
+                .andExpect(jsonPath("$.data.questionGroups[0].category").value("MIXED"))
+                .andExpect(jsonPath("$.data.nextCursor").value(mixed));
+        mvc.perform(get("/api/v1/rooms/{room}/ai/question-groups", room)
+                .param("limit", "1").param("cursor", Long.toString(mixed)).with(host()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.questionGroups[0].topicGroupId").value(second))
                 .andExpect(jsonPath("$.data.nextCursor").doesNotExist());
