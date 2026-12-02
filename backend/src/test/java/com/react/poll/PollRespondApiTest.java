@@ -32,6 +32,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -247,7 +248,7 @@ class PollRespondApiTest {
                 .with(csrf())
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("nickname", "청중")))).andReturn();
+                .content(json.writeValueAsString(Map.of("nickname", "청중", "recordingNoticeVersion", CURRENT_VERSION)))).andReturn();
         assertThat(result.getResponse().getStatus()).isEqualTo(201);
         String name = "PARTICIPANT_SESSION_" + roomId;
         String first = result.getResponse().getHeader(HttpHeaders.SET_COOKIE).split(";", 2)[0];

@@ -55,7 +55,7 @@ def prepare_room():
     if room["roomId"] != room_id or room["status"] != "LIVE":
         raise RuntimeError("The new lecture room did not start.")
     key = str(uuid.uuid4())
-    session = request(f"/rooms/{room_id}/stt/sessions", "POST", {"startKey": key}, csrf)
+    session = request(f"/rooms/{room_id}/stt/sessions", "POST", {"startKey": key, "recordingNoticeVersion": "2026-12-02"}, csrf)
     observed_at_ms = time.time_ns() // 1_000_000
     if session["roomId"] != room_id or session["status"] != "RECORDING" or not session["canRecord"]:
         raise RuntimeError("The owner did not acquire the STT session.")

@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -49,7 +50,8 @@ class StompParticipantExpiryIntegrationTest
                 room.getJoinCode(),
                 "청중A",
                 UUID.randomUUID().toString(),
-                Map.of()
+                Map.of(),
+                CURRENT_VERSION
         );
 
         String cookie =

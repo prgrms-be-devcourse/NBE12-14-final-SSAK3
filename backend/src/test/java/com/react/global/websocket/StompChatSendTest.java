@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 채팅 전송: 작성자는 쿠키·로그인으로 서버가 정하고, 본문에서는 content 만 읽어 저장한다. */
@@ -30,7 +31,7 @@ class StompChatSendTest extends StompIntegrationTestSupport {
 
     @Test
     void 본인_방에_청중으로_입장한_강연자는_청중_이름으로_보낼_수_있다() throws Exception {
-        var joined = participants.join(room.getJoinCode(), "청중A", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(room.getJoinCode(), "청중A", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         StompSession session = client.connect(StompTestClient.ALLOWED_ORIGIN,
                 loginCookies(hostEmail) + "; PARTICIPANT_SESSION_" + room.getId() + "=" + joined.rawToken());
 
@@ -61,7 +62,7 @@ class StompChatSendTest extends StompIntegrationTestSupport {
 
     @Test
     void 본문에_가짜_작성자를_적어도_무시하고_쿠키로_확인한_사람이_작성자다() throws Exception {
-        var joined = participants.join(room.getJoinCode(), "청중A", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(room.getJoinCode(), "청중A", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         StompSession session = client.connect(StompTestClient.ALLOWED_ORIGIN,
                 "PARTICIPANT_SESSION_" + room.getId() + "=" + joined.rawToken());
 
@@ -373,7 +374,7 @@ class StompChatSendTest extends StompIntegrationTestSupport {
     }
 
     private Joined join(LectureRoom target, String nickname) {
-        var joined = participants.join(target.getJoinCode(), nickname, UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(target.getJoinCode(), nickname, UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         return new Joined("PARTICIPANT_SESSION_" + target.getId() + "=" + joined.rawToken(),
                 joined.response().participantId());
     }

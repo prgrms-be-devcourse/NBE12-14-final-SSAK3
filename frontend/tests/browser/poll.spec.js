@@ -339,6 +339,7 @@ test('청중은 응답 제출, 선택 변경, 새로고침 복원, 마감을 확
                 roomId: 42,
                 participantId: 7,
                 nickname: '테스트 청중',
+                recordingNoticeVersion: '2026-12-02',
                 joinedAt: '2026-11-21T01:00:00Z',
             })
         }

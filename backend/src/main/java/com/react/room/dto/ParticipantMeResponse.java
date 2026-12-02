@@ -6,6 +6,7 @@ public record ParticipantMeResponse(
         Long participantId,
         Long roomId,
         String nickname,
-        Instant joinedAt
+        Instant joinedAt,
+        String recordingNoticeVersion
 ) {
 }

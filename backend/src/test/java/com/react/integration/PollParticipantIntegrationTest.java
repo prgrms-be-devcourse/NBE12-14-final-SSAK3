@@ -33,6 +33,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -118,7 +119,7 @@ class PollParticipantIntegrationTest {
                             String tokenHash = UUID.randomUUID().toString().replace("-", "").repeat(2);
 
                             ParticipantJoinWriteService.SaveResult saved =
-                                    joinWriteService.saveIfAbsent(roomId, "신규 청중", tokenHash);
+                                    joinWriteService.saveIfAbsent(roomId, "신규 청중", tokenHash, CURRENT_VERSION);
 
                             assertThat(saved.created()).isTrue();
 
@@ -201,7 +202,7 @@ class PollParticipantIntegrationTest {
     }
 
     private LectureParticipantService.JoinResult join(String nickname) {
-        return participants.join(joinCode, nickname, UUID.randomUUID().toString(), Map.of());
+        return participants.join(joinCode, nickname, UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
     }
 
     private void assertClosedResult(long total, long responded, long unresponded) {

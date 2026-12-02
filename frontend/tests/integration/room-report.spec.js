@@ -18,7 +18,7 @@ async function recordSpeech(api, roomId, transcript) {
   const headers = { [headerName]: token }
   const startKey = randomUUID()
   const base = `/api/v1/rooms/${roomId}/stt/sessions`
-  const started = await api.post(base, { headers, data: { startKey } })
+  const started = await api.post(base, { headers, data: { startKey, recordingNoticeVersion: '2026-12-02' } })
   expect(started.status()).toBe(201)
   const { sttSessionId, serverTime } = (await started.json()).data
   const saved = await api.post(`${base}/${sttSessionId}/segments`, {

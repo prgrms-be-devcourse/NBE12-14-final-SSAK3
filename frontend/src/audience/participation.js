@@ -24,11 +24,11 @@ export async function readParticipation(code, recheckMissingSession = false) {
   }
 }
 
-export function joinRoom(code, attempt) {
+export function joinRoom(code, attempt, recordingNoticeVersion) {
   return request(`${publicPath(code)}/participants`, {
     method: 'POST',
     headers: { 'Idempotency-Key': attempt.key },
-    body: { nickname: attempt.nickname },
+    body: { nickname: attempt.nickname, recordingNoticeVersion },
   })
 }
 

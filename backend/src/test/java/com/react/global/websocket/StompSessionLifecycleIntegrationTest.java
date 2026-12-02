@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -37,7 +38,7 @@ class StompSessionLifecycleIntegrationTest
         String email = "withdraw-" + UUID.randomUUID() + "@example.com";
         var owner = newHost(email);
         var room = newRoom(owner, "준비 중 강연");
-        var joined = participants.join(room.getJoinCode(), "대기자", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(room.getJoinCode(), "대기자", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         String first = loginCookies(email);
         String second = loginCookies(email);
         StompSession host = client.connect(StompTestClient.ALLOWED_ORIGIN, second);

@@ -2,7 +2,9 @@ import { expect, test } from '@playwright/test'
 
 const invitation = '/join/WORKSHOP'
 const roomId = 42
-const participant = { roomId, participantId: 7, nickname: '다은', joinedAt: '2026-11-21T01:00:00Z' }
+const noticeVersion = '2026-12-02'
+const consent = page => page.getByRole('checkbox', { name: '음성 전사와 전사문 저장에 동의합니다.' })
+const participant = { roomId, participantId: 7, nickname: '다은', joinedAt: '2026-11-21T01:00:00Z', recordingNoticeVersion: noticeVersion }
 const waiting = page => page.getByRole('heading', { name: '강연 시작 대기 중' })
 const live = page => page.getByRole('heading', { name: '강연 진행 중' })
 const retryJoin = page => page.getByRole('button', { name: '입장 다시 시도' })
@@ -11,7 +13,7 @@ async function setup(page, room = { id: roomId, code: 'WORKSHOP' }) {
   const base = `/api/v1/rooms/${room.id}`
   const publicRoom = `/api/v1/public/rooms/${room.code}`
   const topic = `/topic/rooms/${room.id}/status`
-  const state = { status: 'READY', hasSession: false, participant: { ...participant, roomId: room.id }, messages: [], joinResult: 'created', posts: [], subscriptions: [],
+  const state = { status: 'READY', recordingActive: false, hasSession: false, participant: { ...participant, roomId: room.id }, messages: [], joinResult: 'created', posts: [], subscriptions: [],
     csrfReads: 0, csrfFailures: 0 }
   await page.route('**/api/v1/**', route => {
     const request = route.request()
@@ -28,7 +30,7 @@ async function setup(page, room = { id: roomId, code: 'WORKSHOP' }) {
     }
     if (path === publicRoom) {
       if (state.status === 'deleted') return fail(404, 'INVALID_JOIN_CODE')
-      return ok({ roomId: room.id, title: '오후 워크숍', status: state.status, canJoin: state.status !== 'ENDED' })
+      return ok({ roomId: room.id, title: '오후 워크숍', status: state.status, canJoin: state.status !== 'ENDED', recordingActive: state.recordingActive })
     }
     if (path === `${base}/participants/me`) {
       return state.hasSession ? ok(state.participant) : fail(401, 'UNAUTHENTICATED')
@@ -47,6 +49,9 @@ async function setup(page, room = { id: roomId, code: 'WORKSHOP' }) {
       state.posts.push({ key: request.headers()['idempotency-key'], ...request.postDataJSON() })
       if (state.joinResult === 'lost') return route.abort()
       if (state.joinResult === 'expired') return fail(409, 'CONFLICT')
+      if (state.joinResult === 'invalid') return fail(400, 'INVALID_INPUT')
+      expect(request.postDataJSON().recordingNoticeVersion).toBe(noticeVersion)
+      state.participant.recordingNoticeVersion = request.postDataJSON().recordingNoticeVersion
       state.hasSession = true
       return ok({ ...state.participant, roomStatus: state.status }, 201)
     }
@@ -75,6 +80,7 @@ async function setup(page, room = { id: roomId, code: 'WORKSHOP' }) {
 
 async function submitNickname(page) {
   await page.getByLabel('닉네임').fill(participant.nickname)
+  await consent(page).check()
   await page.getByRole('button', { name: '입장', exact: true }).click()
 }
 
@@ -107,6 +113,80 @@ async function waitForConnection(page, state) {
   return state.subscriptions.at(-1)
 }
 
+test('전사 중인 방은 입장 전에 알리고, 동의하지 않고 나가면 참여 요청을 보내지 않는다', async ({ page }) => {
+  const state = await setup(page)
+  state.status = 'LIVE'
+  state.recordingActive = true
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto(invitation)
+  await page.getByLabel('닉네임').fill('참여자')
+  const join = page.getByRole('button', { name: '입장', exact: true })
+  await expect(page.getByText('조회 시점에 음성을 전사하고 있습니다.')).toBeVisible()
+  await expect(page.getByText(/동의하지 않으면 이 강연방의 채팅과 투표에 참여할 수 없습니다/)).toBeVisible()
+  await expect(consent(page)).not.toBeChecked()
+  await expect(join).toBeDisabled()
+  await page.getByText('음성 전사·저장 안내', { exact: true }).click()
+  await expect(page.getByText('어떤 음성이 기록되나요?')).toBeVisible()
+  await consent(page).check()
+  await expect(join).toBeEnabled()
+  await consent(page).uncheck()
+  await expect(join).toBeDisabled()
+  await page.getByRole('link', { name: '동의하지 않고 나가기' }).click()
+  await expect(page).toHaveURL('/join')
+  expect(state.posts).toHaveLength(0)
+})
+
+test('이전 안내로 입장한 기존 참여자도 현재 안내에 동의해야 같은 닉네임으로 복귀한다', async ({ page }) => {
+  const state = await setup(page)
+  state.hasSession = true
+  state.participant.recordingNoticeVersion = null
+  delete state.recordingActive
+  await page.goto(invitation)
+  const join = page.getByRole('button', { name: '동의하고 다시 참여' })
+  await expect(page.getByText('현재 음성 전사 여부를 확인할 수 없습니다.')).toBeVisible()
+  await expect(page.getByLabel('닉네임')).toHaveValue(participant.nickname)
+  await expect(page.getByLabel('닉네임')).not.toBeEditable()
+  await expect(consent(page)).not.toBeChecked()
+  await expect(join).toBeDisabled()
+  expect(state.posts).toHaveLength(0)
+  await consent(page).check()
+  await join.click()
+  await expect(waiting(page)).toBeVisible()
+  await page.reload()
+  await expect(waiting(page)).toBeVisible()
+  expect(state.posts).toHaveLength(1)
+  expect(state.posts[0]).toMatchObject({ nickname: participant.nickname, recordingNoticeVersion: noticeVersion })
+})
+
+test('브라우저 복원이나 다른 강연으로 이동한 뒤에는 화면에서 선택했던 동의를 재사용하지 않는다', async ({ page }) => {
+  const state = await setup(page)
+  await page.goto(invitation)
+  await page.getByLabel('닉네임').fill('청중')
+  await consent(page).check()
+
+  state.recordingActive = true
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  await expect(page.getByText('조회 시점에 음성을 전사하고 있습니다.')).toBeVisible()
+  await expect(consent(page)).not.toBeChecked()
+  await consent(page).check()
+  const next = await setup(page, { id: 73, code: 'NEXT' })
+  await page.goto('/join/NEXT')
+  await expect(consent(page)).not.toBeChecked()
+  expect(state.posts).toHaveLength(0)
+  expect(next.posts).toHaveLength(0)
+})
+
+test('서버가 안내 버전을 거절하면 입장을 중단하고 최신 안내를 다시 읽도록 한다', async ({ page }) => {
+  const state = await setup(page)
+  state.joinResult = 'invalid'
+  await page.goto(invitation)
+  await expect(page.getByText('조회 시점에 음성을 전사하고 있지 않습니다.')).toBeVisible()
+  await submitNickname(page)
+  await expect(page.getByRole('alert')).toContainText('새로고침 후 안내를 다시 확인')
+  await expect(consent(page)).not.toBeChecked()
+  await expect(waiting(page)).toHaveCount(0)
+})
+
 test('입장 응답 유실 시 새로고침 후 같은 키로 재시도하고, 키가 만료되면 새로 입장할 때만 교체한다', async ({ page }) => {
   const state = await setup(page)
   state.joinResult = 'lost'
@@ -116,12 +196,15 @@ test('입장 응답 유실 시 새로고침 후 같은 키로 재시도하고, �
   const first = state.posts[0]
   expect(first.key).toMatch(/^[0-9a-f-]{36}$/i)
   expect(first.nickname).toBe('다은')
+  expect(first.recordingNoticeVersion).toBe(noticeVersion)
 
   await page.reload()
   await expect(retryJoin(page)).toBeVisible()
   await expect(page.getByLabel('닉네임')).toHaveValue('다은')
   expect(state.posts).toHaveLength(1)
   state.joinResult = 'expired'
+  await expect(retryJoin(page)).toBeDisabled()
+  await consent(page).check()
   await retryJoin(page).click()
   const joinAgain = page.getByRole('button', { name: '새로 입장' })
   await expect(joinAgain).toBeVisible()
@@ -133,6 +216,8 @@ test('입장 응답 유실 시 새로고침 후 같은 키로 재시도하고, �
   expect(state.posts).toHaveLength(2)
   state.status = 'LIVE'
   state.joinResult = 'created'
+  await expect(joinAgain).toBeDisabled()
+  await consent(page).check()
   await joinAgain.click()
   await expect(live(page)).toBeVisible()
   expect(state.posts).toHaveLength(3)

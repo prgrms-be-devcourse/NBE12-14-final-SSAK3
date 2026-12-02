@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { installTestSpeech } from '../browser/stt-fixture.js'
+import { confirmRecording, installTestSpeech } from '../browser/stt-fixture.js'
 import { createRoom } from './helpers.js'
 
 // 강연 생성 → 청중 입장 → 발언·채팅·투표 → 종료 → 종료 후 차단과 기록 보존을 한 번에 확인한다.
@@ -14,6 +14,7 @@ test('강연을 종료하면 새 응답은 막히고 그때까지의 발언·채
     // 청중이 대기실에 입장한 뒤 강연이 시작된다.
     await audience.goto(room.invitation)
     await audience.getByLabel('닉네임').fill('청중 하나')
+    await audience.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
     await audience.getByRole('button', { name: '입장', exact: true }).click()
     await expect(audience.getByRole('heading', { name: '강연 시작 대기 중' })).toBeVisible()
     await host.getByRole('button', { name: '강연 시작', exact: true }).click()
@@ -24,6 +25,7 @@ test('강연을 종료하면 새 응답은 막히고 그때까지의 발언·채
     const segmentSaved = host.waitForResponse(response => response.request().method() === 'POST'
       && new URL(response.url()).pathname.startsWith(sttPath) && response.url().endsWith('/segments'))
     await host.getByRole('button', { name: '녹음 시작', exact: true }).click()
+    await confirmRecording(host)
     await expect(host.locator('.stt-live')).toHaveText('인식 중')
     await host.evaluate(text => window.testSpeech.emit(text), speech)
     expect((await segmentSaved).status()).toBe(201)
@@ -35,7 +37,8 @@ test('강연을 종료하면 새 응답은 막히고 그때까지의 발언·채
     await expect(chat(host).getByText(question, { exact: true })).toBeVisible()
 
     // 강연자가 투표를 열고 청중이 응답한다.
-    const hostPoll = host.locator('.room-poll')
+    await host.getByRole('button', { name: '투표 만들기', exact: true }).click()
+    const hostPoll = host.getByRole('dialog', { name: '투표 및 결과' })
     await hostPoll.getByLabel('투표 질문').fill('어떤 예제가 더 필요한가요?')
     await hostPoll.getByLabel('선택지 1').fill('결제 예제')
     await hostPoll.getByLabel('선택지 2').fill('예약 예제')
@@ -45,11 +48,12 @@ test('강연을 종료하면 새 응답은 막히고 그때까지의 발언·채
     const created201 = await created
     expect(created201.status()).toBe(201)
     const { pollId, options } = (await created201.json()).data
+    await hostPoll.getByRole('button', { name: '닫기', exact: true }).click()
 
     const audiencePoll = audience.locator('.participation-poll')
     await audiencePoll.getByRole('radio', { name: '결제 예제' }).check()
-    await audiencePoll.getByRole('button', { name: '응답 제출' }).click()
-    await expect(audiencePoll.getByText('선택이 저장되었습니다.', { exact: false })).toBeVisible()
+    await audiencePoll.getByRole('button', { name: '투표 완료', exact: true }).click()
+    await expect(audiencePoll.getByText('응답이 정상적으로 저장되었습니다.', { exact: true })).toBeVisible()
 
     // 강연을 종료하면 청중은 참여 종료 화면으로 이동하고 채팅 입력은 사라진다.
     await host.getByRole('button', { name: '강연 종료', exact: true }).click()

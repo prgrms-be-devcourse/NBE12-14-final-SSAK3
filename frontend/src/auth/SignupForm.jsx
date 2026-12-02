@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Icon } from '../ui/Icon.jsx'
 import { validateAuth } from './validation.js'
 import { request } from '../stt/api.js'
+import { RecordingNotice } from '../stt/RecordingNotice.jsx'
 import './signup.css'
 
-export const signupTermsVersion = '2026-11-30'
+export const signupTermsVersion = '2026-12-02'
 
 function emailRequestError(error, fallback) {
   if (error.status === 429) return '요청이 많습니다. 잠시 후 다시 시도해 주세요.'
@@ -17,12 +18,12 @@ const terms = [
   {
     key: 'service',
     title: '서비스 이용약관',
-    content: '강연자는 RE:ACT에서 강연방을 만들고 청중의 질문과 투표를 관리할 수 있습니다. 강연방에 공유할 권한이 있는 자료를 사용하고, 다른 사람의 개인정보를 허락 없이 공개하지 않아야 합니다.',
+    content: '강연자는 RE:ACT에서 강연방을 만들고 청중의 질문과 투표를 관리할 수 있습니다. 강연방에 공유할 권한이 있는 자료를 사용하고, 다른 사람의 개인정보를 허락 없이 공개하지 않아야 합니다. 음성 전사를 사용할 때에는 목소리가 마이크에 들어갈 수 있는 사람에게 기록 목적과 보관 방법을 먼저 알리고 동의를 확인해야 합니다. QR로 입장하지 않은 현장 참석자와 늦게 합류한 사람도 포함합니다. 동의 여부가 불분명하거나 누군가 중지를 요청하면 녹음을 멈춰 주세요.',
   },
   {
     key: 'privacy',
     title: '개인정보 수집·이용 동의',
-    content: '강연자 계정 관리와 본인 확인을 위해 이름과 이메일을 수집합니다. 이메일 가입 시 비밀번호를 해시하여 보관하며, 소셜 가입 시 선택한 서비스의 계정 식별자를 보관합니다. 계정 정보는 탈퇴 시까지 보관합니다. 동의를 거부할 수 있으며, 이 경우 회원가입이 어렵습니다.',
+    content: '강연자 계정 관리와 본인 확인을 위해 이름과 이메일을 수집합니다. 이메일 가입 시 비밀번호를 해시하여 보관하며, 소셜 가입 시 선택한 서비스의 계정 식별자를 보관합니다. 계정 정보는 탈퇴 시까지 보관합니다. 계정 정보 수집에 동의하지 않으면 가입할 수 없습니다. 강연자는 녹음을 켜지 않고도 강연방을 이용할 수 있습니다. 전사를 켜면 강연자 마이크의 발언을 텍스트로 저장하여 발언 기록과 회고 보고서에 사용합니다.',
   },
 ]
 
@@ -48,6 +49,7 @@ export function SignupTerms({ accepted, onChange, showError = false, disabled = 
         </div>
         <div id={`signup-term-${key}`} className="signup-term-content" hidden={!expanded[key]}>
           <p>{content}</p>
+          {key === 'privacy' && <RecordingNotice />}
         </div>
       </div>)}
     </div>

@@ -1,3 +1,4 @@
+import { confirmRecording } from './stt-fixture.js'
 import { test, expect } from '@playwright/test'
 import { setupHostRoom as setup } from './host-room-fixture.js'
 
@@ -20,6 +21,7 @@ async function closeRecording(page) {
 
 async function record(page) {
   await button(page, '녹음 시작').click()
+  await confirmRecording(page)
   await expect(button(page, '녹음 중지')).toBeEnabled()
   await expect(page.locator('.rl-record-status')).toHaveText('녹음 중')
 }
@@ -28,6 +30,26 @@ async function confirmEnd(page) {
   await button(page, '강연 종료').click()
   await button(page.getByRole('dialog'), '강연 종료').click()
 }
+
+test('현장 동의 확인을 취소하면 마이크와 서버 세션이 시작되지 않고 다음 확인도 선택 해제 상태다', async ({ page, context }) => {
+  const { recording } = await setup(context)
+  await page.goto(roomUrl)
+  await button(page, '녹음 시작').click()
+  const dialog = page.getByRole('dialog', { name: '녹음 전 현장 동의 확인' })
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await expect(button(dialog, '확인 후 녹음')).toBeDisabled()
+  await dialog.getByText('음성 전사·저장 안내', { exact: true }).click()
+  await expect(dialog.getByText(/브라우저에 따라 음성 인식 제공자/)).toBeVisible()
+  await dialog.getByRole('checkbox').check()
+  await button(dialog, '취소').click()
+  expect(recording.keys).toEqual([])
+  expect(await page.evaluate(() => !!window.testSpeech)).toBe(false)
+  await button(page, '녹음 시작').click()
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await confirmRecording(page)
+  await expect(button(page, '녹음 중지')).toBeEnabled()
+  expect(recording.keys).toHaveLength(1)
+})
 
 test('모바일에서 채팅을 접었다 열어도 녹음과 입력이 유지되고 PC에서는 두 패널을 나란히 표시한다', async ({ page, context }) => {
   const { room, recording } = await setup(context)
@@ -142,7 +164,7 @@ test('dialog keeps recording; final emitted on microphone stop is saved before S
   await confirmEnd(page)
   await expect(ended(page)).toBeVisible()
   expect(recording.sends.map(s => s.transcript)).toEqual(['확인 중에도 기록합니다.', '마지막으로 확정된 발언입니다.'])
-  expect(room.events.filter(e => e.startsWith('POST') && !e.endsWith('/sessions'))).toEqual([
+  expect(room.events.filter(e => e.startsWith('POST') && !e.endsWith('/sessions') && !e.endsWith('/sessions/lookup'))).toEqual([
     'POST /stt/sessions/7/segments', 'POST /stt/sessions/7/segments', 'POST /stt/sessions/7/stop', 'POST /end',
   ])
 })
@@ -413,6 +435,7 @@ test('서버 저장을 기다리다가 머무르면 늦은 성공 이후에도 �
   await closeRecording(page)
 
   await button(page, '녹음 재개').click()
+  await confirmRecording(page)
   await expect(page.locator('.rl-record-status')).toHaveText('녹음 중')
   expect(recording.stopped).toBe(false)
   expect(room.events).not.toContain('POST /end')

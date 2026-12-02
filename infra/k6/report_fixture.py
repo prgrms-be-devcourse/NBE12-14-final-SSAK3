@@ -51,8 +51,8 @@ def create_host():
     request = Request(
         f"{API}/auth/signup",
         data=json.dumps({"email": email, "password": password, "name": "Load Test Host",
-                         "verificationToken": proof, "termsVersion": "2026-11-30",
-                         "privacyVersion": "2026-11-30"}).encode(),
+                         "verificationToken": proof, "termsVersion": "2026-12-02",
+                         "privacyVersion": "2026-12-02"}).encode(),
         headers={"Content-Type": "application/json", csrf["headerName"]: csrf["token"]},
     )
     with opener.open(request, timeout=15) as response:

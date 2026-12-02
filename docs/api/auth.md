@@ -22,7 +22,7 @@ Request
 ```json
 {
   "email": "host@example.com", "password": "ExamplePassword123!", "name": "김강연",
-  "verificationToken": "인증번호 확인 응답값", "termsVersion": "2026-11-30", "privacyVersion": "2026-11-30"
+  "verificationToken": "인증번호 확인 응답값", "termsVersion": "2026-12-02", "privacyVersion": "2026-12-02"
 }
 ```
 
@@ -36,6 +36,8 @@ Response — 201 Created
 오류: `400 INVALID_INPUT`, `409 EMAIL_ALREADY_EXISTS` · 엔터티: `users`
 
 가입 시 현재 버전의 서비스 이용약관과 개인정보 수집·이용에 각각 동의한다. 서버는 인증한 주소에 발급한 일회용 증명을 사용하고 두 버전과 동의 시각을 저장한다. 기존 회원은 원래 자격 증명으로 로그인한다.
+
+2026-12-02 약관에는 강연자의 현장 고지 절차와 전사 자료의 이용·보관·삭제 방식을 안내한다. 가입 동의는 개별 강연방의 청중 동의 또는 녹음 시작 시 강연자의 확인을 대신하지 않는다.
 
 ### 이메일 인증과 계정 복구
 

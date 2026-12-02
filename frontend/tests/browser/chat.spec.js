@@ -18,7 +18,7 @@ async function openChat(page, initial = []) {
       return ok({ headerName: 'X-CSRF-TOKEN', token: 'test-csrf-token' })
     }
     if (url.pathname.endsWith('/public/rooms/TEST')) return ok({ roomId, title: '실시간 질문', status: 'LIVE' })
-    if (url.pathname.endsWith('/participants/me')) return ok({ roomId, participantId: guest.id, nickname: guest.name, joinedAt: '2026-11-21T02:00:00Z' })
+    if (url.pathname.endsWith('/participants/me')) return ok({ roomId, participantId: guest.id, nickname: guest.name, recordingNoticeVersion: '2026-12-02', joinedAt: '2026-11-21T02:00:00Z' })
     if (url.pathname.endsWith('/confusion-signals/me')) return ok({ expiresAt: null, serverTime: Date.now() })
     if (url.pathname.endsWith('/messages')) {
       expect(route.request().headers()['x-chat-role']).toBe('PARTICIPANT')

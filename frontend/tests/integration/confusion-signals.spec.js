@@ -16,6 +16,7 @@ test('라운드 응답과 별개로 다섯 청중의 동시 신호를 집계하�
       audience.push(guest)
       await guest.goto(room.invitation)
       await guest.getByLabel('닉네임').fill(nickname)
+      await guest.getByRole('checkbox', { name: /음성 전사와 전사문 저장에 동의/ }).check()
       await guest.getByRole('button', { name: '입장', exact: true }).click()
       await expect(signal(guest)).toBeEnabled()
     }

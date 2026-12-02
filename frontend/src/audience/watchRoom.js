@@ -50,7 +50,7 @@ export function watchRoom({ code, roomId, onStatus, onEnded, onParticipant, onCo
       if (!active) return
       if (room.roomId !== roomId) { finish('unavailable'); return }
       if (room.status === 'ENDED') { finish('ended'); return }
-      onParticipant(participant)
+      onParticipant(participant, room)
       if (!participant) {
         active = false
         return
