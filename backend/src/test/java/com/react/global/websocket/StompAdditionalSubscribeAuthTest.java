@@ -9,6 +9,7 @@ import org.springframework.messaging.simp.stomp.StompSession;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -207,7 +208,8 @@ class StompAdditionalSubscribeAuthTest
                 room.getJoinCode(),
                 "청중",
                 UUID.randomUUID().toString(),
-                Map.of()
+                Map.of(),
+                CURRENT_VERSION
         );
 
         return "PARTICIPANT_SESSION_"

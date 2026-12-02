@@ -44,6 +44,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -215,7 +216,7 @@ class ConfusionSignalApiTest {
     }
 
     private Cookie join(LectureRoom target) {
-        var participant = participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of());
+        var participant = participants.join(target.getJoinCode(), "청중", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         return new Cookie("PARTICIPANT_SESSION_" + target.getId(), participant.rawToken());
     }
 }

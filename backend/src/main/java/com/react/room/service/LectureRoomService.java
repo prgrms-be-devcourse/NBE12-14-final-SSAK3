@@ -255,7 +255,8 @@ public class LectureRoomService {
                 room.getTitle(),
                 room.getDescription(),
                 room.getStatus().name(),
-                canJoin
+                canJoin,
+                sttSessionService.recordingActive(room.getId())
         );
     }
 

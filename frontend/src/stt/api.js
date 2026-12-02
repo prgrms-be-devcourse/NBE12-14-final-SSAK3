@@ -93,7 +93,14 @@ export function sttApi(roomId) {
   return {
     me: () => request('/auth/me'),
     records: () => request(`${base}/segments`),
-    start: startKey => request(`${base}/sessions`, { method: 'POST', body: { startKey } }),
+    start: (startKey, recordingNoticeVersion) => request(`${base}/sessions`, { method: 'POST', body: { startKey, recordingNoticeVersion } }),
+    lookup: async startKey => {
+      try { return await request(`${base}/sessions/lookup`, { method: 'POST', body: { startKey } }) }
+      catch (error) {
+        if (error.status === 404 && error.code === 'NOT_FOUND') return null
+        throw error
+      }
+    },
     send: async (sessionId, item) => {
       const session = `${base}/sessions/${sessionId}`
       const path = item.kind === 'segment' ? `${session}/segments`

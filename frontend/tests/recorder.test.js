@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { recordingNoticeVersion } from '../src/stt/recordingNoticeVersion.js'
 import { Recorder } from '../src/stt/recorder.js'
 import { ApiError } from '../src/stt/api.js'
 import { TranscriptTracker, createSpeech } from '../src/stt/speech.js'
@@ -22,11 +23,18 @@ function fixture(saved) {
   let storageFailure = false
   const calls = []
   const timers = new Map()
+  const session = () => ({ sttSessionId: 7, status: 'RECORDING', canRecord: true,
+    recordingNoticeVersion, startedAt: instant, serverTime: clock.serverTime })
   const api = {
     me: async () => ({ userId: 1 }), records: async () => ({ gaps: [], segments: [] }),
-    start: async key => {
+    start: async (key, version) => {
+      assert.equal(version, recordingNoticeVersion)
       calls.push(['start', key])
-      return { sttSessionId: 7, status: 'RECORDING', canRecord: true, startedAt: instant, serverTime: clock.serverTime }
+      return session()
+    },
+    lookup: async key => {
+      calls.push(['lookup', key])
+      return session()
     },
     send: async (id, item) => { calls.push(['send', structuredClone(item)]); return { gapId: 9 } },
     sendBatch: async (id, items) => { calls.push(['batch', structuredClone(items)]) },
@@ -63,15 +71,25 @@ test('interim first observation is retained; repeated finals are not emitted twi
   assert.equal(direct.segmentStartAt, direct.segmentEndAt)
 })
 
+test('a missing or outdated notice never creates a session or opens the microphone', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start()
+  await f.recorder.start('2026-11-01')
+  assert.deepEqual(f.calls, [])
+  assert.equal(f.active(), false)
+  await f.recorder.dispose()
+})
+
 test('server confirmation precedes microphone and key is saved before start request', async () => {
   const f = fixture()
   await f.recorder.init()
   f.api.start = async key => {
     assert.equal(f.snapshot().startKey, key)
     assert.equal(f.active(), false)
-    return { sttSessionId: 7, status: 'RECORDING', canRecord: true, serverTime: instant }
+    return { sttSessionId: 7, status: 'RECORDING', canRecord: true, recordingNoticeVersion, serverTime: instant }
   }
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   assert.equal(f.active(), true)
   await f.recorder.dispose()
 })
@@ -81,7 +99,7 @@ test('an unusable server clock keeps the microphone off until the same session s
   await f.recorder.init()
   for (const unusable of [undefined, 'invalid']) {
     f.clock.serverTime = unusable
-    await f.recorder.start()
+    await f.recorder.start(recordingNoticeVersion)
     assert.equal(f.active(), false)
     assert.equal(f.recorder.getSnapshot().phase, 'paused')
   }
@@ -94,9 +112,9 @@ test('an unusable server clock keeps the microphone off until the same session s
   await restored.recorder.draining
   assert.equal(restored.active(), false)
   assert.equal(restored.calls.some(([kind]) => kind === 'send'), false)
-  await restored.recorder.start()
+  await restored.recorder.start(recordingNoticeVersion)
   assert.equal(restored.active(), true)
-  assert.deepEqual(restored.calls.filter(([kind]) => kind === 'start'), [['start', startKey], ['start', startKey]])
+  assert.deepEqual(restored.calls.filter(([kind]) => ['lookup', 'start'].includes(kind)), [['lookup', startKey], ['start', startKey]])
   await restored.recorder.dispose()
 })
 
@@ -105,8 +123,8 @@ test('lost start response retries the same startKey without opening the micropho
   await f.recorder.init()
   const keys = []
   f.api.start = async key => { keys.push(key); throw new TypeError('network') }
-  await f.recorder.start()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
+  await f.recorder.start(recordingNoticeVersion)
   assert.equal(keys[0], keys[1])
   assert.equal(f.active(), false)
   await f.recorder.dispose()
@@ -117,13 +135,32 @@ test('room end resolves a lost STT start using the original key and closes it wi
   const start = f.api.start
   await f.recorder.init()
   f.api.start = async () => { throw new TypeError('response lost') }
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   const key = f.snapshot().startKey
   assert.ok(key)
   f.api.start = start
   assert.equal(await f.recorder.finishForRoomEnd(), true)
-  assert.deepEqual(f.calls, [['start', key], ['stop', 'MANUAL_STOP']])
+  assert.deepEqual(f.calls, [['lookup', key], ['stop', 'MANUAL_STOP']])
   await f.recorder.dispose()
+})
+
+test('a lost request that never created a session can be closed or reloaded without starting one', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  f.api.start = async () => { throw new TypeError('offline') }
+  await f.recorder.start(recordingNoticeVersion)
+  const saved = structuredClone(f.snapshot())
+  f.api.lookup = async () => null
+  assert.equal(await f.recorder.finishForRoomEnd(), true)
+  assert.deepEqual(f.calls, [])
+  await f.recorder.dispose()
+  const restored = fixture(saved)
+  restored.api.lookup = async () => null
+  await restored.recorder.init()
+  assert.equal(restored.recorder.phase, 'idle')
+  assert.equal(restored.snapshot().startKey, null)
+  assert.deepEqual(restored.calls, [])
+  await restored.recorder.dispose()
 })
 
 test('lack of Web Locks never permits room end over locally pending speech', async () => {
@@ -136,7 +173,7 @@ test('lack of Web Locks never permits room end over locally pending speech', asy
 
 test('lost segment response retries unchanged payload and does not confuse network outage with a gap', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   const requests = []
   f.api.send = async (id, item) => { requests.push(structuredClone(item)); if (requests.length === 1) throw new TypeError('network'); return {} }
   f.emit({ finals: [segment], interim: '' })
@@ -156,7 +193,7 @@ function utterances(count, prefix) {
 test('automatic recovery drains only the captured backlog in groups of five and keeps live finals single', async () => {
   const f = fixture()
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.emit(utterances(2, 'live before'))
   await f.recorder.draining
   const single = f.api.send
@@ -189,7 +226,7 @@ test('automatic recovery drains only the captured backlog in groups of five and 
 test('hard reload replays a lost short batch unchanged when new live finals reached disk during recovery authentication', async () => {
   const f = fixture()
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.api.send = async () => { throw new TypeError('offline') }
   f.emit(utterances(2, 'first'))
   await f.recorder.draining
@@ -226,7 +263,7 @@ test('hard reload replays a lost short batch unchanged when new live finals reac
 test('an IndexedDB stall during recovery does not prevent batch acknowledgements from securing the finals', async () => {
   const f = fixture()
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   const disk = gate()
   f.store.save = () => disk.promise
   f.api.send = async () => { throw new TypeError('offline') }
@@ -245,12 +282,12 @@ test('an IndexedDB stall during recovery does not prevent batch acknowledgements
 test('recovered batches never cross a queued gap and finish before a pending stop', async () => {
   const f = fixture()
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.api.send = async () => { throw new TypeError('offline') }
   f.emit(utterances(3, 'before gap'))
   await f.recorder.draining
   await f.end('not-allowed')
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.emit(utterances(4, 'after gap'))
   const saved = structuredClone(f.recorder.data)
   saved.stopReason = 'MANUAL_STOP'
@@ -259,7 +296,7 @@ test('recovered batches never cross a queued gap and finish before a pending sto
   await restored.recorder.init()
   await restored.recorder.draining
   assert.deepEqual(restored.calls.map(([type, value]) => type === 'batch' ? value.length : type === 'send' ? value.kind : type),
-    ['start', 3, 'gapOpen', 'gapClose', 4, 'stop'])
+    ['lookup', 3, 'gapOpen', 'gapClose', 4, 'stop'])
   assert.equal(restored.calls.find(([, item]) => item?.kind === 'gapClose')[1].gapId, 9)
   await restored.recorder.dispose()
 })
@@ -267,7 +304,7 @@ test('recovered batches never cross a queued gap and finish before a pending sto
 test('a rejected batch is retried from its head; only the rejected item and unconfirmed suffix are archived', async () => {
   const f = fixture()
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.api.send = async () => { throw new TypeError('offline') }
   f.emit(utterances(5, 'line'))
   await f.recorder.draining
@@ -288,12 +325,12 @@ test('a rejected batch is retried from its head; only the rejected item and unco
 test('queued gaps keep their server-based times across manual resume and delayed replay', async () => {
   const f = fixture()
   f.clock.elapsed = 100
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.data.retryPaused = true
   f.clock.elapsed += 2000
   await f.end('not-allowed')
   f.clock.serverTime = '2026-11-18T01:05:00.000Z'
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   f.clock.elapsed += 1300
   await f.end('not-allowed')
   f.clock.elapsed += 60000
@@ -309,7 +346,7 @@ test('queued gaps keep their server-based times across manual resume and delayed
 
 test('final result produced by stop is saved before server session stop', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.speech.stop = async () => f.emit({ finals: [segment], interim: '' })
   await f.recorder.stop()
   const order = f.calls.filter(x => ['send', 'stop'].includes(x[0])).map(x => x[0])
@@ -320,7 +357,7 @@ test('final result produced by stop is saved before server session stop', async 
 
 test('navigation waits for trailing finals and accepts server acknowledgements while the disk is stalled', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   const disk = gate()
   const microphone = gate()
   const server = gate()
@@ -356,7 +393,7 @@ test('navigation waits for trailing finals and accepts server acknowledgements w
 
 test('a browser checkpoint must contain each final, including one received after the previous checkpoint began', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   const first = gate()
   const last = gate()
   const server = gate()
@@ -395,7 +432,8 @@ test('a browser checkpoint must contain each final, including one received after
 
 test('both saves can fail; a later disk retry secures archived finals and keeps recognition paused', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  const intent = f.recorder.recordingIntent
   const save = f.store.save
   f.store.save = async () => { throw new Error('quota') }
   f.api.send = async () => { throw new ApiError(409, 'ROOM_ENDED') }
@@ -411,14 +449,14 @@ test('both saves can fail; a later disk retry secures archived finals and keeps 
   await tick()
   assert.ok(f.snapshot().archived.some(item => item.body.transcript === segment.transcript))
   assert.equal(f.recorder.getSnapshot().navigationSafe, true)
-  await f.recorder.start(true)
+  await f.recorder.start(recordingNoticeVersion, intent)
   assert.equal(f.active(), false)
   await f.recorder.dispose()
 })
 
 test('offline finals can be exported from memory and a local retry succeeds while still offline', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   const save = f.store.save
   f.store.save = async () => { throw new Error('quota') }
   f.api.me = async () => { throw new TypeError('offline') }
@@ -440,7 +478,7 @@ test('offline finals can be exported from memory and a local retry succeeds whil
 
 test('a room change saves the trailing final only to the original recorder and cancels a pending export', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   const auth = gate()
   f.api.me = async () => { await auth.promise; return { userId: 1 } }
   const download = f.recorder.exportRecords()
@@ -455,7 +493,7 @@ test('a room change saves the trailing final only to the original recorder and c
 
 test('a delayed identity response cannot expose memory-only records after an account switch', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.failStorage()
   f.recorder.data.retryPaused = true
   f.emit({ finals: [segment], interim: '' })
@@ -475,14 +513,15 @@ test('a delayed identity response cannot expose memory-only records after an acc
 
 test('staying after a navigation pause leaves the same session idle until manual resume closes its gap', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  const intent = f.recorder.recordingIntent
   const key = f.recorder.data.startKey
   await f.recorder.prepareForNavigation()
   await f.recorder.draining
-  await f.recorder.start(true)
+  await f.recorder.start(recordingNoticeVersion, intent)
   assert.equal(f.active(), false)
   assert.equal(f.recorder.getSnapshot().navigationSafe, true)
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   await f.recorder.draining
   assert.equal(f.active(), true)
   assert.equal(f.recorder.getSnapshot().navigationSafe, false)
@@ -495,18 +534,18 @@ test('initial microphone failure closes ERROR; another attempt uses a new sessio
   const f = fixture()
   await f.recorder.init()
   f.recorder.speech.start = async () => { throw new Error('not-allowed') }
-  await f.recorder.start(); await f.recorder.draining
+  await f.recorder.start(recordingNoticeVersion); await f.recorder.draining
   const oldKey = f.recorder.data.startKey
   assert.ok(f.calls.some(x => x[0] === 'stop' && x[1] === 'ERROR'))
   f.recorder.speech.start = async () => {}
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   assert.notEqual(f.recorder.data.startKey, oldKey)
   await f.recorder.dispose()
 })
 
 test('refresh restores pending payloads, never automatically starts the microphone', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.data.retryPaused = true
   f.emit({ finals: [segment], interim: '' })
   await tick()
@@ -522,7 +561,7 @@ test('refresh restores pending payloads, never automatically starts the micropho
 
 test('authentication expiry stops recognition, keeps data and does not expose another account records', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.api.send = async () => { throw new ApiError(401, 'UNAUTHENTICATED') }
   f.emit({ finals: [segment], interim: '' })
   await tick(); await f.recorder.draining
@@ -539,7 +578,7 @@ test('authentication expiry stops recognition, keeps data and does not expose an
 
 test('automatic retries stop after five; new utterances do not restart the budget', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   let requests = 0
   f.api.send = async () => { requests++; throw new TypeError('network') }
   f.emit({ finals: [segment], interim: '' })
@@ -560,7 +599,7 @@ test('automatic retries stop after five; new utterances do not restart the budge
 
 test('discard-and-stop retains records for export and never resends them', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.data.retryPaused = true
   f.emit({ finals: [segment], interim: '' })
   await tick()
@@ -576,7 +615,7 @@ test('discard-and-stop retains records for export and never resends them', async
 
 test('permanent rejection archives instead of retrying forever', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.api.send = async () => { throw new ApiError(409, 'ROOM_ENDED') }
   f.emit({ finals: [segment], interim: '' })
   await tick(); await f.recorder.draining
@@ -588,7 +627,7 @@ test('permanent rejection archives instead of retrying forever', async () => {
 
 test('storage failure stops recognition but keeps unsaved data in memory', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.data.retryPaused = true
   f.failStorage()
   f.emit({ finals: [segment], interim: '' })
@@ -603,7 +642,7 @@ test('unavailable tab lock never opens microphone or overwrites stored data', as
   const f = fixture({ protected: true })
   f.recorder.acquire = async () => null
   await f.recorder.init()
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   await f.recorder.dispose()
   assert.equal(f.active(), false)
   assert.deepEqual(f.snapshot(), { protected: true })
@@ -653,12 +692,12 @@ test('a different active session is never adopted or stopped after a rejected st
   const f = fixture()
   await f.recorder.init()
   f.api.start = async () => ({ sttSessionId: 99, status: 'RECORDING', canRecord: false, serverTime: instant })
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   assert.equal(f.recorder.data.session, null)
   assert.equal(f.active(), false)
   await f.recorder.dispose()
   const restored = fixture(f.snapshot())
-  restored.api.start = f.api.start
+  restored.api.lookup = f.api.start
   await restored.recorder.init()
   await restored.recorder.stop()
   assert.equal(restored.calls.filter(x => x[0] === 'stop').length, 0)
@@ -667,7 +706,7 @@ test('a different active session is never adopted or stopped after a rejected st
 
 test('unexpected end retries once; immediately ending again requires a manual restart', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   await f.end('network')
   const restart = f.timers.get(f.recorder.restartTimer)
   assert.equal(restart.delay, 500)
@@ -682,10 +721,39 @@ test('unexpected end retries once; immediately ending again requires a manual re
   await f.recorder.dispose()
 })
 
+test('technical recovery uses the original session and cannot write another notice acknowledgement', async () => {
+  for (const change of [{ recordingNoticeVersion: null }, { sttSessionId: 99 }]) {
+    const f = fixture()
+    await f.recorder.init()
+    await f.recorder.start(recordingNoticeVersion)
+    await f.end('network')
+    const lookup = f.api.lookup
+    f.api.lookup = async key => ({ ...await lookup(key), ...change })
+    await f.timers.get(f.recorder.restartTimer).fn()
+    assert.equal(f.recorder.phase, 'paused')
+    assert.equal(f.calls.filter(([kind]) => kind === 'mic').length, 1)
+    assert.equal(f.calls.filter(([kind]) => kind === 'start').length, 1)
+    await f.recorder.dispose()
+  }
+})
+
+test('opening the confirmation again invalidates even an already queued automatic restart', async () => {
+  const f = fixture()
+  await f.recorder.init()
+  await f.recorder.start(recordingNoticeVersion)
+  await f.end('network')
+  const restart = f.timers.get(f.recorder.restartTimer)
+  f.recorder.cancelAutomaticResume()
+  await restart.fn()
+  assert.equal(f.calls.filter(([kind]) => kind === 'mic').length, 1)
+  assert.equal(f.recorder.phase, 'paused')
+  await f.recorder.dispose()
+})
+
 test('known server-side end stops microphone even when the speaker is silent', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
-  f.api.start = async () => ({ sttSessionId: 7, status: 'RECORDING', canRecord: false, serverTime: instant })
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  f.api.lookup = async () => ({ sttSessionId: 7, status: 'RECORDING', canRecord: false, serverTime: instant })
   await f.timers.get(f.recorder.pollTimer).fn()
   await f.recorder.draining
   assert.equal(f.active(), false)
@@ -695,10 +763,10 @@ test('known server-side end stops microphone even when the speaker is silent', a
 
 test('refresh does not reuse a server gap that already has a queued close', async () => {
   const f = fixture()
-  await f.recorder.init(); await f.recorder.start()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
   f.recorder.data.retryPaused = true
   await f.end('not-allowed')
-  await f.recorder.start()
+  await f.recorder.start(recordingNoticeVersion)
   await f.recorder.persist()
   const saved = structuredClone(f.snapshot())
   await f.recorder.dispose()

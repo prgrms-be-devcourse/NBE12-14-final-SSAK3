@@ -34,7 +34,7 @@ async function setup(page, { polls = [], mine = null } = {}) {
     if (path === '/api/v1/auth/csrf') return ok({ headerName: 'X-CSRF-TOKEN', token: 'poll-token' })
     if (path === '/api/v1/public/rooms/WORKSHOP') return ok({ roomId, title: '오후 워크숍', status: 'LIVE', canJoin: true })
     if (path === '/api/v1/rooms/42/participants/me') {
-      return ok({ roomId, participantId: 7, nickname: '다은', joinedAt: '2026-11-21T02:00:00Z' })
+      return ok({ roomId, participantId: 7, nickname: '다은', recordingNoticeVersion: '2026-12-02', joinedAt: '2026-11-21T02:00:00Z' })
     }
     if (path === '/api/v1/rooms/42/messages') return ok({ messages: [], nextCursor: null, hasNext: false })
     if (path === '/api/v1/rooms/42/confusion-signals/me') return ok({ expiresAt: null, serverTime: Date.now() })

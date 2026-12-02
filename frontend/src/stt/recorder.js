@@ -1,4 +1,5 @@
 import { ApiError, isTemporary } from './api.js'
+import { recordingNoticeVersion } from './recordingNoticeVersion.js'
 
 const RETRIES = [1000, 2000, 4000, 8000, 16000]
 const MAX_RECOVERY_BATCH = 5
@@ -156,10 +157,11 @@ export class Recorder {
     // A lost start response may have left a server session even before the microphone opened.
     if (!this.data.session && this.data.startKey) {
       await this.verifyUser()
-      const session = await this.api.start(this.data.startKey)
-      if (session.status === 'RECORDING' && !session.canRecord) return false
+      const session = await this.api.lookup(this.data.startKey)
+      if (session?.status === 'RECORDING' && !session.canRecord) return false
       this.data.session = session
-      this.data.ownsSession = session.canRecord
+      this.data.ownsSession = !!session?.canRecord
+      if (!session) this.data.startKey = null
       await this.persist()
     }
     if (this.data.stopReason) await this.retry()
@@ -223,7 +225,14 @@ export class Recorder {
       if (this.disposed) return
       this.phase = 'idle'
       if (this.data.startKey && (!this.data.session || this.data.session.status === 'RECORDING')) {
-        const session = await this.api.start(this.data.startKey)
+        const session = await this.api.lookup(this.data.startKey)
+        if (!session) {
+          this.archiveQueue('서버에서 이전 녹음 세션을 찾을 수 없습니다.')
+          this.data = { ...fresh(), archived: this.data.archived }
+          await this.persist()
+          if (!this.disposed) this.poll()
+          return
+        }
         if (!session.canRecord && session.status === 'RECORDING' && !this.data.ownsSession) {
           this.phase = 'paused'
           this.message = '다른 녹음 세션이 진행 중입니다. 해당 세션을 종료한 후 다시 시작해 주세요.'
@@ -301,7 +310,7 @@ export class Recorder {
   }
 
   pause(reason = 'ERROR') {
-    this.cancel(this.restartTimer)
+    this.cancelAutomaticResume()
     this.cancel(this.stableTimer)
     if (this.phase === 'listening' || this.phase === 'starting') {
       this.openGap(reason)
@@ -326,6 +335,7 @@ export class Recorder {
 
   async interrupted(error) {
     if (this.disposed || this.phase !== 'listening') return
+    const intent = this.recordingIntent
     this.cancel(this.stableTimer)
     this.openGap(error === 'not-allowed' ? 'PERMISSION_DENIED' : 'ERROR')
     this.phase = 'paused'
@@ -336,17 +346,26 @@ export class Recorder {
     this.drain()
     const denied = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(error)
     if (denied) this.message = '마이크 권한·장치·인식 언어를 확인한 후 녹음 재개를 눌러 주세요.'
-    else if (!this.navigationPause && !this.autoUsed && this.storageOk && this.authOk) {
+    else if (intent && this.recordingIntent === intent && !this.navigationPause && !this.autoUsed && this.storageOk && this.authOk) {
       this.autoUsed = true
       this.message = '음성 인식을 한 번 자동 재시작합니다.'
-      this.restartTimer = this.schedule(() => this.start(true), 500)
+      this.restartTimer = this.schedule(() => this.start(intent.version, intent), 500)
     } else this.message = '자동 재시작을 마쳤습니다. 녹음 재개를 눌러 주세요.'
     this.publish()
   }
 
-  async start(automatic = false) {
+  cancelAutomaticResume() {
+    this.recordingIntent = null
+    this.cancel(this.restartTimer)
+  }
+
+  async start(version, automaticIntent = null) {
+    if (version !== recordingNoticeVersion || (automaticIntent && this.recordingIntent !== automaticIntent)) return
     if (this.busy || this.disposed || !this.loaded || !this.release || this.phase === 'listening') return
-    if (this.navigationPause === 'pausing' || (automatic && this.navigationPause)) return
+    if (this.navigationPause === 'pausing' || (automaticIntent && this.navigationPause)) return
+    // This intent exists only for the confirmed run and is never written to browser storage.
+    const intent = automaticIntent || { version }
+    this.recordingIntent = intent
     this.navigationPause = null
     this.busy = true
     this.phase = 'starting'
@@ -375,8 +394,21 @@ export class Recorder {
       if (!this.data.startKey) this.data.startKey = this.uuid()
       if (!await this.persist()) throw new Error('STORAGE')
       if (this.disposed || this.navigationPause) return
-      const session = await this.api.start(this.data.startKey)
+      const session = automaticIntent ? await this.api.lookup(this.data.startKey)
+          : await this.api.start(this.data.startKey, version)
       if (this.disposed) return
+      if (!session) {
+        this.phase = 'paused'
+        this.message = '이전 녹음 세션을 찾지 못했습니다. 녹음 시작 여부를 다시 확인해 주세요.'
+        return
+      }
+      if (session.canRecord && (session.recordingNoticeVersion !== version
+          || automaticIntent && session.sttSessionId !== this.data.session?.sttSessionId)) {
+        this.cancelAutomaticResume()
+        this.phase = 'paused'
+        this.message = '이 녹음 세션의 현장 동의를 다시 확인해 주세요.'
+        return
+      }
       if (!session.canRecord && session.status === 'RECORDING' && !this.data.ownsSession) {
         this.phase = 'paused'
         this.message = '다른 녹음 세션이 진행 중입니다. 해당 세션을 종료한 후 다시 시작해 주세요.'
@@ -399,16 +431,16 @@ export class Recorder {
       }
       firstStart = !this.data.everStarted
       if (!await this.persist()) throw new Error('STORAGE')
-      if (this.navigationPause || this.disposed) return
+      if (this.navigationPause || this.disposed || this.recordingIntent !== intent) return
       await this.speech.start()
       if (this.disposed) { this.speech.abort(); return }
-      if (this.navigationPause) return
+      if (this.navigationPause || this.recordingIntent !== intent) { await this.stopSpeech(); return }
       this.closeGap()
       this.data.everStarted = true
       this.data.wasListening = true
       this.phase = 'listening'
       this.message = ''
-      if (!automatic) this.autoUsed = false
+      if (!automaticIntent) this.autoUsed = false
       // Do not loop forever when an engine repeatedly starts and immediately ends.
       this.stableTimer = this.schedule(() => { this.autoUsed = false }, 30000)
       await this.persist()
@@ -430,7 +462,7 @@ export class Recorder {
   async stop(discard = false) {
     if (this.busy || !this.data.session || this.disposed) return
     this.busy = true
-    this.cancel(this.restartTimer)
+    this.cancelAutomaticResume()
     this.cancel(this.stableTimer)
     this.phase = 'stopping'
     this.message = '남은 기록 저장 중입니다.'
@@ -599,14 +631,14 @@ export class Recorder {
       try {
         if (!this.disposed && this.authOk && this.data.session?.status === 'RECORDING' && !this.busy) {
           await this.verifyUser()
-          const session = await this.api.start(this.data.startKey)
-          if (!session.canRecord) {
+          const session = await this.api.lookup(this.data.startKey)
+          if (!session?.canRecord) {
             this.eligible = false
             await this.pause()
-            this.data.session = session
+            this.data.session = session || { ...this.data.session, status: 'STOPPED', canRecord: false }
             this.phase = 'ended'
             this.message = '강연 또는 녹음 세션이 종료되었습니다.'
-            if (session.status === 'RECORDING') this.data.stopReason ||= 'MANUAL_STOP'
+            if (session?.status === 'RECORDING') this.data.stopReason ||= 'MANUAL_STOP'
             await this.persist()
             this.drain()
           }

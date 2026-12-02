@@ -37,7 +37,7 @@ async function setup(page, context) {
     const ok = data => route.fulfill({ status: 200, json: { data } })
     if (path === '/api/v1/auth/csrf') return ok({ headerName: 'X-CSRF-TOKEN', token: 'test-csrf-token' })
     if (path === '/api/v1/public/rooms/WORKSHOP') return ok({ roomId, title: '공유 연결 강연', status: 'LIVE', canJoin: true })
-    if (path === `${base}/participants/me`) return ok({ roomId, participantId: 7, nickname: '청중', joinedAt: '2026-11-21T01:00:00Z' })
+    if (path === `${base}/participants/me`) return ok({ roomId, participantId: 7, nickname: '청중', recordingNoticeVersion: '2026-12-02', joinedAt: '2026-11-21T01:00:00Z' })
     if (path === `${base}/confusion-signals/me`) return ok({ expiresAt: null, serverTime: Date.now() })
     if (path === `${base}/messages`) return ok({ messages: [], nextCursor: null, hasNext: false })
     if (path === `${base}/polls`) return ok({ polls: state.poll ? [state.poll] : [], serverTime: new Date().toISOString() })

@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -45,7 +46,7 @@ class SttAuthenticationTest {
     private final UUID key = UUID.randomUUID();
     private long room;
 
-    enum Endpoint { START, STOP, SEGMENT, SEGMENT_BATCH, OPEN_GAP, CLOSE_GAP, QUERY }
+    enum Endpoint { START, LOOKUP, STOP, SEGMENT, SEGMENT_BATCH, OPEN_GAP, CLOSE_GAP, QUERY }
 
     @BeforeEach
     void prepareRoom() {
@@ -130,7 +131,7 @@ class SttAuthenticationTest {
 
     private MockHttpServletRequestBuilder startRequest() throws Exception {
         return post("/api/v1/rooms/{room}/stt/sessions", room).with(csrf()).contentType("application/json")
-                .content(json.writeValueAsBytes(Map.of("startKey", key)));
+                .content(json.writeValueAsBytes(Map.of("startKey", key, "recordingNoticeVersion", CURRENT_VERSION)));
     }
 
     private MockHttpServletRequestBuilder request(Endpoint endpoint) throws Exception {
@@ -138,6 +139,8 @@ class SttAuthenticationTest {
         Instant time = Instant.parse("2026-11-18T00:00:00Z");
         return switch (endpoint) {
             case START -> startRequest();
+            case LOOKUP -> post("/api/v1/rooms/{room}/stt/sessions/lookup", room).with(csrf())
+                    .contentType("application/json").content(json.writeValueAsBytes(Map.of("startKey", key)));
             case STOP -> post(path + "/stop").with(csrf()).contentType("application/json").content("{\"reason\":\"MANUAL_STOP\"}");
             case SEGMENT -> post(path + "/segments").with(csrf()).contentType("application/json")
                     .content(json.writeValueAsBytes(new SttSegmentRequest(key, "one", "발언", time, time)));

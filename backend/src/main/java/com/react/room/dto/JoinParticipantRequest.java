@@ -1,4 +1,4 @@
 package com.react.room.dto;
 
-public record JoinParticipantRequest(String nickname) {
+public record JoinParticipantRequest(String nickname, String recordingNoticeVersion) {
 }

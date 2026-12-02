@@ -1,0 +1,13 @@
+.recording-notice {
+  margin: .6rem 0;
+  font-size: .9rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.recording-notice summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.recording-notice dl { margin: .7rem 0; }
+.recording-notice dt { margin-top: .65rem; font-weight: 600; }
+.recording-notice dd { margin: .15rem 0 .35rem; }

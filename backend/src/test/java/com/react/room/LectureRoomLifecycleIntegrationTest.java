@@ -30,6 +30,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -275,13 +276,13 @@ class LectureRoomLifecycleIntegrationTest {
 
         var endedAt = jdbc.sql("SELECT ended_at FROM lecture_rooms WHERE id = ?").param(roomId)
                 .query(LocalDateTime.class).single().atZone(ZoneId.of("Asia/Seoul")).toInstant();
-        var stopped = stt.start(roomId, ownerEmail, key).session();
+        var stopped = stt.start(roomId, ownerEmail, key, CURRENT_VERSION).session();
         assertThat(stopped.sttSessionId()).isEqualTo(recording.sttSessionId());
         assertThat(stopped.status()).isEqualTo("STOPPED");
         assertThat(stopped.endedAt()).isEqualTo(endedAt);
         assertThat(stt.records(roomId, ownerEmail, null, null).gaps()).singleElement()
                 .satisfies(gap -> assertThat(gap.endedAt()).isEqualTo(endedAt));
-        assertThat(stt.start(otherRoomId, ownerEmail, otherKey).session()).isEqualTo(otherRecording);
+        assertThat(stt.start(otherRoomId, ownerEmail, otherKey, CURRENT_VERSION).session()).isEqualTo(otherRecording);
         assertThat(stt.records(otherRoomId, ownerEmail, null, null).gaps()).singleElement()
                 .satisfies(gap -> assertThat(gap.endedAt()).isNull());
     }
@@ -298,18 +299,18 @@ class LectureRoomLifecycleIntegrationTest {
                 .param(recording.sttSessionId()).update();
         jdbc.sql("UPDATE stt_gaps SET started_at = started_at - INTERVAL 1 MINUTE, ended_at = ended_at - INTERVAL 1 MINUTE WHERE stt_session_id = ?")
                 .param(recording.sttSessionId()).update();
-        var stopped = stt.start(roomId, ownerEmail, key).session();
+        var stopped = stt.start(roomId, ownerEmail, key, CURRENT_VERSION).session();
         var gaps = stt.records(roomId, ownerEmail, null, null).gaps();
         startRecordingWithGap(roomId, UUID.randomUUID());
 
         endRoom(roomId);
 
-        assertThat(stt.start(roomId, ownerEmail, key).session()).isEqualTo(stopped);
+        assertThat(stt.start(roomId, ownerEmail, key, CURRENT_VERSION).session()).isEqualTo(stopped);
         assertThat(stt.records(roomId, ownerEmail, null, null).gaps()).containsAll(gaps);
     }
 
     private SttSessionView startRecordingWithGap(long roomId, UUID key) {
-        var session = stt.start(roomId, ownerEmail, key).session();
+        var session = stt.start(roomId, ownerEmail, key, CURRENT_VERSION).session();
         stt.openGap(roomId, session.sttSessionId(), ownerEmail,
                 new SttGap.OpenRequest(key, "gap", SttGap.Reason.ERROR, session.startedAt()));
         return session;
@@ -354,10 +355,10 @@ class LectureRoomLifecycleIntegrationTest {
     void 준비_방을_삭제하면_해당_방의_초대와_모든_청중_세션만_사라진다() throws Exception {
         long roomId = createRoom();
         String code = joinCode(roomId);
-        var joined = participants.join(code, "대기자", UUID.randomUUID().toString(), Map.of());
-        participants.join(code, "두 번째 대기자", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(code, "대기자", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
+        participants.join(code, "두 번째 대기자", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         long otherRoomId = createRoom();
-        var other = participants.join(joinCode(otherRoomId), "다른 방 대기자", UUID.randomUUID().toString(), Map.of());
+        var other = participants.join(joinCode(otherRoomId), "다른 방 대기자", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
 
         mvc.perform(delete("/api/v1/rooms/{id}", roomId).with(user(ownerEmail).roles("HOST")).with(csrf()))
                 .andExpect(status().isNoContent());
@@ -392,7 +393,7 @@ class LectureRoomLifecycleIntegrationTest {
     @Test
     void 이미_시작했거나_종료한_방은_삭제할_수_없다() throws Exception {
         long roomId = createRoom();
-        var joined = participants.join(joinCode(roomId), "대기자", UUID.randomUUID().toString(), Map.of());
+        var joined = participants.join(joinCode(roomId), "대기자", UUID.randomUUID().toString(), Map.of(), CURRENT_VERSION);
         startRoom(roomId);
         mvc.perform(delete("/api/v1/rooms/{id}", roomId).with(user(ownerEmail).roles("HOST")).with(csrf()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INVALID_ROOM_STATUS"));

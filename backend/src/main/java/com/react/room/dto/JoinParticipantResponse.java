@@ -7,6 +7,7 @@ public record JoinParticipantResponse(
         Long roomId,
         String nickname,
         String roomStatus,
-        Instant joinedAt
+        Instant joinedAt,
+        String recordingNoticeVersion
 ) {
 }

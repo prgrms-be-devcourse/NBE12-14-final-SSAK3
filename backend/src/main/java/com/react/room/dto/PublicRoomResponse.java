@@ -5,6 +5,7 @@ public record PublicRoomResponse(
         String title,
         String description,
         String status,
-        boolean canJoin
+        boolean canJoin,
+        boolean recordingActive
 ) {
 }

@@ -26,12 +26,14 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -68,7 +70,62 @@ class SttSessionTest {
 
     private MockHttpServletRequestBuilder start(UUID key) {
         return post("/api/v1/rooms/{id}/stt/sessions", room).with(csrf()).contentType("application/json")
-                .content("{\"startKey\":\"" + key + "\"}");
+                .content("{\"startKey\":\"" + key + "\",\"recordingNoticeVersion\":\"2026-12-02\"}");
+    }
+
+    @Test
+    void invalidNoticeCannotStartAndLookupNeverCreatesOrBackfillsConsent() throws Exception {
+        UUID key = UUID.randomUUID();
+        String path = "/api/v1/rooms/" + room + "/stt/sessions";
+        String onlyKey = json.writeValueAsString(java.util.Map.of("startKey", key));
+        for (String body : List.of(onlyKey,
+                "{\"startKey\":\"" + key + "\",\"recordingNoticeVersion\":null}",
+                "{\"startKey\":\"" + key + "\",\"recordingNoticeVersion\":\"2025-01-01\"}")) {
+            mvc.perform(start(key).with(user(email).roles("HOST")).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        mvc.perform(post(path + "/lookup").with(user(email).roles("HOST")).with(csrf())
+                        .contentType("application/json").content(onlyKey))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM stt_sessions WHERE lecture_room_id=?")
+                .param(room).query(Long.class).single()).isZero();
+
+        var created = service.start(room, email, key, CURRENT_VERSION).session();
+        long id = created.sttSessionId();
+        assertThat(created.recordingNoticeVersion()).isEqualTo(CURRENT_VERSION);
+        assertThat(consentTime(id)).isPresent();
+        jdbc.sql("UPDATE stt_sessions SET recording_notice_version=NULL, recording_notice_accepted_at=NULL WHERE id=?")
+                .param(id).update();
+        mvc.perform(post(path + "/lookup").with(user(email).roles("HOST")).with(csrf())
+                        .contentType("application/json").content(onlyKey))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.sttSessionId").value(id))
+                .andExpect(jsonPath("$.data.recordingNoticeVersion").isEmpty())
+                .andExpect(jsonPath("$.data.serverTime").isNotEmpty());
+        UUID other = UUID.randomUUID();
+        assertThat(service.lookup(room, email, other).canRecord()).isFalse();
+        assertThat(service.start(room, email, other, CURRENT_VERSION).session().canRecord()).isFalse();
+        mvc.perform(start(key).with(user(email).roles("HOST")).content(onlyKey))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        assertThat(consentTime(id)).isEmpty();
+
+        mvc.perform(start(key).with(user(email).roles("HOST"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.recordingNoticeVersion").value(CURRENT_VERSION));
+        var acceptedAt = consentTime(id);
+        assertThat(acceptedAt).isPresent();
+        service.start(room, email, key, CURRENT_VERSION);
+        assertThat(consentTime(id)).isEqualTo(acceptedAt);
+
+        service.stop(room, id, email, StopReason.MANUAL_STOP);
+        jdbc.sql("UPDATE stt_sessions SET recording_notice_version=NULL, recording_notice_accepted_at=NULL WHERE id=?")
+                .param(id).update();
+        assertThat(service.lookup(room, email, key).canRecord()).isFalse();
+        assertThat(service.start(room, email, key, CURRENT_VERSION).session().recordingNoticeVersion()).isNull();
+        assertThat(consentTime(id)).isEmpty();
+    }
+
+    private Optional<LocalDateTime> consentTime(long sessionId) {
+        return jdbc.sql("SELECT recording_notice_accepted_at FROM stt_sessions WHERE id=? AND recording_notice_accepted_at IS NOT NULL")
+                .param(sessionId).query(LocalDateTime.class).optional();
     }
 
     @Test
@@ -102,7 +159,7 @@ class SttSessionTest {
     @Test
     void endedRoomDisablesRecordingOnStartReplayBeforeSessionStops() throws Exception {
         UUID key = UUID.randomUUID();
-        var session = service.start(room, email, key).session();
+        var session = service.start(room, email, key, CURRENT_VERSION).session();
         assertThat(session.canRecord()).isTrue();
         mvc.perform(start(key).with(user(email).roles("HOST")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.canRecord").value(true));
@@ -147,17 +204,17 @@ class SttSessionTest {
         assertThat(second.session().canRecord()).isEqualTo(second.created());
         var stopped = service.stop(room, id, email, StopReason.MANUAL_STOP);
         assertThat(stopped.endedAt()).isNotNull();
-        var replacement = service.start(room, email, UUID.randomUUID());
+        var replacement = service.start(room, email, UUID.randomUUID(), CURRENT_VERSION);
         assertThat(replacement.created()).isTrue();
         assertThat(service.stop(room, id, email, StopReason.ERROR)).isEqualTo(stopped);
-        var delayed = service.start(room, email, first.created() ? firstKey : secondKey);
+        var delayed = service.start(room, email, first.created() ? firstKey : secondKey, CURRENT_VERSION);
         assertThat(delayed.session()).isEqualTo(stopped);
     }
 
     private Callable<StartResult> contender(CyclicBarrier gate, UUID key) {
         return () -> {
             gate.await(5, TimeUnit.SECONDS);
-            return service.start(room, email, key);
+            return service.start(room, email, key, CURRENT_VERSION);
         };
     }
 
@@ -175,7 +232,7 @@ class SttSessionTest {
     @Test
     void batchPreservesOrderAndReplaysOriginalAcknowledgementsAfterClosure() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant time = Instant.parse("2026-11-17T01:00:12.350Z");
         var a = new SttSegmentBatch.Item("a", "늦게 도착한 발언", time, time.plusMillis(1));
         var b = new SttSegmentBatch.Item("b", "저장된 발언", time.plusMillis(2), time.plusMillis(3));
@@ -201,7 +258,7 @@ class SttSessionTest {
     @Test
     void batchRollsBackNewItemsWhenALaterKeyConflicts() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant time = Instant.parse("2026-11-17T01:00:12Z");
         var saved = new SttSegmentBatch.Item("saved", "원문", time, time);
         var newItem = new SttSegmentBatch.Item("new", "새 발언", time, time);
@@ -217,7 +274,7 @@ class SttSessionTest {
     @Test
     void batchValidatesSessionKeySizeAndNestedItems() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant time = Instant.parse("2026-11-17T01:00:12Z");
         var item = new SttSegmentBatch.Item("a", "발언", time, time);
         mvc.perform(batch(id, UUID.randomUUID(), List.of(item))).andExpect(status().isForbidden());
@@ -233,7 +290,7 @@ class SttSessionTest {
     @Test
     void segmentAuthorizationReplayAndClosure() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant time = Instant.parse("2026-11-17T01:00:12.350Z");
         var line = new SttSegmentRequest(key, "seg-1", "첫 발언", time, time.plusMillis(1));
         var otherTab = new SttSegmentRequest(UUID.randomUUID(), "seg-1", "첫 발언", time, time);
@@ -278,10 +335,10 @@ class SttSessionTest {
             var utcJdbc = JdbcClient.create(utc);
             var utcService = new SttSessionService(utcJdbc);
             var seoulService = new SttSessionService(JdbcClient.create(seoul));
-            var started = utcService.start(room, email, key).session();
+            var started = utcService.start(room, email, key, CURRENT_VERSION).session();
             long id = started.sttSessionId();
             assertThat(started.endedAt()).isNull();
-            assertThat(seoulService.start(room, email, key).session()).isEqualTo(started);
+            assertThat(seoulService.start(room, email, key, CURRENT_VERSION).session()).isEqualTo(started);
 
             var stopped = utcService.stop(room, id, email, StopReason.MANUAL_STOP);
             assertThat(stopped.endedAt()).isNotNull();
@@ -297,7 +354,7 @@ class SttSessionTest {
     @Test
     void sameSegmentAcrossUtcAndSeoulConnections() {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         var start = Instant.parse("2026-11-17T18:00:12.350Z");
         var line = new SttSegmentRequest(key, "tz-1", "발언", start, start.plusMillis(41));
 
@@ -331,7 +388,7 @@ class SttSessionTest {
     @Test
     void gapsValidateOwnerKeyAndReplayAfterAutomaticClosure() throws Exception {
         UUID key = UUID.randomUUID();
-        var session = service.start(room, email, key).session();
+        var session = service.start(room, email, key, CURRENT_VERSION).session();
         long id = session.sttSessionId();
         Instant start = session.startedAt();
         mvc.perform(openGap(id, UUID.randomUUID(), "a", start).with(user(email).roles("HOST"))).andExpect(status().isForbidden());
@@ -350,7 +407,7 @@ class SttSessionTest {
         mvc.perform(closeGap(id, gap, key, stopped.endedAt().plusMillis(999))).andExpect(status().isOk());
         mvc.perform(closeGap(id, gap, key, stopped.endedAt().minusSeconds(1))).andExpect(status().isConflict());
         mvc.perform(openGap(id, key, "b", start).with(user(email).roles("HOST"))).andExpect(status().isConflict());
-        var another = service.start(room, email, UUID.randomUUID()).session();
+        var another = service.start(room, email, UUID.randomUUID(), CURRENT_VERSION).session();
         service.stop(room, another.sttSessionId(), email, StopReason.MANUAL_STOP);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM stt_gaps WHERE stt_session_id=?")
                 .param(another.sttSessionId()).query(Long.class).single()).isZero();
@@ -359,7 +416,7 @@ class SttSessionTest {
     @Test
     void adjacentGapsAndDelayedRecoveryAfterLectureEnds() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant start = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).minusSeconds(60);
         LocalDateTime localStart = LocalDateTime.ofInstant(start, java.time.ZoneOffset.ofHours(9));
         jdbc.sql("UPDATE stt_sessions SET started_at=? WHERE id=?").params(localStart, id).update();
@@ -383,7 +440,7 @@ class SttSessionTest {
     @Test
     void concurrentGapStartsLeaveOneOpenGap() throws Exception {
         UUID key = UUID.randomUUID();
-        var session = service.start(room, email, key).session();
+        var session = service.start(room, email, key, CURRENT_VERSION).session();
         var gate = new CyclicBarrier(2);
         Callable<Integer> send = () -> {
             var request = openGap(session.sttSessionId(), key, UUID.randomUUID().toString(), session.startedAt());
@@ -403,7 +460,7 @@ class SttSessionTest {
     @Test
     void recordQueryIncludesOverlappingRecordsAcrossSessionsAndKeepsOriginalTimes() throws Exception {
         UUID key = UUID.randomUUID();
-        long first = service.start(room, email, key).session().sttSessionId();
+        long first = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant from = Instant.parse("2026-11-17T01:01:00Z");
         Instant to = from.plusSeconds(60);
         service.saveSegment(room, first, email, new SttSegmentRequest(key, "ends-at-from", "excluded",
@@ -412,7 +469,7 @@ class SttSessionTest {
                 from.minusSeconds(2), from.plusSeconds(4)));
         service.stop(room, first, email, StopReason.MANUAL_STOP);
         UUID nextKey = UUID.randomUUID();
-        long second = service.start(room, email, nextKey).session().sttSessionId();
+        long second = service.start(room, email, nextKey, CURRENT_VERSION).session().sttSessionId();
         service.saveSegment(room, second, email, new SttSegmentRequest(nextKey, "point", "point",
                 from, from));
         service.saveSegment(room, second, email, new SttSegmentRequest(nextKey, "tie", "tie",
@@ -473,7 +530,7 @@ class SttSessionTest {
     @Test
     void concurrentSegmentRetriesStoreOneRow() throws Exception {
         UUID key = UUID.randomUUID();
-        long id = service.start(room, email, key).session().sttSessionId();
+        long id = service.start(room, email, key, CURRENT_VERSION).session().sttSessionId();
         Instant time = Instant.parse("2026-11-17T01:00:12.350Z");
         var line = new SttSegmentRequest(key, "same-segment", "발언", time, time);
         var gate = new CyclicBarrier(2);

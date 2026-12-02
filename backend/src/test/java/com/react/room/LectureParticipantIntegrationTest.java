@@ -22,12 +22,16 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import javax.sql.DataSource;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -256,7 +260,7 @@ class LectureParticipantIntegrationTest {
                                 .with(csrf())
                                 .header("Idempotency-Key", UUID.randomUUID().toString())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"청중A\"}")
+                                .content("{\"nickname\":\"청중A\",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ROOM_ENDED"));
@@ -283,7 +287,7 @@ class LectureParticipantIntegrationTest {
                         post("/api/v1/public/rooms/{joinCode}/participants", "INVALIDCODE")
                                 .with(csrf())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"청중A\"}")
+                                .content("{\"nickname\":\"청중A\",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("INVALID_JOIN_CODE"));
@@ -296,7 +300,7 @@ class LectureParticipantIntegrationTest {
                         post("/api/v1/public/rooms/{joinCode}/participants", roomA.code())
                                 .with(csrf())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"   \"}")
+                                .content("{\"nickname\":\"   \",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_NICKNAME"));
@@ -308,7 +312,7 @@ class LectureParticipantIntegrationTest {
         mvc.perform(
                         post("/api/v1/public/rooms/{joinCode}/participants", roomA.code())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"청중A\"}")
+                                .content("{\"nickname\":\"청중A\",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isForbidden());
     }
@@ -374,7 +378,7 @@ class LectureParticipantIntegrationTest {
                         post("/api/v1/public/rooms/{joinCode}/participants", roomA.code())
                                 .with(csrf())
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"청중A\"}")
+                                .content("{\"nickname\":\"청중A\",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
@@ -417,10 +421,76 @@ class LectureParticipantIntegrationTest {
                                 .with(csrf())
                                 .header("Idempotency-Key", key)
                                 .contentType(MediaType.APPLICATION_JSON)
-                                .content("{\"nickname\":\"청중A\"}")
+                                .content("{\"nickname\":\"청중A\",\"recordingNoticeVersion\":\"2026-12-02\"}")
                 )
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    @Test
+    void missingOrOldNoticeBlocksNewAndReturningParticipants() throws Exception {
+        String key = UUID.randomUUID().toString();
+        List<String> invalid = List.of(
+                "{\"nickname\":\"A\"}",
+                "{\"nickname\":\"A\",\"recordingNoticeVersion\":null}",
+                "{\"nickname\":\"A\",\"recordingNoticeVersion\":\"2025-01-01\"}");
+        for (String body : invalid) {
+            mvc.perform(post("/api/v1/public/rooms/{code}/participants", roomA.code())
+                            .with(csrf()).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        assertThat(participantCount(roomA)).isZero();
+
+        MvcResult joined = joinWithKey(roomA, "A", key);
+        long id = data(joined).path("participantId").asLong();
+        Cookie cookie = cookieFrom(joined, roomA);
+        assertThat(data(joined).path("recordingNoticeVersion").asText()).isEqualTo(CURRENT_VERSION);
+        assertThat(consentTime(id)).isPresent();
+
+        // A participant retained across V25 has no recorded version or acceptance time.
+        jdbc.sql("UPDATE lecture_participants SET recording_notice_version = NULL, recording_notice_accepted_at = NULL WHERE id = ?")
+                .param(id).update();
+        mvc.perform(get("/api/v1/rooms/{roomId}/participants/me", roomA.id()).cookie(cookie))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordingNoticeVersion").isEmpty());
+
+        for (String body : invalid) {
+            mvc.perform(post("/api/v1/public/rooms/{code}/participants", roomA.code()).cookie(cookie)
+                            .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        }
+        assertThat(consentTime(id)).isEmpty();
+
+        MvcResult confirmed = join(roomA, "새 이름", cookie);
+        assertThat(data(confirmed).path("participantId").asLong()).isEqualTo(id);
+        assertThat(data(confirmed).path("nickname").asText()).isEqualTo("A");
+        assertThat(data(confirmed).path("recordingNoticeVersion").asText()).isEqualTo(CURRENT_VERSION);
+        var acceptedAt = consentTime(id);
+        assertThat(acceptedAt).isPresent();
+        mvc.perform(get("/api/v1/rooms/{roomId}/participants/me", roomA.id()).cookie(cookie))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordingNoticeVersion").value(CURRENT_VERSION));
+        joinWithKey(roomA, "A", key);
+        assertThat(consentTime(id)).isEqualTo(acceptedAt);
+        assertThat(participantCount(roomA)).isEqualTo(1);
+    }
+
+    private Optional<LocalDateTime> consentTime(long participantId) {
+        return jdbc.sql("SELECT recording_notice_accepted_at FROM lecture_participants WHERE id = ? AND recording_notice_accepted_at IS NOT NULL")
+                .param(participantId).query(LocalDateTime.class).optional();
+    }
+
+    @Test
+    void publicPreviewReportsOnlyThisRoomsRecordingSession() throws Exception {
+        jdbc.sql("UPDATE lecture_rooms SET status = 'LIVE' WHERE id IN (?, ?)").params(roomA.id(), roomB.id()).update();
+        jdbc.sql("INSERT INTO stt_sessions(lecture_room_id, status, started_at) VALUES (?, 'RECORDING', NOW())")
+                .param(roomB.id()).update();
+        mvc.perform(get("/api/v1/public/rooms/{code}", roomA.code()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordingActive").value(false));
+        mvc.perform(get("/api/v1/public/rooms/{code}", roomB.code()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordingActive").value(true));
+        jdbc.sql("UPDATE stt_sessions SET status = 'STOPPED', ended_at = NOW() WHERE lecture_room_id = ?")
+                .param(roomB.id()).update();
+        mvc.perform(get("/api/v1/public/rooms/{code}", roomB.code()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.recordingActive").value(false));
     }
 
     private RoomRef createRoom() {
@@ -468,7 +538,7 @@ class LectureParticipantIntegrationTest {
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(
-                        java.util.Map.of("nickname", nickname)
+                        java.util.Map.of("nickname", nickname, "recordingNoticeVersion", CURRENT_VERSION)
                 ));
 
         if (cookies.length > 0) {

@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -532,7 +533,8 @@ class RoomOperationLimitsIntegrationTest {
         SttSessionView recording = sttService.start(
                 expiredRoom.id(),
                 expiredRoom.hostEmail(),
-                key
+                key,
+                CURRENT_VERSION
         ).session();
 
         assertThat(recording.status()).isEqualTo("RECORDING");
@@ -573,7 +575,8 @@ class RoomOperationLimitsIntegrationTest {
         SttSessionView stopped = sttService.start(
                 expiredRoom.id(),
                 expiredRoom.hostEmail(),
-                key
+                key,
+                CURRENT_VERSION
         ).session();
 
         assertThat(stopped.sttSessionId())
@@ -708,7 +711,7 @@ class RoomOperationLimitsIntegrationTest {
                 .header("Idempotency-Key", idempotencyKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(
-                        Map.of("nickname", nickname)
+                        Map.of("nickname", nickname, "recordingNoticeVersion", CURRENT_VERSION)
                 ));
 
         if (cookies.length > 0) {

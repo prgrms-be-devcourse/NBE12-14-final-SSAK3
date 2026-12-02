@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { setup } from './stt-fixture.js'
+import { confirmRecording, setup } from './stt-fixture.js'
 import { readFile } from 'node:fs/promises'
 
 async function connect(page) {
@@ -16,6 +16,7 @@ test('start, interim, final, stop use real UI with server confirmation', async (
   await page.clock.install({ time: new Date('2026-11-18T00:55:00.000Z') })
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(page)
   await expect(page.locator('.stt-live')).toHaveText('인식 중')
   await page.evaluate(() => window.testSpeech.emit('트랜잭션은', false))
   await expect(page.locator('.stt-interim')).toContainText('트랜잭션은')
@@ -44,6 +45,7 @@ test('IndexedDB survives refresh and retry preserves UUID without automatically 
   state.offline = true
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(page)
   await expect(page.locator('.stt-live')).toBeVisible()
   await page.evaluate(() => window.testSpeech.emit('복구할 발언'))
   await expect.poll(() => state.sends.length).toBeGreaterThan(0)
@@ -59,12 +61,21 @@ test('IndexedDB survives refresh and retry preserves UUID without automatically 
   await expect.poll(() => state.sends.length).toBeGreaterThan(1)
   expect(state.sends[1]).toEqual(first)
   expect(await page.evaluate(() => !!window.testSpeech)).toBe(false)
+  await page.getByRole('button', { name: '녹음 재개', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '녹음 전 현장 동의 확인' })
+  await expect(dialog.getByRole('checkbox')).not.toBeChecked()
+  await expect(dialog.getByRole('button', { name: '확인 후 녹음' })).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect(state.keys).toHaveLength(1)
+  expect(await page.evaluate(() => !!window.testSpeech)).toBe(false)
 })
 
 test('reconnecting from the recorder uploads seven pending finals in batches of five and two, then sends live singles', async ({ page, context }) => {
   const state = await setup(context)
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(page)
   await expect(page.locator('.stt-live')).toBeVisible()
   state.offline = true
   await page.evaluate(() => {
@@ -114,6 +125,7 @@ test('memory-only finals remain downloadable and block unload until the server a
   })
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(page)
   await expect(page.locator('.stt-live')).toBeVisible()
   const canUnload = () => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))
   expect(await canUnload()).toBe(true)
@@ -146,6 +158,7 @@ test('Web Locks prevent second tab recording and allow acquisition after first t
   await setup(context)
   await connect(page)
   await page.getByRole('button', { name: '녹음 시작', exact: true }).click()
+  await confirmRecording(page)
   await expect(page.locator('.stt-live')).toBeVisible()
   const second = await context.newPage()
   await second.goto('/dev/stt')

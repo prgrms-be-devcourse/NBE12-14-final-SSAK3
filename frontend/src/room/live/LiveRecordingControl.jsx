@@ -4,6 +4,7 @@ import React, {
 } from 'react'
 
 import { speechConstructor } from '../../stt/speech.js'
+import { HostRecordingDialog } from '../../stt/HostRecordingDialog.jsx'
 
 const emptySubscribe = () => () => {}
 const emptySnapshot = () => null
@@ -19,6 +20,7 @@ export function LiveRecordingControl({
     )
 
     const [error, setError] = useState('')
+    const [confirming, setConfirming] = useState(null)
 
     const supported =
         !!speechConstructor() &&
@@ -63,7 +65,8 @@ export function LiveRecordingControl({
             if (recording) {
                 await recorder.stop()
             } else {
-                await recorder.start()
+                recorder.cancelAutomaticResume()
+                setConfirming(recorder)
             }
         } catch {
             setError(
@@ -97,6 +100,8 @@ export function LiveRecordingControl({
                 {label}
             </span>
         </button>
+        {confirming === recorder && recorder && !disabled && !recording &&
+            <HostRecordingDialog recorder={recorder} onClose={() => setConfirming(null)} />}
 
         {error && <small role="alert">
             {error}
