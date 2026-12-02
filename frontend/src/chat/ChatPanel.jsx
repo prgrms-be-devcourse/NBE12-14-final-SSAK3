@@ -11,7 +11,10 @@ const rejection = {
   INVALID_INPUT: '메시지를 1자 이상 1,000자 이내로 입력해 주세요.',
   ROOM_NOT_LIVE: '진행 중인 강연에서 메시지를 보낼 수 있어요.',
   ROOM_ENDED: '강연이 종료되어 메시지를 보낼 수 없어요.',
+  CHAT_SEND_RATE_LIMITED: '메시지를 너무 빠르게 보내고 있어요. 잠시 후 다시 보내 주세요.',
 }
+// 이 거절은 입력을 고치거나 잠시 기다리면 다시 보낼 수 있으므로 입력창을 닫지 않는다.
+const retryable = new Set(['INVALID_INPUT', 'CHAT_SEND_RATE_LIMITED'])
 
 const avatarColors = [
   ['#e4f4ef', '#00766c'],
@@ -140,7 +143,7 @@ function RoomChatPanel({ roomId, live, viewer, since, onAccessError, storageKey,
         }
         mark(null)
         setSendError(rejection[event.code])
-        if (event.code !== 'INVALID_INPUT') setClosed(true)
+        if (!retryable.has(event.code)) setClosed(true)
       },
       onAccessError(error) {
         setMessages([])
