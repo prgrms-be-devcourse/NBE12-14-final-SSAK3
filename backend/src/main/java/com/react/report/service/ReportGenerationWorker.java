@@ -23,12 +23,28 @@ public class ReportGenerationWorker {
                 reports.failInvalidTime(report.reportId());
             } else if (report.ready()) {
                 if (background.handles(report.reportId())) {
-                    reports.withPendingLock(report.reportId(), () -> background.start(roomId, report));
+                    startBackground(report);
                 } else {
                     reports.withClaim(report.reportId(), () -> generate(roomId, report));
                 }
             }
         });
+    }
+
+    void fillAvailableSlots() {
+        long afterReportId = 0;
+        while (true) {
+            var next = reports.nextReadyWithFreeSlot(afterReportId);
+            if (next.isEmpty()) return;
+            var report = next.get();
+            // A different worker may already hold this report's dispatch lock.
+            afterReportId = report.reportId();
+            if (background.handles(report.reportId())) startBackground(report);
+        }
+    }
+
+    private void startBackground(ReportGenerationRepository.Candidate report) {
+        reports.withPendingLock(report.reportId(), () -> background.start(report.roomId(), report));
     }
 
     private void generate(long roomId, ReportGenerationRepository.Candidate report) {

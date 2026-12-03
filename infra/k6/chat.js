@@ -9,7 +9,7 @@ if (!target) {
     throw new Error('BASE_URL에는 경로 없이 http:// 또는 https:// 주소를 입력하세요.');
 }
 const STOMP_HOST = target[1];
-const WS_URL = BASE_URL.replace(/^http/, 'ws') + '/ws';
+const WS_URL = (__ENV.WS_URL || BASE_URL.replace(/^http/, 'ws') + '/ws').replace(/\/+$/, '');
 const ORIGIN = __ENV.ORIGIN || (__ENV.BASE_URL ? BASE_URL : 'http://localhost:5173');
 
 const JOIN_CODE = __ENV.JOIN_CODE;
@@ -17,6 +17,26 @@ const RUN_ID = __ENV.RUN_ID || 'c01';
 const VUS = Number(__ENV.VUS || 1);
 const MESSAGES = Number(__ENV.MESSAGES || 12);
 const INTERVAL_SECONDS = Number(__ENV.INTERVAL_SECONDS || 5);
+const MESSAGE_PROFILE = __ENV.MESSAGE_PROFILE || 'chat';
+
+const AI_MESSAGES = [
+    '트랜잭션 전파 옵션별 사용 시점이 궁금합니다.',
+    'REQUIRES_NEW가 기존 트랜잭션에 미치는 영향이 잘 이해되지 않습니다.',
+    '격리 수준을 높이면 동시성 문제를 모두 막을 수 있나요?',
+    '동시 업데이트 충돌은 낙관적 락으로 처리하는 편이 좋아 보입니다.',
+    '예제를 다시 설명해 주실 수 있나요?',
+    'JPA 변경 감지와 flush 시점의 차이를 알고 싶습니다.',
+    '락 대기 시간이 길어지면 사용자 요청은 어떻게 처리하나요?',
+    '읽기 전용 트랜잭션도 실제 성능 차이가 있나요?',
+    '데드락 로그를 보는 방법을 공유해 주세요.',
+    '저는 조회와 갱신을 분리하는 방식이 더 안전하다고 생각합니다.',
+];
+
+function messageContent(sequence) {
+    if (MESSAGE_PROFILE !== 'ai') return `k6-${RUN_ID}|${__VU}|${sequence}|${Date.now()}`;
+    // 원문 수·분포를 검증할 수 있게 VU/순번만 짧게 붙이며, 본문은 실제 강연 표현을 유지한다.
+    return `ai-${RUN_ID}|${__VU}|${sequence}|${Date.now()}|${AI_MESSAGES[(__VU + sequence - 2) % AI_MESSAGES.length]}`;
+}
 
 const WARMUP_SECONDS = 15;
 const DRAIN_SECONDS = 10;
@@ -28,6 +48,11 @@ const chatSent = new Counter('chat_sent');
 const chatReceived = new Counter('chat_received');
 const chatOwnReceived = new Counter('chat_own_received');
 const chatSuccess = new Counter('chat_success');
+// 초기화 실패를 방·실행별 summary JSON에서 단계와 상태 코드로 확인한다.
+// 태그에는 인증 정보나 응답 본문을 넣지 않는다.
+const chatInitializationRequests = new Counter('chat_initialization_requests');
+const chatInitializationFailures = new Counter('chat_initialization_failures');
+const chatInitializationDuration = new Trend('chat_initialization_duration', true);
 
 const chatBroadcastDuration = new Trend(
     'chat_broadcast_duration',
@@ -116,6 +141,32 @@ function stompFrame(command, headers = {}, body = '') {
     return `${lines.join('\n')}${body}\x00`;
 }
 
+function observeInitializationRequest(stage, response, expectedStatus) {
+    const status = Number.isInteger(response?.status) ? String(response.status) : '0';
+    const transportError = response?.error ? 'true' : 'false';
+    const durationMs = Number(response?.timings?.duration) || 0;
+    const successful = response?.status === expectedStatus && transportError === 'false';
+    const tags = {
+        stage,
+        status,
+        transport_error: transportError,
+        outcome: successful ? 'success' : 'failure',
+    };
+
+    chatInitializationRequests.add(1, tags);
+    chatInitializationDuration.add(durationMs, tags);
+
+    if (!successful) {
+        chatInitializationFailures.add(1, tags);
+        console.error(
+            `VU ${__VU}: 초기화 실패 단계=${stage}, status=${status}, `
+            + `transportError=${transportError}, durationMs=${Math.round(durationMs)}`
+        );
+    }
+
+    return successful;
+}
+
 export default function (data) {
     const nickname = `k6-${RUN_ID}-${__VU}`;
 
@@ -124,9 +175,12 @@ export default function (data) {
         `${BASE_URL}/api/v1/auth/csrf`
     );
 
+    const csrfRequestSucceeded = observeInitializationRequest(
+        'initial_csrf', csrfResponse, 200
+    );
     if (!check(csrfResponse, {
         'CSRF 발급 성공': (r) => r.status === 200,
-    })) {
+    }) || !csrfRequestSucceeded) {
         return;
     }
 
@@ -148,9 +202,12 @@ export default function (data) {
         }
     );
 
+    const joinRequestSucceeded = observeInitializationRequest(
+        'participant_join', joinResponse, 201
+    );
     if (!check(joinResponse, {
         '신규 청중 입장 성공': (r) => r.status === 201,
-    })) {
+    }) || !joinRequestSucceeded) {
         return;
     }
 
@@ -174,9 +231,12 @@ export default function (data) {
         `${BASE_URL}/api/v1/rooms/${data.roomId}/participants/me`
     );
 
+    const participantMeSucceeded = observeInitializationRequest(
+        'participant_me', meResponse, 200
+    );
     if (!check(meResponse, {
         '청중 세션 인증 성공': (r) => r.status === 200,
-    })) {
+    }) || !participantMeSucceeded) {
         return;
     }
 
@@ -197,9 +257,12 @@ export default function (data) {
         `${BASE_URL}/api/v1/auth/csrf`
     );
 
+    const stompCsrfSucceeded = observeInitializationRequest(
+        'stomp_csrf', stompCsrfResponse, 200
+    );
     if (!check(stompCsrfResponse, {
         'STOMP CSRF 발급 성공': (r) => r.status === 200,
-    })) {
+    }) || !stompCsrfSucceeded) {
         return;
     }
 
@@ -317,8 +380,7 @@ export default function (data) {
                             socket.setTimeout(function () {
                                 // 실행 ID, 송신자, 순번, 전송 시각을
                                 // 메시지 본문에 포함한다.
-                                const content =
-                                    `k6-${RUN_ID}|${__VU}|${seq}|${Date.now()}`;
+                                const content = messageContent(seq);
 
                                 socket.send(
                                     stompFrame(
@@ -401,7 +463,9 @@ export default function (data) {
                             // 이번 테스트에서 생성한 메시지만 확인한다.
                             if (
                                 typeof chat?.content !== 'string'
-                                || !chat.content.startsWith(`k6-${RUN_ID}|`)
+                                || !(MESSAGE_PROFILE === 'ai'
+                                    ? chat.content.startsWith(`ai-${RUN_ID}|`)
+                                    : chat.content.startsWith(`k6-${RUN_ID}|`))
                             ) {
                                 continue;
                             }
@@ -418,7 +482,7 @@ export default function (data) {
 
                             // 강연방, 송신자, 순번, 메시지 ID를 검증한다.
                             const valid =
-                                parts.length === 4
+                                (MESSAGE_PROFILE === 'ai' ? parts.length >= 5 : parts.length === 4)
                                 && chat.roomId === data.roomId
                                 && chat.messageId > 0
                                 && chat.sender?.type === 'PARTICIPANT'

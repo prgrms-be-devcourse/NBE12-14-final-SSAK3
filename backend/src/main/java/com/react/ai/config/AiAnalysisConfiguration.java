@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
 import com.react.ai.repository.AudienceMessageRepository;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import com.react.ai.service.AiAnalysisJsonParser;
 import com.react.ai.service.AiAnalysisCompletionService;
 import com.react.ai.service.AudienceAnalysisLlmClient;
@@ -52,8 +53,9 @@ public class AiAnalysisConfiguration {
                                                     AiAnalysisCompletionService completions,
                                                     AudienceMessagePreprocessor preprocessor,
                                                     AudienceAnalysisBatchCoordinator batchCoordinator,
-                                                    AudienceAnalysisCallBudgetService callBudget) {
+                                                    AudienceAnalysisCallBudgetService callBudget,
+                                                    AiAnalysisLatencyProbe latencyProbe) {
         return new AudienceAnalysisService(analyses, messages, llmClient, jsonParser, retryProperties,
-                usages, costProperties, completions, preprocessor, batchCoordinator, callBudget);
+                usages, costProperties, completions, preprocessor, batchCoordinator, callBudget, latencyProbe);
     }
 }
