@@ -3,9 +3,10 @@ package com.react.ai.service;
 import com.react.ai.dto.AiAnalysisCompletedEvent;
 import com.react.ai.event.AiAnalysisCompletedDomainEvent;
 import com.react.ai.repository.AiAnalysisQueryRepository;
-import lombok.RequiredArgsConstructor;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -13,10 +14,22 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /** 커밋된 AI 분석만 HOST 전용 STOMP 채널로 알린다. */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class AiAnalysisCompletedBroadcaster {
     private final AiAnalysisQueryRepository queries;
     private final SimpMessagingTemplate broker;
+    private final AiAnalysisLatencyProbe latencyProbe;
+
+    public AiAnalysisCompletedBroadcaster(AiAnalysisQueryRepository queries, SimpMessagingTemplate broker) {
+        this(queries, broker, AiAnalysisLatencyProbe.NO_OP);
+    }
+
+    @Autowired
+    public AiAnalysisCompletedBroadcaster(AiAnalysisQueryRepository queries, SimpMessagingTemplate broker,
+                                          AiAnalysisLatencyProbe latencyProbe) {
+        this.queries = queries;
+        this.broker = broker;
+        this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
+    }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void broadcast(AiAnalysisCompletedDomainEvent event) {
@@ -28,6 +41,7 @@ public class AiAnalysisCompletedBroadcaster {
                 return;
             }
             var groups = queries.findTopicGroups(java.util.List.of(event.analysisId()));
+            latencyProbe.webSocketPublished(event.roomId(), event.analysisId(), groups.size());
             broker.convertAndSend("/topic/rooms/" + event.roomId() + "/ai",
                     AiAnalysisCompletedEvent.of(event.roomId(), analysis.get(), groups));
         } catch (RuntimeException e) {

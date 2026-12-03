@@ -239,6 +239,7 @@ function useQuestionNotifications(state) {
 
 function TopicCard({
                        topic,
+                       analysisId,
                        state,
                        actions,
                        done,
@@ -252,7 +253,7 @@ function TopicCard({
     const open = state.openIds.includes(id)
     const source = state.sources[id]
 
-    return <article id={`rl-topic-${id}`} tabIndex={-1}
+    return <article id={`rl-topic-${id}`} data-ai-analysis-id={analysisId ?? undefined} tabIndex={-1}
                     className={`rl-topic${done ? ' rl-topic-done' : ''}${flash ? ' rl-topic-flash' : ''}`}>
 
         <div className="rl-topic-row">
@@ -428,9 +429,11 @@ export function LiveAnalysisPanel({
     const [category, setCategory] = useState('ALL')
     const [sort, setSort] = useState('latest')
     const topicTime = new Map()
+    const topicAnalysisIds = new Map()
     for (const analysis of state.analyses) {
         for (const topic of analysis.topicGroups || []) {
             topicTime.set(topic.topicGroupId, Date.parse(analysis.windowEndAt) || 0)
+            topicAnalysisIds.set(topic.topicGroupId, analysis.analysisId)
         }
     }
     const timeOf = topic => Date.parse(topic.windowEndAt) || topicTime.get(topic.topicGroupId) || 0
@@ -863,6 +866,7 @@ export function LiveAnalysisPanel({
                 return <TopicCard
                     key={topic.topicGroupId}
                     topic={topic}
+                    analysisId={topic.analysisId ?? topicAnalysisIds.get(topic.topicGroupId)}
                     state={state}
                     actions={actions}
                     done={done}

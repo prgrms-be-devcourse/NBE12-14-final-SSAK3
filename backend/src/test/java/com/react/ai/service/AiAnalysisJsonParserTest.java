@@ -2,6 +2,7 @@ package com.react.ai.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.react.ai.exception.InvalidAiAnalysisResultException;
+import com.react.ai.exception.AiAnalysisValidationException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -61,7 +62,10 @@ class AiAnalysisJsonParserTest {
     @Test
     void 올바른_JSON이_아니면_거절한다() {
         assertThatThrownBy(() -> parser.parse("{topics:[]}"))
-                .isInstanceOf(InvalidAiAnalysisResultException.class);
+                .isInstanceOfSatisfying(AiAnalysisValidationException.class, failure -> {
+                    assertThat(failure.stage()).isEqualTo(AiAnalysisValidationException.Stage.JSON_PARSING);
+                    assertThat(failure.code()).isEqualTo(AiAnalysisValidationException.Code.INVALID_JSON);
+                });
     }
 
     @Test
@@ -76,5 +80,17 @@ class AiAnalysisJsonParserTest {
                 "sourceMessageIds":[1]}]}
                 """.formatted("가".repeat(201))))
                 .isInstanceOf(InvalidAiAnalysisResultException.class);
+    }
+
+    @Test
+    void 필드_오류를_안전한_검증_코드로_구분한다() {
+        assertThatThrownBy(() -> parser.parse("""
+                {"topics":[{"topic":"주제","summary":"요약","category":"QUESTION",
+                "sourceMessageIds":[1],"extra":true}]}
+                """))
+                .isInstanceOfSatisfying(AiAnalysisValidationException.class, failure -> {
+                    assertThat(failure.stage()).isEqualTo(AiAnalysisValidationException.Stage.JSON_PARSING);
+                    assertThat(failure.code()).isEqualTo(AiAnalysisValidationException.Code.TOPIC_FIELDS_MISMATCH);
+                });
     }
 }
