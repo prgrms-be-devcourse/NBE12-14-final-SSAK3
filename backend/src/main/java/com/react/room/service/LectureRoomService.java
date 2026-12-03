@@ -333,7 +333,8 @@ public class LectureRoomService {
     }
 
     // SCRUM-130: 강연 종료
-    @Transactional
+    // 강연방 잠금을 기다리는 동안 커밋된 투표 생성·응답도 종료 처리(열린 투표 마감, 마감 분모)에 넣도록 READ_COMMITTED 로 실행한다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public EndRoomResponse end(
             Long roomId,
             Authentication authentication
@@ -355,8 +356,8 @@ public class LectureRoomService {
         );
     }
 
-    // 스케줄러에 의한 자동 강연 종료
-    @Transactional
+    // 스케줄러에 의한 자동 강연 종료. 수동 종료와 같은 이유로 READ_COMMITTED 로 실행한다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean endExpiredRoom(
             Long roomId,
             LocalDateTime cutoff
