@@ -138,6 +138,14 @@ REST의 POST·PUT·PATCH·DELETE 요청은 인증 필요 여부와 관계없이 
 | 허용 Origin | `app.cors.allowed-origins` |
 | 운영 환경 | 모든 프로파일에서 활성화. 운영 도메인은 `CORS_ALLOWED_ORIGINS` 로 허용해야 연결된다 |
 
+**연결 제한**
+
+- Frontend Nginx에서 `/ws` 연결 요청을 클라이언트 IP별로 제한한다.
+- 요청 빈도는 IP당 초당 20회로 제한하며, 순간 초과 요청은 400개까지 지연 없이 허용한다.
+- 동시 WebSocket 연결은 IP당 최대 400개까지 허용한다. 연결이 종료되면 해당 연결 수가 반환된다.
+- 제한을 초과한 신규 요청은 Backend에 전달하지 않고 HTTP 429로 거절한다. STOMP 오류 이벤트나 공통 REST 응답 형식은 적용하지 않는다.
+- 연결 제한은 강연방별 청중 수 제한 및 STOMP 인증·인가와 별도로 적용한다.
+
 **연결 인증**
 
 - 연결(`/ws`)은 허용된 Origin 에서만 받는다. 핸드셰이크에서 HTTP 세션과 강연자 인증 정보의 일치 여부를 확인하고, 방별 `PARTICIPANT_SESSION_{roomId}` 쿠키를 WebSocket 세션 속성에 보관한다.

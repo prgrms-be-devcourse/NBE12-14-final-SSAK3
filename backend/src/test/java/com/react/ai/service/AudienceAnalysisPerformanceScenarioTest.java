@@ -69,7 +69,8 @@ class AudienceAnalysisPerformanceScenarioTest {
     private static final LocalDateTime START = LocalDateTime.of(2002, 1, 2, 10, 0);
     private static final Duration ANALYSIS_WINDOW = Duration.ofSeconds(30);
     private static final Duration THIRTY_SECONDS = Duration.ofSeconds(30);
-    private static final AiAnalysisSchedulerProperties SCHEDULER = new AiAnalysisSchedulerProperties(3);
+    private static final AiAnalysisSchedulerProperties SCHEDULER = new AiAnalysisSchedulerProperties(
+            3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), 2, Duration.ZERO);
     private static final AudienceAnalysisRetryProperties RETRY =
             new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5));
     private static final AudienceAnalysisCostProperties COST = new AudienceAnalysisCostProperties(null, null);
@@ -621,7 +622,8 @@ class AudienceAnalysisPerformanceScenarioTest {
     }
 
     private AiAnalysisSchedulerProperties schedulerProperties(int parallelism) {
-        return new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), parallelism);
+        return new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90), Duration.ofMinutes(2), parallelism,
+                Duration.ZERO);
     }
 
     private ThreadPoolTaskExecutor liveRoomExecutor(int parallelism) {

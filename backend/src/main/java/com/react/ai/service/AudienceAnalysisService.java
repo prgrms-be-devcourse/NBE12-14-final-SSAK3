@@ -12,6 +12,7 @@ import com.react.ai.dto.AudienceMessage;
 import com.react.ai.dto.PreprocessedAudienceMessages;
 import com.react.ai.dto.AiLlmCallUsage;
 import com.react.ai.exception.InvalidAiAnalysisResultException;
+import com.react.ai.exception.AiAnalysisCallLimitExceededException;
 import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.repository.AiAnalysisRepository;
@@ -44,6 +45,7 @@ public class AudienceAnalysisService {
     private final AiAnalysisCompletionService completions;
     private final AudienceMessagePreprocessor preprocessor;
     private final AudienceAnalysisBatchCoordinator batchCoordinator;
+    private final AudienceAnalysisCallBudget callBudget;
     private final AiAnalysisSourceValidator sourceValidator = new AiAnalysisSourceValidator();
 
     public AudienceAnalysisService(AiAnalysisRepository analyses, AudienceMessageRepository messages,
@@ -100,6 +102,19 @@ public class AudienceAnalysisService {
                                    AiAnalysisCompletionService completions,
                                    AudienceMessagePreprocessor preprocessor,
                                    AudienceAnalysisBatchCoordinator batchCoordinator) {
+        this(analyses, messages, llmClient, jsonParser, retryProperties, usages, costProperties,
+                completions, preprocessor, batchCoordinator, AudienceAnalysisCallBudget.unlimited());
+    }
+
+    public AudienceAnalysisService(AiAnalysisRepository analyses, AudienceMessageRepository messages,
+                                   AudienceAnalysisLlmClient llmClient, AiAnalysisJsonParser jsonParser,
+                                   AudienceAnalysisRetryProperties retryProperties,
+                                   AiLlmCallUsageRepository usages,
+                                   AudienceAnalysisCostProperties costProperties,
+                                   AiAnalysisCompletionService completions,
+                                   AudienceMessagePreprocessor preprocessor,
+                                   AudienceAnalysisBatchCoordinator batchCoordinator,
+                                   AudienceAnalysisCallBudget callBudget) {
         this.analyses = analyses;
         this.messages = messages;
         this.llmClient = llmClient;
@@ -111,6 +126,7 @@ public class AudienceAnalysisService {
         this.completions = completions;
         this.preprocessor = preprocessor;
         this.batchCoordinator = batchCoordinator;
+        this.callBudget = callBudget == null ? AudienceAnalysisCallBudget.unlimited() : callBudget;
     }
 
     public AiAnalysisProcessResult process(long roomId, LocalDateTime windowStartAt, LocalDateTime windowEndAt) {
@@ -168,7 +184,7 @@ public class AudienceAnalysisService {
                 }
                 return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created, 0);
             }
-            AudienceAnalysisLlmResponse response = analyzeWithRetry(analysisId, preprocessed.inputMessages());
+            AudienceAnalysisLlmResponse response = analyzeWithRetry(roomId, analysisId, preprocessed.inputMessages());
             if (response == null || response.content() == null || response.modelName() == null
                     || response.modelName().isBlank() || response.modelName().length() > 100) {
                 throw new InvalidAiAnalysisResultException("LLM 응답에 모델 정보 또는 결과가 없습니다.");
@@ -244,13 +260,18 @@ public class AudienceAnalysisService {
         }
     }
 
-    private AudienceAnalysisLlmResponse analyzeWithRetry(long analysisId, List<AudienceAnalysisInputMessage> candidates) {
+    private AudienceAnalysisLlmResponse analyzeWithRetry(long roomId, long analysisId,
+                                                          List<AudienceAnalysisInputMessage> candidates) {
         int retryCount = 0;
         while (true) {
             if (retryCount > 0 && !analyses.isProcessing(analysisId)) {
                 throw new IllegalStateException("분석이 더 이상 PROCESSING 상태가 아니므로 Gemini 재시도를 중단합니다.");
             }
             int attemptNumber = retryCount + 1;
+            // 예산 저장소 오류나 상한 소진은 HTTP 호출이 아니므로 호출 이력에 기록하지 않는다.
+            if (!callBudget.tryReserve(roomId)) {
+                throw new AiAnalysisCallLimitExceededException();
+            }
             long startedAtNanos = System.nanoTime();
             try {
                 AudienceAnalysisLlmResponse response = llmClient.analyze(candidates);
@@ -375,6 +396,9 @@ public class AudienceAnalysisService {
         }
         if (e instanceof InvalidAiAnalysisResultException) {
             return "INVALID_LLM_RESPONSE";
+        }
+        if (e instanceof AiAnalysisCallLimitExceededException) {
+            return AiAnalysisCallLimitExceededException.ERROR_CODE;
         }
         return "AI_ANALYSIS_PROCESSING_FAILED";
     }

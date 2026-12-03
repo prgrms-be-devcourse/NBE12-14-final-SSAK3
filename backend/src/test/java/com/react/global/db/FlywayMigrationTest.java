@@ -34,7 +34,7 @@ class FlywayMigrationTest {
             "stt_sessions", "stt_segments", "stt_gaps",
             "ai_analyses", "ai_topic_groups", "ai_topic_group_messages",
             "ai_analysis_finalizations", "ai_analysis_batches",
-            "ai_llm_call_usages",
+            "ai_llm_call_usages", "ai_lecture_room_llm_call_budgets",
             "lecture_reports", "report_alert_outbox", "report_generation_attempts", "report_generation_slots",
             "report_webhook_inbox", "report_exports", "report_export_items", "report_export_retries",
             "withdrawn_report_attempts", "host_profile_photos", "social_identities", "auth_mail_challenges",
@@ -249,6 +249,37 @@ class FlywayMigrationTest {
                 "claim_token", "lease_until", "error_code", "created_at", "updated_at", "completed_at");
         assertThat(batchIndexes).contains("uk_ai_analysis_batches_analysis_index", "idx_ai_analysis_batches_status_lease");
         assertThat(analysisColumns).contains("next_batch_attempt_number");
+    }
+
+    @Test
+    void 강연방별_Gemini_호출_예산은_강연방당_하나이고_음수가_될_수_없다() {
+        List<String> columns = jdbc.queryForList("""
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = DATABASE() AND table_name = 'ai_lecture_room_llm_call_budgets'
+                """, String.class);
+        assertThat(columns).containsExactlyInAnyOrder(
+                "lecture_room_id", "reserved_call_count", "created_at", "updated_at");
+
+        long hostId = insertUser("budget-host@example.com");
+        long roomId = insertRoom(hostId, "BUDGET01");
+        jdbc.update("""
+                INSERT INTO ai_lecture_room_llm_call_budgets(
+                    lecture_room_id, reserved_call_count, created_at, updated_at
+                ) VALUES (?, 0, NOW(), NOW())
+                """, roomId);
+
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO ai_lecture_room_llm_call_budgets(
+                    lecture_room_id, reserved_call_count, created_at, updated_at
+                ) VALUES (?, 0, NOW(), NOW())
+                """, roomId)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                UPDATE ai_lecture_room_llm_call_budgets
+                SET reserved_call_count = -1
+                WHERE lecture_room_id = ?
+                """, roomId)).isInstanceOf(UncategorizedSQLException.class)
+                .hasMessageContaining("chk_ai_lecture_room_llm_call_budgets_non_negative");
     }
 
     @Test
