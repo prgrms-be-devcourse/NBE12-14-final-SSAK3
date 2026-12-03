@@ -46,7 +46,7 @@ export function createSpeech({ onResult, onEnd, now, Recognition = speechConstru
         const cleanup = () => {
           clearTimeout(run.startTimer)
           clearTimeout(run.stopTimer)
-          recognition.onresult = recognition.onstart = recognition.onerror = recognition.onend = null
+          recognition.onresult = recognition.onstart = recognition.onerror = recognition.onaudioend = recognition.onend = null
           if (current === run) current = null
         }
         const finish = () => {
@@ -67,6 +67,12 @@ export function createSpeech({ onResult, onEnd, now, Recognition = speechConstru
         recognition.onerror = event => {
           run.error = event.error
           // Some engines do not send end after a fatal error. Bound the wait.
+          clearTimeout(run.stopTimer)
+          run.stopTimer = setTimeout(() => { recognition.abort(); finish() }, 2000)
+        }
+        // Chrome can close the microphone after a long silence without ever sending end or error.
+        // Treat that as an interruption so the recorder restarts instead of waiting forever.
+        recognition.onaudioend = () => {
           clearTimeout(run.stopTimer)
           run.stopTimer = setTimeout(() => { recognition.abort(); finish() }, 2000)
         }

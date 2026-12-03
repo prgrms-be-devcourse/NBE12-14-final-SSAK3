@@ -1,4 +1,4 @@
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { recordingNoticeVersion } from '../src/stt/recordingNoticeVersion.js'
 import { Recorder } from '../src/stt/recorder.js'
@@ -674,6 +674,28 @@ test('recognizer stop accepts trailing final before resolving end', async () => 
   assert.equal(engine.lang, 'ko-KR')
   await speech.stop()
   assert.equal(finals[0].transcript, '마지막 말')
+})
+
+test('a recognizer that closes the microphone without an end event is treated as interrupted', async () => {
+  let engine
+  class FakeRecognition {
+    constructor() { engine = this }
+    start() { queueMicrotask(() => this.onstart()) }
+    abort() { this.aborted = true }
+  }
+  const ends = []
+  const speech = createSpeech({ Recognition: FakeRecognition, onResult: () => {}, onEnd: error => ends.push(error),
+    now: () => instant })
+  await speech.start()
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    engine.onaudioend()
+    mock.timers.tick(1999)
+    assert.equal(ends.length, 0)
+    mock.timers.tick(1)
+    assert.deepEqual(ends, [null])
+    assert.equal(engine.aborted, true)
+  } finally { mock.timers.reset() }
 })
 
 test('disposing speech during a pending pause settles the stop without scheduling a restart', async () => {
