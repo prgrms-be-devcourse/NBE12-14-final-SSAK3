@@ -28,8 +28,16 @@ public interface PollRepository extends JpaRepository<Poll, Long> {
     @EntityGraph(attributePaths = "options")
     List<Poll> findByLectureRoomIdAndTypeOrderByIdAsc(Long lectureRoomId, PollType type);
 
-    /** 마감 처리와 응답이 같은 투표를 동시에 바꾸지 못하도록 행을 잠그고 최신 값을 읽는다. */
+    /** 마감·만료용 쓰기 잠금. 진행 중인 응답(공유 잠금)이 커밋될 때까지 기다린 뒤 최신 값을 읽는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Poll p where p.id = :pollId and p.lectureRoomId = :roomId")
     Optional<Poll> findForUpdate(@Param("roomId") Long roomId, @Param("pollId") Long pollId);
+
+    /**
+     * 응답 저장용 공유 잠금. 여러 청중의 응답은 함께 진행하고, 쓰기 잠금을 잡는 마감·만료와는 순서가 갈린다.
+     * 마감은 진행 중인 응답이 커밋될 때까지 기다리고, 마감 뒤에 들어온 응답은 마감된 상태를 읽는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select p from Poll p where p.id = :pollId and p.lectureRoomId = :roomId")
+    Optional<Poll> findForShare(@Param("roomId") Long roomId, @Param("pollId") Long pollId);
 }
