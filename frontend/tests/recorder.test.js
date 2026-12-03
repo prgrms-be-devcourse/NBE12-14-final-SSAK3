@@ -23,6 +23,7 @@ function fixture(saved) {
   let storageFailure = false
   const calls = []
   const timers = new Map()
+  const devices = new EventTarget()
   const session = () => ({ sttSessionId: 7, status: 'RECORDING', canRecord: true,
     recordingNoticeVersion, startedAt: instant, serverTime: clock.serverTime })
   const api = {
@@ -47,7 +48,7 @@ function fixture(saved) {
   const recorder = new Recorder({ userId: 1, roomId: 10, api, store,
     acquire: async () => () => calls.push(['release']), uuid: () => `id-${++sequence}`, monotonicNow: () => clock.elapsed,
     schedule: (fn, delay) => { const id = ++sequence; timers.set(id, { fn, delay }); return id },
-    cancel: id => timers.delete(id),
+    cancel: id => timers.delete(id), mediaDevices: devices,
     speechFactory: options => {
       callbacks = options
       return { start: async () => { active = true; calls.push(['mic']) },
@@ -55,6 +56,7 @@ function fixture(saved) {
     },
   })
   return { recorder, api, clock, store, calls, timers, emit: value => callbacks.onResult(value), end: error => callbacks.onEnd(error),
+    changeDevice: () => devices.dispatchEvent(new Event('devicechange')),
     active: () => active, snapshot: () => snapshot, failStorage: () => { storageFailure = true } }
 }
 
@@ -704,10 +706,11 @@ test('a different active session is never adopted or stopped after a rejected st
   await restored.recorder.dispose()
 })
 
-test('unexpected end retries once; immediately ending again requires a manual restart', async () => {
+test('unexpected end restarts and the recovered run closes the gap', async () => {
   const f = fixture()
   await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
-  await f.end('network')
+  f.clock.elapsed = 5000
+  await f.end('no-speech')
   const restart = f.timers.get(f.recorder.restartTimer)
   assert.equal(restart.delay, 500)
   f.clock.serverTime = '2026-11-18T01:00:22.000Z'
@@ -715,10 +718,108 @@ test('unexpected end retries once; immediately ending again requires a manual re
   await f.recorder.draining
   const recovered = f.calls.find(([kind, item]) => kind === 'send' && item.kind === 'gapClose')
   assert.equal(recovered[1].body.endedAt, f.clock.serverTime)
-  await f.end('network')
-  assert.match(f.recorder.getSnapshot().message, /녹음 재개/)
-  assert.equal(f.recorder.phase, 'paused')
+  assert.equal(f.recorder.phase, 'listening')
   await f.recorder.dispose()
+})
+
+test('restarts have no time-based budget while each run keeps listening for a while', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  for (let i = 0; i < 10; i++) {
+    f.clock.elapsed += 2000
+    await f.end('no-speech')
+    assert.equal(f.timers.get(f.recorder.restartTimer).delay, 500)
+    await f.timers.get(f.recorder.restartTimer).fn()
+    assert.equal(f.recorder.phase, 'listening')
+  }
+  assert.equal(f.calls.filter(([kind]) => kind === 'mic').length, 11)
+  await f.recorder.dispose()
+})
+
+test('microphone and network errors back off 1s, 2s, 4s and then ask for a manual resume', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  f.clock.elapsed = 5000
+  await f.end('audio-capture')
+  const delays = []
+  f.recorder.speech.start = async () => { throw new Error('audio-capture') }
+  for (let i = 0; i < 3; i++) {
+    const restart = f.timers.get(f.recorder.restartTimer)
+    delays.push(restart.delay)
+    f.timers.delete(f.recorder.restartTimer)
+    await restart.fn()
+  }
+  assert.deepEqual(delays, [1000, 2000, 4000])
+  assert.equal(f.timers.has(f.recorder.restartTimer), false)
+  assert.equal(f.recorder.phase, 'paused')
+  assert.match(f.recorder.getSnapshot().message, /녹음 재개/)
+  // A failed automatic start is not a first-start failure: the session stays open.
+  assert.equal(f.calls.filter(([kind]) => kind === 'stop').length, 0)
+  await f.recorder.dispose()
+})
+
+test('runs that end right after starting three times in a row stop automatic restarts', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  f.clock.elapsed = 5000
+  await f.end()
+  for (let i = 0; i < 3; i++) {
+    const restart = f.timers.get(f.recorder.restartTimer)
+    f.timers.delete(f.recorder.restartTimer)
+    await restart.fn()
+    f.clock.elapsed += 200
+    await f.end()
+  }
+  assert.equal(f.timers.has(f.recorder.restartTimer), false)
+  assert.match(f.recorder.getSnapshot().message, /계속 바로 꺼져/)
+  // A manual resume starts a fresh budget.
+  await f.recorder.start(recordingNoticeVersion)
+  assert.equal(f.recorder.phase, 'listening')
+  f.clock.elapsed += 200
+  await f.end()
+  assert.equal(f.timers.get(f.recorder.restartTimer).delay, 2000)
+  await f.recorder.dispose()
+})
+
+test('permission denial never restarts automatically, even after a device change', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  await f.end('not-allowed')
+  f.changeDevice()
+  assert.equal(f.timers.has(f.recorder.restartTimer), false)
+  assert.match(f.recorder.getSnapshot().message, /권한/)
+  await f.recorder.dispose()
+})
+
+test('a device change replaces a pending backoff and restarts once the switch settles', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  f.clock.elapsed = 5000
+  await f.end('audio-capture')
+  const backoff = f.recorder.restartTimer
+  f.changeDevice()
+  const first = f.recorder.restartTimer
+  f.changeDevice()
+  assert.equal(f.timers.has(backoff), false)
+  assert.equal(f.timers.has(first), false)
+  const restart = f.timers.get(f.recorder.restartTimer)
+  assert.equal(restart.delay, 500)
+  await restart.fn()
+  assert.equal(f.recorder.phase, 'listening')
+  await f.recorder.dispose()
+})
+
+test('a device change leaves listening, navigation-paused and disposed recorders alone', async () => {
+  const f = fixture()
+  await f.recorder.init(); await f.recorder.start(recordingNoticeVersion)
+  f.changeDevice()
+  assert.equal(f.timers.has(f.recorder.restartTimer), false)
+  await f.recorder.prepareForNavigation()
+  f.changeDevice()
+  assert.equal(f.timers.has(f.recorder.restartTimer), false)
+  await f.recorder.dispose()
+  f.changeDevice()
+  assert.equal(f.calls.filter(([kind]) => kind === 'mic').length, 1)
 })
 
 test('technical recovery uses the original session and cannot write another notice acknowledgement', async () => {
