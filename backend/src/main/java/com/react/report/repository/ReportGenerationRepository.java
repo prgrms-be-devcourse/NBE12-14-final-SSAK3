@@ -19,7 +19,7 @@ public class ReportGenerationRepository {
     private final JdbcTemplate template;
     private final ReportAttemptRepository attempts;
 
-    public record Candidate(long reportId, String email, boolean invalidTime, boolean ready) {}
+    public record Candidate(long reportId, long roomId, String email, boolean invalidTime, boolean ready) {}
 
     private static final String CANDIDATES = """
             SELECT report.id AS report_id, r.id AS room_id, host.email,
@@ -38,8 +38,17 @@ public class ReportGenerationRepository {
 
     public Optional<Candidate> pending(long roomId) {
         return jdbc.sql("""
-                SELECT report_id, email, invalid_time, ready FROM (%s) candidates WHERE room_id = ?
+                SELECT * FROM (%s) candidates WHERE room_id = ?
                 """.formatted(CANDIDATES)).param(roomId).query(Candidate.class).optional();
+    }
+
+    public Optional<Candidate> nextReadyWithFreeSlot(long afterReportId) {
+        return jdbc.sql("""
+                SELECT * FROM (%s) candidates
+                WHERE ready AND NOT invalid_time AND report_id > ?
+                  AND EXISTS (SELECT 1 FROM report_generation_slots WHERE attempt_key IS NULL)
+                ORDER BY report_id LIMIT 1
+                """.formatted(CANDIDATES)).param(afterReportId).query(Candidate.class).optional();
     }
 
     public List<Long> readyRoomIds(int limit) {

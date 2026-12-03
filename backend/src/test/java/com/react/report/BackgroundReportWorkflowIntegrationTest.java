@@ -2,6 +2,7 @@ package com.react.report;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.react.ai.event.AiAnalysisFinalized;
 import com.react.report.dto.ReportDetailView;
 import com.react.report.dto.ReportReceipt;
 import com.react.report.dto.ReportStatusView;
@@ -17,14 +18,18 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -32,9 +37,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -60,6 +69,8 @@ class BackgroundReportWorkflowIntegrationTest {
     @Autowired ReportRecoveryService restart;
     @Autowired ReportResponseRecovery recovery;
     @Autowired ReportAttemptRepository attempts;
+    @Autowired TransactionTemplate transactions;
+    @Autowired ApplicationEventPublisher events;
     @MockitoBean BackgroundReportClient provider;
     @MockitoBean(name = "reportGenerationExecutor") Executor executor;
     private Flyway flyway;
@@ -85,7 +96,16 @@ class BackgroundReportWorkflowIntegrationTest {
         jdbc.sql("""
                 INSERT IGNORE INTO users(email,password_hash,name,created_at) VALUES (?,'hash','강연자',?)
                 """).params(EMAIL, START).update();
-        room = insert("""
+        room = createFinalizedRoom();
+        var draft = mapper.readTree("""
+                {"overview":{"mainInterests":[],"reviewPoints":[],"suggestions":[]},
+                 "followUp":{"reviewedChatIds":[],"groups":[]}}
+                """);
+        when(provider.draft(any())).thenReturn(draft);
+    }
+
+    private long createFinalizedRoom() {
+        long room = insert("""
                 INSERT INTO lecture_rooms(host_user_id,title,join_code,status,created_at,started_at,ended_at)
                 SELECT id,'복구 검증',?,'ENDED',?,?,? FROM users WHERE email=?
                 """, UUID.randomUUID().toString(), START, START, START.plusSeconds(15), EMAIL);
@@ -103,11 +123,57 @@ class BackgroundReportWorkflowIntegrationTest {
                 INSERT INTO ai_analysis_finalizations(lecture_room_id,started_at,ended_at,status,created_at,updated_at)
                 VALUES (?,?,?,'COMPLETED',?,?)
                 """).params(room, START, START.plusSeconds(15), START, START.plusSeconds(15)).update();
-        var draft = mapper.readTree("""
-                {"overview":{"mainInterests":[],"reviewPoints":[],"suggestions":[]},
-                 "followUp":{"reviewedChatIds":[],"groups":[]}}
-                """);
-        when(provider.draft(any())).thenReturn(draft);
+        return room;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void refillsBothReleasedSlotsWithoutPeriodicRecovery(boolean executorSaturated) {
+        var rooms = List.of(room, createFinalizedRoom(), createFinalizedRoom(), createFinalizedRoom(), createFinalizedRoom());
+        var submitted = new ArrayDeque<Runnable>();
+        doAnswer(call -> submitted.add(call.getArgument(0))).when(executor).execute(any());
+        var responseNumber = new AtomicInteger();
+        when(provider.submit(any(), anyString())).thenAnswer(call -> {
+            String key = call.getArgument(1);
+            return response("resp_" + responseNumber.incrementAndGet(), "queued", key);
+        });
+        for (long roomId : rooms) {
+            requests.request(roomId, EMAIL);
+            submitted.remove().run();
+        }
+        assertThat(rooms).extracting(id -> query.status(id, EMAIL).status()).containsExactly(
+                ReportReceipt.Status.PROCESSING, ReportReceipt.Status.PROCESSING,
+                ReportReceipt.Status.PENDING, ReportReceipt.Status.PENDING, ReportReceipt.Status.PENDING);
+        verify(provider, times(2)).submit(any(), anyString());
+
+        var first = attempts.findByResponseId("resp_1").orElseThrow();
+        transactions.executeWithoutResult(tx -> {
+            attempts.complete(first, "{}");
+            tx.setRollbackOnly();
+        });
+        assertThat(submitted).as("반납 트랜잭션이 롤백되면 새 작업을 제출하지 않는다").isEmpty();
+
+        attempts.complete(first, "{}");
+        while (!submitted.isEmpty()) submitted.remove().run();
+        assertThat(rooms).extracting(id -> query.status(id, EMAIL).status()).containsExactly(
+                ReportReceipt.Status.COMPLETED, ReportReceipt.Status.PROCESSING, ReportReceipt.Status.PROCESSING,
+                ReportReceipt.Status.PENDING, ReportReceipt.Status.PENDING);
+
+        if (executorSaturated) {
+            // 이미 끝난 방을 확인하는 작업이 큐의 마지막 자리를 차지한다.
+            events.publishEvent(new AiAnalysisFinalized(room));
+            doThrow(new RejectedExecutionException()).when(executor).execute(any());
+        }
+        attempts.failRemote(attempts.findByResponseId("resp_2").orElseThrow(), "LLM_TEMPORARY_FAILURE", null);
+        attempts.complete(attempts.findByResponseId("resp_3").orElseThrow(), "{}");
+        while (!submitted.isEmpty()) submitted.remove().run();
+
+        assertThat(rooms).extracting(id -> query.status(id, EMAIL).status()).containsExactly(
+                ReportReceipt.Status.COMPLETED, ReportReceipt.Status.FAILED, ReportReceipt.Status.COMPLETED,
+                ReportReceipt.Status.PROCESSING, ReportReceipt.Status.PROCESSING);
+        assertThat(jdbc.sql("SELECT COUNT(attempt_key) FROM report_generation_slots")
+                .query(Integer.class).single()).isEqualTo(2);
+        verify(provider, times(5)).submit(any(), anyString());
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.react.report.repository;
 
+import com.react.report.event.ReportGenerationSlotReleased;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.RowMapper;
@@ -17,6 +19,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ReportAttemptRepository {
     private final JdbcClient jdbc;
+    private final ApplicationEventPublisher events;
 
     public record Attempt(UUID attemptKey, long reportId, boolean retryUsed, String responseId, String inputJson) {}
 
@@ -241,7 +244,9 @@ public class ReportAttemptRepository {
     }
 
     private void freeSlot(UUID key) {
-        jdbc.sql("UPDATE report_generation_slots SET attempt_key=NULL WHERE attempt_key=?").param(key.toString()).update();
+        int released = jdbc.sql("UPDATE report_generation_slots SET attempt_key=NULL WHERE attempt_key=?")
+                .param(key.toString()).update();
+        if (released > 0) events.publishEvent(new ReportGenerationSlotReleased());
     }
 
     public void enqueueWebhook(String responseId) {
