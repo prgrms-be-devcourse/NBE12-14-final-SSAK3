@@ -12,12 +12,14 @@ import com.react.ai.dto.AudienceMessage;
 import com.react.ai.dto.PreprocessedAudienceMessages;
 import com.react.ai.dto.AiLlmCallUsage;
 import com.react.ai.exception.InvalidAiAnalysisResultException;
+import com.react.ai.exception.AiAnalysisValidationException;
 import com.react.ai.exception.AiAnalysisCallLimitExceededException;
 import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
 import com.react.ai.repository.AudienceMessageRepository;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,6 +48,7 @@ public class AudienceAnalysisService {
     private final AudienceMessagePreprocessor preprocessor;
     private final AudienceAnalysisBatchCoordinator batchCoordinator;
     private final AudienceAnalysisCallBudget callBudget;
+    private final AiAnalysisLatencyProbe latencyProbe;
     private final AiAnalysisSourceValidator sourceValidator = new AiAnalysisSourceValidator();
 
     public AudienceAnalysisService(AiAnalysisRepository analyses, AudienceMessageRepository messages,
@@ -115,6 +118,20 @@ public class AudienceAnalysisService {
                                    AudienceMessagePreprocessor preprocessor,
                                    AudienceAnalysisBatchCoordinator batchCoordinator,
                                    AudienceAnalysisCallBudget callBudget) {
+        this(analyses, messages, llmClient, jsonParser, retryProperties, usages, costProperties, completions,
+                preprocessor, batchCoordinator, callBudget, AiAnalysisLatencyProbe.NO_OP);
+    }
+
+    public AudienceAnalysisService(AiAnalysisRepository analyses, AudienceMessageRepository messages,
+                                   AudienceAnalysisLlmClient llmClient, AiAnalysisJsonParser jsonParser,
+                                   AudienceAnalysisRetryProperties retryProperties,
+                                   AiLlmCallUsageRepository usages,
+                                   AudienceAnalysisCostProperties costProperties,
+                                   AiAnalysisCompletionService completions,
+                                   AudienceMessagePreprocessor preprocessor,
+                                   AudienceAnalysisBatchCoordinator batchCoordinator,
+                                   AudienceAnalysisCallBudget callBudget,
+                                   AiAnalysisLatencyProbe latencyProbe) {
         this.analyses = analyses;
         this.messages = messages;
         this.llmClient = llmClient;
@@ -127,6 +144,7 @@ public class AudienceAnalysisService {
         this.preprocessor = preprocessor;
         this.batchCoordinator = batchCoordinator;
         this.callBudget = callBudget == null ? AudienceAnalysisCallBudget.unlimited() : callBudget;
+        this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
     }
 
     public AiAnalysisProcessResult process(long roomId, LocalDateTime windowStartAt, LocalDateTime windowEndAt) {
@@ -137,6 +155,7 @@ public class AudienceAnalysisService {
                                            BooleanSupplier mayContinue) {
         validateWindow(roomId, windowStartAt, windowEndAt);
         var acquired = analyses.acquire(roomId, windowStartAt, windowEndAt);
+        latencyProbe.analysisAcquired(roomId, acquired.analysis().id(), windowStartAt, windowEndAt);
         if (!acquired.created()) {
             if (batchCoordinator != null && acquired.analysis().status() == AiAnalysisStatus.PENDING) {
                 return recoverPendingAnalysis(roomId, acquired.analysis().id(), windowStartAt, windowEndAt,
@@ -157,6 +176,8 @@ public class AudienceAnalysisService {
         PreprocessedAudienceMessages preprocessed;
         try {
             candidates = messages.findAudienceMessages(roomId, windowStartAt, windowEndAt);
+            latencyProbe.analysisInputSelected(acquired.analysis().id(),
+                    candidates.stream().map(AudienceMessage::messageId).toList());
             preprocessed = preprocessor.preprocess(candidates);
         } catch (Exception e) {
             return failCreatedAnalysis(acquired.analysis().id(), e);
@@ -187,11 +208,20 @@ public class AudienceAnalysisService {
             AudienceAnalysisLlmResponse response = analyzeWithRetry(roomId, analysisId, preprocessed.inputMessages());
             if (response == null || response.content() == null || response.modelName() == null
                     || response.modelName().isBlank() || response.modelName().length() > 100) {
-                throw new InvalidAiAnalysisResultException("LLM 응답에 모델 정보 또는 결과가 없습니다.");
+                throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
+                        AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
+                        "LLM 응답에 모델 정보 또는 결과가 없습니다.");
             }
             AiAnalysisResult result = jsonParser.parse(response.content());
             validateSourceMessageIds(preprocessed.originalMessageIdsByRepresentative().keySet(), result);
-            AiAnalysisResult expandedResult = preprocessed.expandSourceMessageIds(result);
+            AiAnalysisResult expandedResult;
+            try {
+                expandedResult = preprocessed.expandSourceMessageIds(result);
+            } catch (IllegalArgumentException e) {
+                throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.SOURCE_ID_EXPANSION,
+                        AiAnalysisValidationException.Code.SOURCE_ID_EXPANSION_FAILED,
+                        "대표 메시지 ID를 원본 메시지 ID로 확장할 수 없습니다.", e);
+            }
             validateSourceMessages(candidates, expandedResult);
             completions.completeWithTopics(roomId, analysisId, expandedResult, response.modelName());
             return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created,
@@ -203,6 +233,10 @@ public class AudienceAnalysisService {
                 }
                 throw new IllegalStateException("분석 실패 상태로 변경할 수 없습니다.", e);
             }
+            if (e instanceof AiAnalysisValidationException validation) {
+                latencyProbe.analysisValidationFailed(analysisId, validation.stage().name(), validation.code().name());
+            }
+            latencyProbe.analysisFailed(analysisId, safeErrorMessage(e));
             return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.FAILED, created, 0);
         }
     }
@@ -214,6 +248,7 @@ public class AudienceAnalysisService {
         if (!analyses.markFailed(analysisId, safeErrorMessage(e))) {
             throw new IllegalStateException("분석 실패 상태로 변경할 수 없습니다.", e);
         }
+        latencyProbe.analysisFailed(analysisId, safeErrorMessage(e));
         return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.FAILED, true, 0);
     }
 
@@ -242,6 +277,7 @@ public class AudienceAnalysisService {
                                                            LocalDateTime windowEndAt,
                                                            BooleanSupplier mayContinue) {
         List<AudienceMessage> candidates = messages.findAudienceMessages(roomId, windowStartAt, windowEndAt);
+        latencyProbe.analysisInputSelected(analysisId, candidates.stream().map(AudienceMessage::messageId).toList());
         PreprocessedAudienceMessages preprocessed = preprocessor.preprocess(candidates);
         if (batchCoordinator.needsBatch(preprocessed)) {
             return batchCoordinator.recoverPending(roomId, analysisId, preprocessed, mayContinue);
@@ -273,11 +309,14 @@ public class AudienceAnalysisService {
                 throw new AiAnalysisCallLimitExceededException();
             }
             long startedAtNanos = System.nanoTime();
+            latencyProbe.geminiRequestStarted(analysisId, attemptNumber);
             try {
                 AudienceAnalysisLlmResponse response = llmClient.analyze(candidates);
+                latencyProbe.geminiResponseReceived(analysisId, attemptNumber, true);
                 recordSuccessfulCall(analysisId, attemptNumber, response, elapsedMillis(startedAtNanos));
                 return response;
             } catch (GeminiAudienceAnalysisException e) {
+                latencyProbe.geminiResponseReceived(analysisId, attemptNumber, false);
                 recordFailedCall(analysisId, attemptNumber, e.errorCode().name(), e.usage(),
                         elapsedMillis(startedAtNanos));
                 if (!e.retryable() || retryCount >= retryProperties.maxRetries()) {
@@ -286,6 +325,7 @@ public class AudienceAnalysisService {
                 retryCount++;
                 waitBeforeRetry(e);
             } catch (RuntimeException e) {
+                latencyProbe.geminiResponseReceived(analysisId, attemptNumber, false);
                 recordFailedCall(analysisId, attemptNumber, "AI_ANALYSIS_PROCESSING_FAILED", null,
                         elapsedMillis(startedAtNanos));
                 throw e;
@@ -383,7 +423,7 @@ public class AudienceAnalysisService {
         for (AudienceMessage message : candidates) {
             candidateIds.add(message.messageId());
         }
-        validateSourceMessageIds(candidateIds, result);
+        sourceValidator.validate(candidateIds, result, AiAnalysisValidationException.Stage.EXPANDED_SOURCE_VALIDATION);
     }
 
     private void validateSourceMessageIds(Set<Long> candidateIds, AiAnalysisResult result) {

@@ -4,6 +4,7 @@ import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiAnalysisTargetRoomRepository;
 import com.react.ai.config.AiAnalysisSchedulerProperties;
 import com.react.ai.dto.AiAnalysisProcessResult;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,7 @@ public class AudienceAnalysisScheduler {
     private final AiAnalysisSchedulerMetrics metrics;
     private final AsyncTaskExecutor liveRoomExecutor;
     private final AiAnalysisShutdownGate shutdownGate;
+    private final AiAnalysisLatencyProbe latencyProbe;
 
     public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
                                      AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
@@ -44,7 +46,17 @@ public class AudienceAnalysisScheduler {
                                      AiAnalysisSchedulerMetrics metrics,
                                      @Qualifier("aiLiveRoomAnalysisExecutor") AsyncTaskExecutor liveRoomExecutor) {
         this(rooms, analyses, service, calculator, clock, properties, metrics, liveRoomExecutor,
-                new AiAnalysisShutdownGate());
+                new AiAnalysisShutdownGate(), AiAnalysisLatencyProbe.NO_OP);
+    }
+
+    public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
+                                     AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
+                                     Clock clock, AiAnalysisSchedulerProperties properties,
+                                     AiAnalysisSchedulerMetrics metrics,
+                                     @Qualifier("aiLiveRoomAnalysisExecutor") AsyncTaskExecutor liveRoomExecutor,
+                                     AiAnalysisShutdownGate shutdownGate) {
+        this(rooms, analyses, service, calculator, clock, properties, metrics, liveRoomExecutor, shutdownGate,
+                AiAnalysisLatencyProbe.NO_OP);
     }
 
     @Autowired
@@ -53,7 +65,8 @@ public class AudienceAnalysisScheduler {
                                      Clock clock, AiAnalysisSchedulerProperties properties,
                                      AiAnalysisSchedulerMetrics metrics,
                                      @Qualifier("aiLiveRoomAnalysisExecutor") AsyncTaskExecutor liveRoomExecutor,
-                                     AiAnalysisShutdownGate shutdownGate) {
+                                     AiAnalysisShutdownGate shutdownGate,
+                                     AiAnalysisLatencyProbe latencyProbe) {
         this.rooms = rooms;
         this.analyses = analyses;
         this.service = service;
@@ -63,6 +76,7 @@ public class AudienceAnalysisScheduler {
         this.metrics = metrics;
         this.liveRoomExecutor = liveRoomExecutor;
         this.shutdownGate = shutdownGate;
+        this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
     }
 
     @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.fixed-delay:5000}",
@@ -86,6 +100,7 @@ public class AudienceAnalysisScheduler {
                     break;
                 }
                 try {
+                    latencyProbe.roomSubmitted(room.roomId());
                     submitted.add(liveRoomExecutor.submit(() -> processRoom(room, eligibleUntil)));
                 } catch (TaskRejectedException e) {
                     // 부모 분석을 만들거나 상태를 바꾸지 않았으므로 다음 fixedDelay 실행에서 다시 선택된다.
@@ -197,6 +212,7 @@ public class AudienceAnalysisScheduler {
 
     private AiAnalysisProcessResult processWindow(long roomId, AiAnalysisWindowCalculator.AnalysisWindow window) {
         try {
+            latencyProbe.windowStarted(roomId, window.startAt(), window.endAt());
             return service.process(roomId, window.startAt(), window.endAt(), shutdownGate::mayStartNewWork);
         } catch (RuntimeException e) {
             log.warn("AI 정규 분석 구간 처리에 실패했습니다. roomId={}, windowStartAt={}", roomId, window.startAt(), e);

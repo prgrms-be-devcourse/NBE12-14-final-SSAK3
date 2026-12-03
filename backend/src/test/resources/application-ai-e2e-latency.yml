@@ -1,0 +1,48 @@
+# 실제 Gemini E2E 지연 측정 전용 프로파일이다. 로컬에서만, 별도 MySQL/Redis에 연결한다.
+spring:
+  datasource:
+    url: ${AI_E2E_JDBC_URL}
+    username: ${AI_E2E_JDBC_USERNAME}
+    password: ${AI_E2E_JDBC_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+  data:
+    redis:
+      host: ${AI_E2E_REDIS_HOST:127.0.0.1}
+      port: ${AI_E2E_REDIS_PORT:6379}
+  mail:
+    host: ${AI_E2E_SMTP_HOST:127.0.0.1}
+    port: ${AI_E2E_SMTP_PORT:1025}
+    username: ""
+    password: ""
+    properties:
+      mail.smtp.auth: false
+      mail.smtp.starttls.enable: false
+      mail.smtp.starttls.required: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+app:
+  auth:
+    public-url: ${AI_E2E_FRONTEND_ORIGIN:http://127.0.0.1:15173}
+    mail-from: e2e@react.local
+  cors:
+    allowed-origins: ${AI_E2E_FRONTEND_ORIGIN:http://127.0.0.1:15173}
+  ai:
+    report:
+      background-enabled: false
+    audience:
+      scheduler:
+        fixed-delay: 5000
+        window-settle-delay: 2s
+        max-windows-per-run: 1
+        live-room-parallelism: 2
+      gemini:
+        # 키·모델은 실행자가 환경변수로만 제공한다.
+        call-limit:
+          max-calls-per-room: 2
+      retry:
+        max-retries: 1
+    e2e-latency:
+      token: ${AI_E2E_LATENCY_TOKEN}

@@ -63,6 +63,14 @@ def reportLoadServer = tasks.register('reportLoadServer', JavaExec) {
     javaLauncher = javaToolchains.launcherFor(java.toolchain)
 }
 
+tasks.register('aiE2eLatencyServer', JavaExec) {
+    group = 'verification'
+    description = 'Runs the isolated local backend for the opt-in Gemini browser E2E latency measurement.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.react.ai.e2e.AiE2eLatencyTestServer'
+    javaLauncher = javaToolchains.launcherFor(java.toolchain)
+}
+
 tasks.register('prepareReportLoadLauncher') {
     group = 'verification'
     description = 'Writes the Java command for the managed local report load test.'
