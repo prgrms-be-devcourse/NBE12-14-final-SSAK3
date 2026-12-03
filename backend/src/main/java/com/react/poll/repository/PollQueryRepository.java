@@ -30,12 +30,17 @@ public class PollQueryRepository {
                 .optional();
     }
 
-    /** 참여자가 해당 강연방 소속인지. 다른 강연방의 참여자 ID 로는 응답할 수 없다. */
-    public boolean existsParticipant(long roomId, long participantId) {
-        return jdbc.sql("SELECT COUNT(*) FROM lecture_participants WHERE id = ? AND lecture_room_id = ?")
+    /**
+     * 참여자가 해당 강연방 소속인지 확인하며 그 청중 행을 쓰기 잠금한다. 다른 강연방의 참여자 ID 로는 응답할 수 없다.
+     * 같은 청중의 동시 응답만 한 줄로 세우고, 다른 청중의 응답은 막지 않는다.
+     * 그래서 투표 행은 공유 잠금으로도 첫 응답이 두 번 저장되지 않는다.
+     */
+    public boolean lockParticipant(long roomId, long participantId) {
+        return jdbc.sql("SELECT id FROM lecture_participants WHERE id = ? AND lecture_room_id = ? FOR UPDATE")
                 .params(participantId, roomId)
                 .query(Long.class)
-                .single() > 0;
+                .optional()
+                .isPresent();
     }
 
     /** 이 투표에 응답한 청중 ID. 응답한 뒤 접속을 끊은 청중도 투표 분모에 넣기 위해 쓴다. */
