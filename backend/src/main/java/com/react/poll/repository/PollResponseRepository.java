@@ -12,7 +12,7 @@ import java.util.Optional;
 
 public interface PollResponseRepository extends JpaRepository<PollResponse, Long> {
 
-    /** 투표 행 잠금을 획득한 뒤, 먼저 커밋된 청중의 응답이 있으면 그 행을 잠그고 최신 선택을 읽는다. */
+    /** 청중 행 잠금을 획득한 뒤, 먼저 커밋된 이 청중의 응답이 있으면 그 행을 잠그고 최신 선택을 읽는다. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<PollResponse> findByPollIdAndParticipantId(Long pollId, Long participantId);
 

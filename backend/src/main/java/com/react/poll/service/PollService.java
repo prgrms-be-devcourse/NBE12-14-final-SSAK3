@@ -116,19 +116,21 @@ public class PollService {
 
     /**
      * 청중이 투표에 응답하거나 마감 전에 선택을 바꾼다. participantId 는 서버가 확인한 값만 받는다.
-     * 잠금 순서는 강연방(공유) → 투표(쓰기)라 강연 종료·투표 마감과 같은 순서로 직렬화된다.
+     * 잠금 순서는 강연방(공유) → 청중(쓰기) → 투표(공유)다. 같은 투표의 응답끼리는 서로 기다리지 않아 응답이 몰려도
+     * DB 커넥션을 쥔 채 줄 서지 않는다. 같은 청중의 동시 요청만 청중 행 잠금으로 한 줄로 서고,
+     * 투표 행 쓰기 잠금을 잡는 마감·만료와 강연 종료와는 순서가 갈린다.
      * READ_COMMITTED에서는 첫 응답 조회가 빈 인덱스 구간을 잠그지 않아 다른 투표의 첫 표도 저장할 수 있다.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public PollResponseView respond(long roomId, long pollId, long participantId, long optionId) {
         var room = rooms.lockRoomForShare(roomId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ROOM_NOT_FOUND));
-        if (!rooms.existsParticipant(roomId, participantId)) {
+        if (!rooms.lockParticipant(roomId, participantId)) {
             throw new BusinessException(ErrorCode.FORBIDDEN);
         }
         requireLive(room.status());
 
-        Poll poll = polls.findForUpdate(roomId, pollId)
+        Poll poll = polls.findForShare(roomId, pollId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.POLL_NOT_FOUND));
         Instant now = now();
         // 마감 판단과 저장이 같은 트랜잭션이라 마감 시각이 지난 요청은 저장되지 않는다.
