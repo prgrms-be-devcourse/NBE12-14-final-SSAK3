@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Component
 @Profile("!test")
@@ -39,6 +40,11 @@ public class AudienceAnalysisScheduler {
     private final AsyncTaskExecutor liveRoomExecutor;
     private final AiAnalysisShutdownGate shutdownGate;
     private final AiAnalysisLatencyProbe latencyProbe;
+    /**
+     * 다음 LIVE 실행에서 먼저 제출할 강연방 ID다. LIVE 조회는 ID 오름차순을 유지하고,
+     * 이 커서부터 한 번만 순환해 Executor 포화 시 특정 높은 ID 방이 계속 뒤로 밀리는 일을 막는다.
+     */
+    private final AtomicLong nextLiveRoomIdCursor = new AtomicLong(Long.MIN_VALUE);
 
     public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
                                      AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
@@ -94,7 +100,11 @@ public class AudienceAnalysisScheduler {
             }
             var liveRooms = rooms.findLiveRoomsWithStartedAt();
             run.targetRooms = liveRooms.size();
-            for (AiAnalysisTargetRoomRepository.LiveRoom room : liveRooms) {
+            var roomsInSubmissionOrder = roomsInRoundRobinOrder(liveRooms);
+            Long firstRejectedRoomId = null;
+            int lastSubmittedIndex = -1;
+            for (int index = 0; index < roomsInSubmissionOrder.size(); index++) {
+                AiAnalysisTargetRoomRepository.LiveRoom room = roomsInSubmissionOrder.get(index);
                 if (shutdownGate.isStopping()) {
                     log.info("AI 정규 분석 종료 드레인 중이므로 남은 LIVE 강연방 작업 제출을 중단합니다.");
                     break;
@@ -102,13 +112,18 @@ public class AudienceAnalysisScheduler {
                 try {
                     latencyProbe.roomSubmitted(room.roomId());
                     submitted.add(liveRoomExecutor.submit(() -> processRoom(room, eligibleUntil)));
+                    lastSubmittedIndex = index;
                 } catch (TaskRejectedException e) {
                     // 부모 분석을 만들거나 상태를 바꾸지 않았으므로 다음 fixedDelay 실행에서 다시 선택된다.
                     run.errors++;
+                    if (firstRejectedRoomId == null) {
+                        firstRejectedRoomId = room.roomId();
+                    }
                     log.warn("AI 정규 분석 강연방 작업 제출이 거부되었습니다. roomId={}, exceptionType={}",
                             room.roomId(), e.getClass().getSimpleName());
                 }
             }
+            advanceLiveRoomCursor(roomsInSubmissionOrder, lastSubmittedIndex, firstRejectedRoomId);
         } catch (RuntimeException e) {
             run.errors++;
             run.remainingKnown = false;
@@ -116,6 +131,42 @@ public class AudienceAnalysisScheduler {
         } finally {
             awaitSubmittedRooms(submitted, run);
             metrics.recordLiveRun(run.toMetric(java.time.Duration.ofNanos(System.nanoTime() - startedAtNanos)));
+        }
+    }
+
+    private List<AiAnalysisTargetRoomRepository.LiveRoom> roomsInRoundRobinOrder(
+            List<AiAnalysisTargetRoomRepository.LiveRoom> liveRooms) {
+        if (liveRooms.isEmpty()) {
+            return liveRooms;
+        }
+
+        long cursor = nextLiveRoomIdCursor.get();
+        int startIndex = 0;
+        for (int index = 0; index < liveRooms.size(); index++) {
+            if (liveRooms.get(index).roomId() >= cursor) {
+                startIndex = index;
+                break;
+            }
+        }
+        if (startIndex == 0) {
+            return liveRooms;
+        }
+
+        List<AiAnalysisTargetRoomRepository.LiveRoom> ordered = new ArrayList<>(liveRooms.size());
+        ordered.addAll(liveRooms.subList(startIndex, liveRooms.size()));
+        ordered.addAll(liveRooms.subList(0, startIndex));
+        return ordered;
+    }
+
+    private void advanceLiveRoomCursor(List<AiAnalysisTargetRoomRepository.LiveRoom> roomsInSubmissionOrder,
+                                       int lastSubmittedIndex, Long firstRejectedRoomId) {
+        if (firstRejectedRoomId != null) {
+            nextLiveRoomIdCursor.set(firstRejectedRoomId);
+            return;
+        }
+        if (lastSubmittedIndex >= 0) {
+            int nextIndex = (lastSubmittedIndex + 1) % roomsInSubmissionOrder.size();
+            nextLiveRoomIdCursor.set(roomsInSubmissionOrder.get(nextIndex).roomId());
         }
     }
 
