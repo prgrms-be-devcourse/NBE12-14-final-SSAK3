@@ -95,7 +95,11 @@ public class PollService {
         return view;
     }
 
-    @Transactional
+    /**
+     * READ_COMMITTED 로 실행한다. 투표 행 잠금을 기다리는 동안 커밋된 응답도 마감 분모(응답자)에 넣어야 하는데,
+     * REPEATABLE_READ 에서는 잠금 전 조회에서 고정된 스냅숏을 읽어 그 응답이 빠지고 응답률이 100%를 넘는다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PollCloseView close(long roomId, long pollId, String hostEmail) {
         // 잠금 순서는 강연방 → 투표. 강연방을 공유 잠금으로 읽어 강연 종료와 순서가 엇갈리지 않게 한다.
         var room = rooms.lockRoomForShare(roomId)
@@ -179,10 +183,11 @@ public class PollService {
     /**
      * 제한 시간이 지난 투표 하나를 TIMEOUT 으로 마감한다. 그 사이에 강연자가 닫았거나 강연이 끝나 이미 마감됐다면 아무것도 하지 않는다.
      * 잠금 순서는 강연방(공유) → 투표(쓰기)라 수동 마감·응답 저장·강연 종료와 같은 순서로 직렬화된다.
+     * 수동 마감과 같은 이유로 READ_COMMITTED 로 실행해, 잠금을 기다리는 동안 커밋된 응답도 분모에 넣는다.
      *
      * @return 이번에 마감했으면 true
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean closeIfExpired(long roomId, long pollId) {
         if (rooms.lockRoomForShare(roomId).isEmpty()) {
             return false;
