@@ -3,6 +3,13 @@ import { recordingNoticeVersion } from './recordingNoticeVersion.js'
 
 const RETRIES = [1000, 2000, 4000, 8000, 16000]
 const MAX_RECOVERY_BATCH = 5
+// Speech engines end on silence, a dropped connection or a microphone switch. Restart them without asking,
+// and back off only while attempts fail or end almost at once.
+const RESTART_DELAYS = [1000, 2000, 4000]
+const QUICK_END = 1000
+const DEVICE_SETTLE = 500
+const TRANSIENT_SPEECH_ERRORS = ['audio-capture', 'network']
+const FATAL_SPEECH_ERRORS = ['not-allowed', 'service-not-allowed', 'language-not-supported']
 const clockUnavailable = '서버 시각을 확인하지 못했습니다. 녹음을 다시 시작해 주세요.'
 const storageUnavailable = '브라우저에 기록을 보관할 수 없어 녹음을 중단했습니다. 저장 공간을 확인한 뒤 저장 재시도를 눌러 주세요.'
 const fresh = () => ({ version: 1, startKey: null, session: null, ownsSession: false, queue: [], archived: [],
@@ -35,8 +42,9 @@ function planRecoveryUploads({ queue, startKey, recoveryPlan }) {
 export class Recorder {
   constructor({ userId, roomId, api, store, acquire, speechFactory,
     uuid = () => crypto.randomUUID(), monotonicNow = () => performance.now(),
-    schedule = (fn, delay) => setTimeout(fn, delay), cancel = id => clearTimeout(id) }) {
-    Object.assign(this, { userId, roomId, api, store, acquire, uuid, monotonicNow, schedule, cancel })
+    schedule = (fn, delay) => setTimeout(fn, delay), cancel = id => clearTimeout(id),
+    mediaDevices = globalThis.navigator?.mediaDevices }) {
+    Object.assign(this, { userId, roomId, api, store, acquire, uuid, monotonicNow, schedule, cancel, mediaDevices })
     this.data = fresh()
     this.listeners = new Set()
     this.saving = Promise.resolve()
@@ -53,6 +61,9 @@ export class Recorder {
     this.eligible = false
     this.speech = speechFactory({ onResult: value => this.result(value), onEnd: error => this.interrupted(error),
       now: () => this.eventTime() })
+    this.restartFailures = 0
+    this.deviceChanged = () => this.restartAfterDeviceChange()
+    this.mediaDevices?.addEventListener?.('devicechange', this.deviceChanged)
     this.publish()
   }
 
@@ -311,7 +322,6 @@ export class Recorder {
 
   pause(reason = 'ERROR') {
     this.cancelAutomaticResume()
-    this.cancel(this.stableTimer)
     if (this.phase === 'listening' || this.phase === 'starting') {
       this.openGap(reason)
       this.data.wasListening = false
@@ -336,7 +346,8 @@ export class Recorder {
   async interrupted(error) {
     if (this.disposed || this.phase !== 'listening') return
     const intent = this.recordingIntent
-    this.cancel(this.stableTimer)
+    // Only runs that end right after starting count toward giving up.
+    this.restartFailures = this.monotonicNow() - this.listeningSince >= QUICK_END ? 0 : this.restartFailures + 1
     this.openGap(error === 'not-allowed' ? 'PERMISSION_DENIED' : 'ERROR')
     this.phase = 'paused'
     this.data.wasListening = false
@@ -344,13 +355,39 @@ export class Recorder {
     this.message = '음성 인식이 중단되었습니다.'
     await this.persist()
     this.drain()
-    const denied = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(error)
-    if (denied) this.message = '마이크 권한·장치·인식 언어를 확인한 후 녹음 재개를 눌러 주세요.'
-    else if (intent && this.recordingIntent === intent && !this.navigationPause && !this.autoUsed && this.storageOk && this.authOk) {
-      this.autoUsed = true
-      this.message = '음성 인식을 한 번 자동 재시작합니다.'
-      this.restartTimer = this.schedule(() => this.start(intent.version, intent), 500)
-    } else this.message = '자동 재시작을 마쳤습니다. 녹음 재개를 눌러 주세요.'
+    // A device change or a manual action may have moved on while the gap was being saved.
+    if (this.phase !== 'paused') return
+    this.scheduleRestart(intent, error)
+    this.publish()
+  }
+
+  scheduleRestart(intent, error) {
+    if (FATAL_SPEECH_ERRORS.includes(error)) {
+      this.cancelAutomaticResume()
+      this.message = '마이크 권한·인식 언어를 확인한 후 녹음 재개를 눌러 주세요.'
+    } else if (!intent || this.recordingIntent !== intent || this.navigationPause || !this.storageOk || !this.authOk) {
+      this.message = '음성 인식이 중단되었습니다. 녹음 재개를 눌러 주세요.'
+    } else if (this.restartFailures >= RESTART_DELAYS.length) {
+      this.message = '음성 인식이 계속 바로 꺼져 자동 재시작을 멈췄습니다. 마이크를 확인한 후 녹음 재개를 눌러 주세요.'
+    } else {
+      const delay = this.restartFailures || TRANSIENT_SPEECH_ERRORS.includes(error)
+        ? RESTART_DELAYS[this.restartFailures] : 500
+      this.message = '음성 인식이 끊겨 다시 시작합니다.'
+      this.cancel(this.restartTimer)
+      this.restartTimer = this.schedule(() => this.start(intent.version, intent), delay)
+    }
+  }
+
+  // A Bluetooth headset switching to call mode drops the microphone for a moment. Each change event
+  // postpones the restart, so recognition starts again once the new device has settled.
+  restartAfterDeviceChange() {
+    const intent = this.recordingIntent
+    if (this.disposed || this.busy || this.phase !== 'paused' || !intent || this.navigationPause
+        || !this.storageOk || !this.authOk || !this.data.session || this.data.stopReason) return
+    this.cancel(this.restartTimer)
+    this.restartFailures = 0
+    this.message = '마이크 장치가 바뀌어 음성 인식을 다시 시작합니다.'
+    this.restartTimer = this.schedule(() => this.start(intent.version, intent), DEVICE_SETTLE)
     this.publish()
   }
 
@@ -440,9 +477,8 @@ export class Recorder {
       this.data.wasListening = true
       this.phase = 'listening'
       this.message = ''
-      if (!automaticIntent) this.autoUsed = false
-      // Do not loop forever when an engine repeatedly starts and immediately ends.
-      this.stableTimer = this.schedule(() => { this.autoUsed = false }, 30000)
+      this.listeningSince = this.monotonicNow()
+      if (!automaticIntent) this.restartFailures = 0
       await this.persist()
       this.drain()
     } catch (error) {
@@ -454,6 +490,10 @@ export class Recorder {
         this.message = '처음 마이크를 켜지 못해 세션을 종료합니다. 권한과 장치를 확인해 주세요.'
         await this.persist()
         this.drain()
+      } else if (automaticIntent && !error.status && error.message !== 'STORAGE') {
+        // The microphone may still be missing while a headset switches modes.
+        this.restartFailures++
+        this.scheduleRestart(automaticIntent, error.message)
       } else if (error.status === 401) await this.fail(error)
       else if (error.message === 'STORAGE') this.message = '브라우저 저장소를 사용할 수 없어 녹음을 시작하지 않았습니다.'
     } finally { this.busy = false; this.publish() }
@@ -463,7 +503,6 @@ export class Recorder {
     if (this.busy || !this.data.session || this.disposed) return
     this.busy = true
     this.cancelAutomaticResume()
-    this.cancel(this.stableTimer)
     this.phase = 'stopping'
     this.message = '남은 기록 저장 중입니다.'
     this.publish()
@@ -690,7 +729,8 @@ export class Recorder {
 
   async cleanup() {
     this.disposed = true
-    for (const timer of [this.retryTimer, this.restartTimer, this.pollTimer, this.stableTimer]) this.cancel(timer)
+    for (const timer of [this.retryTimer, this.restartTimer, this.pollTimer]) this.cancel(timer)
+    this.mediaDevices?.removeEventListener?.('devicechange', this.deviceChanged)
     if (this.data.wasListening) this.openGap('ERROR')
     this.data.wasListening = false
     if (this.phase === 'listening' || this.pausing) {
