@@ -12,6 +12,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.context.WebServerApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Profile;
@@ -109,8 +110,8 @@ public class ReportRecoveryTestProcess {
     @Bean
     @Primary
     @ConditionalOnProperty(name = "test.halt-before-id-save", havingValue = "true")
-    ReportAttemptRepository haltAtFirstResponseId(JdbcClient jdbc) {
-        return new ReportAttemptRepository(jdbc) {
+    ReportAttemptRepository haltAtFirstResponseId(JdbcClient jdbc, ApplicationEventPublisher events) {
+        return new ReportAttemptRepository(jdbc, events) {
             @Override
             public Optional<Attempt> attach(UUID attemptKey, String responseId) {
                 // The worker has validated the HTTP reply. Kill only this child, before the first ID write.
