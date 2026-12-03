@@ -101,7 +101,12 @@ public final class OpenAiReportOverviewClient implements ReportOverviewClient {
         private JsonNode resource(HttpMethod method, String responseId) {
             if (!BackgroundReportClient.validResponseId(responseId)) throw ReportGenerationException.invalidFormat();
             if (apiKey.isBlank()) throw ReportGenerationException.providerFailure(ProviderFailure.OPENAI_API_KEY_MISSING);
-            String raw = exchange(http.method(method).uri(RESPONSES + "/{responseId}", responseId), Operation.RESOURCE);
+            var request = http.method(method).uri(RESPONSES + "/{responseId}", responseId);
+            if (HttpMethod.DELETE.equals(method)) {
+                // 본문 없는 DELETE에 JDK가 폼 타입과 chunked 전송을 기본 설정하지 않도록 한다.
+                request.contentType(MediaType.APPLICATION_JSON).contentLength(0);
+            }
+            String raw = exchange(request, Operation.RESOURCE);
             JsonNode resource = parseObject(raw);
             if (!responseId.equals(resource.path("id").textValue())) throw ReportGenerationException.invalidFormat();
             return resource;

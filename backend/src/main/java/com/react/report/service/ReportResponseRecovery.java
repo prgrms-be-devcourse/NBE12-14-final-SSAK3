@@ -33,14 +33,29 @@ public class ReportResponseRecovery {
     }
 
     public void deleteResponses() {
-        process(attempts.dueDeletes(BATCH_SIZE), id -> {
+        for (var id : attempts.dueDeletes(BATCH_SIZE)) {
+            String remoteResult;
             try {
                 client.delete(id);
+                remoteResult = "deleted";
             } catch (BackgroundReportClient.NotFound alreadyDeleted) {
-                // The previous DELETE may have succeeded before our process stopped.
+                remoteResult = "not_found";
+            } catch (RuntimeException failure) {
+                String code = failure instanceof ReportGenerationException error
+                        ? error.diagnosticCode() : failure.getClass().getSimpleName();
+                log.warn("보고서 외부 응답 삭제 재시도 예정. stage=openai_delete code={}", code);
+                attempts.deferDelete(id);
+                continue;
             }
-            attempts.finishDelete(id);
-        }, attempts::deferDelete);
+
+            try {
+                attempts.finishDelete(id);
+            } catch (RuntimeException failure) {
+                log.warn("보고서 외부 응답 삭제 재시도 예정. stage=db_finish code={} remoteResult={}",
+                        failure.getClass().getSimpleName(), remoteResult);
+                attempts.deferDelete(id);
+            }
+        }
     }
 
     private void process(List<String> ids, Consumer<String> action, Consumer<String> defer) {
