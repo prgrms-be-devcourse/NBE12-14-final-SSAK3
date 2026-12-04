@@ -6,6 +6,7 @@ import com.react.poll.dto.CreatePollRequest;
 import com.react.poll.dto.PollView;
 import com.react.poll.entity.PollType;
 import com.react.poll.service.PollService;
+import com.react.room.service.LectureParticipantService;
 import jakarta.servlet.http.Cookie;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,6 +19,8 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -31,9 +34,13 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.react.room.RecordingNotice.CURRENT_VERSION;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -50,6 +57,7 @@ class PollRespondApiTest {
     @Autowired JdbcClient jdbc;
     @Autowired DataSource dataSource;
     @Autowired PollService service;
+    @MockitoSpyBean LectureParticipantService participants;
     private long room;
     private String joinCode;
     private String hostEmail;
@@ -164,6 +172,34 @@ class PollRespondApiTest {
         MvcResult result = respond(room, poll.pollId(), optionId(0), forged);
 
         assertThat(result.getResponse().getStatus()).isEqualTo(403);
+        assertThat(responses()).isZero();
+    }
+
+    @Test
+    void participantIsVerifiedInsideTheResponseTransaction() throws Exception {
+        Cookie cookie = join(joinCode, room);
+        AtomicReference<String> seen = new AtomicReference<>();
+        doAnswer(invocation -> {
+            // 참여자 확인이 응답 저장 트랜잭션(쓰기, READ_COMMITTED) 안에서 실행되어야 커넥션을 한 번만 빌린다.
+            seen.set(TransactionSynchronizationManager.isActualTransactionActive()
+                    + "/" + TransactionSynchronizationManager.isCurrentTransactionReadOnly()
+                    + "/" + TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+            return invocation.callRealMethod();
+        }).when(participants).me(anyLong(), any());
+
+        MvcResult result = respond(room, poll.pollId(), optionId(0), cookie);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(seen.get()).isEqualTo("true/false/" + java.sql.Connection.TRANSACTION_READ_COMMITTED);
+        assertThat(responses()).isEqualTo(1);
+    }
+
+    @Test
+    void missingCookieIsCheckedBeforeMissingOptionId() throws Exception {
+        MvcResult result = mvc.perform(put("/api/v1/rooms/{r}/polls/{p}/responses/me", room, poll.pollId())
+                .with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(401);
         assertThat(responses()).isZero();
     }
 
