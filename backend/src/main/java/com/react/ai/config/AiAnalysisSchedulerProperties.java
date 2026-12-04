@@ -33,13 +33,13 @@ public record AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinaliz
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                          Duration finalizationLeaseDuration) {
-        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2), 2,
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, Duration.ofMinutes(2), 3,
                 Duration.ofSeconds(2));
     }
 
     public AiAnalysisSchedulerProperties(int maxWindowsPerRun, int maxFinalizationRoomsPerRun,
                                          Duration finalizationLeaseDuration, Duration staleAnalysisThreshold) {
-        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold, 2,
+        this(maxWindowsPerRun, maxFinalizationRoomsPerRun, finalizationLeaseDuration, staleAnalysisThreshold, 3,
                 Duration.ofSeconds(2));
     }
 
