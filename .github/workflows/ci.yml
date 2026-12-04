@@ -72,6 +72,31 @@ jobs:
           RUN_REPORT_RESTART_TEST: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
         run: ./gradlew build --no-daemon
 
+      # 테스트를 통과한 Spring Boot 실행용 JAR를 재사용한다.
+      - name: Prepare Backend Artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p build/ci-image
+
+          mapfile -t jars < <(
+            find build/libs -maxdepth 1 -type f \
+              -name '*.jar' ! -name '*-plain.jar'
+          )
+
+          test "${#jars[@]}" -eq 1
+          cp "${jars[0]}" build/ci-image/app.jar
+
+      - name: Upload Backend Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/build/ci-image/app.jar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
   frontend:
     name: Frontend Build
     runs-on: ubuntu-latest
@@ -110,6 +135,7 @@ jobs:
   compose-smoke:
     name: Docker Compose Smoke Test
     runs-on: ubuntu-latest
+    needs: [backend]
 
     env:
       MYSQL_ROOT_PASSWORD: ci-smoke-root
@@ -121,16 +147,60 @@ jobs:
       PARTICIPANT_JOIN_SECRET: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
       PARTICIPANT_SESSION_TTL: PT24H
 
+      # 기존 로컬 환경 설정을 유지하고 CI 빌드 이미지를 사용한다.
+      COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml:docker-compose.ci.yml
+
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download Backend Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-jar
+          path: backend/build/ci-image
+
+      # CI에서 생성한 JAR를 사용하여 Gradle 중복 빌드를 방지한다.
+      - name: Build Backend Image
+        run: |
+          docker build \
+            -f backend/Dockerfile.prod \
+            -t react-backend:ci \
+            backend/build/ci-image
+
+      - name: Build Frontend Image
+        run: |
+          docker build \
+            -t react-frontend:ci \
+            ./frontend
+
       - name: Start Docker Compose
-        run: docker compose up -d --build --wait --wait-timeout 180
+        run: docker compose up -d --no-build --wait --wait-timeout 180
 
       - name: Check Services
         run: |
           curl --retry 30 --retry-all-errors --retry-delay 3 -fsS http://localhost:8080/actuator/health | grep -q '"status":"UP"'
           curl -fsS http://localhost/ -o /dev/null
+
+      # main 배포 시 Smoke Test를 통과한 이미지를 CD에서 재사용한다.
+      - name: Save Verified Images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          docker save react-backend:ci react-frontend:ci \
+            | gzip -1 > "$RUNNER_TEMP/react-images.tar.gz"
+
+      - name: Upload Verified Images
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-images
+          path: ${{ runner.temp }}/react-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
 
       - name: Show Logs on Failure
         if: failure()
