@@ -77,15 +77,18 @@ Frontend, REST API, WebSocket은 동일한 도메인을 사용한다. 별도의 
 
 | 경로 | 역할 |
 |---|---|
-| `.github/workflows/ci.yml` | 빌드·테스트 및 Docker Compose Smoke Test |
-| `.github/workflows/cd.yml` | CI 호출, GHCR 이미지 게시, SSM 배포 |
-| `backend/Dockerfile` | Backend 이미지 빌드 |
-| `frontend/Dockerfile` | Frontend 이미지 빌드 |
+| `.github/workflows/ci.yml` | 빌드·테스트, 빌드 결과물 저장 및 Docker Compose Smoke Test |
+| `.github/workflows/cd.yml` | CI 호출, 검증된 이미지 GHCR 게시, SSM 배포 |
+| `backend/Dockerfile` | 로컬 개발용 Backend 이미지 빌드 |
+| `backend/Dockerfile.prod` | CI에서 생성한 실행용 JAR를 사용하여 Backend 이미지 생성 |
+| `frontend/Dockerfile` | 로컬 개발용 Frontend 이미지 빌드 |
+| `frontend/Dockerfile.prod` | CI에서 생성한 정적 파일을 사용하여 Frontend 이미지 생성 |
 | `frontend/nginx.conf` | 정적 파일 서비스 및 `/api`, `/ws` 프록시 |
 | `infra/deploy/compose.prod.yaml` | EC2 운영용 Docker Compose |
 | `infra/deploy/deploy.sh` | 이미지 교체, 상태 확인 및 실패 시 롤백 시도 |
 | `infra/terraform/` | AWS 네트워크·보안 그룹·EC2 등 인프라 정의 |
 | `docker-compose.yml` | 로컬 개발 및 CI 검증용 구성(EC2 운영 배포에는 사용하지 않음) |
+| `docker-compose.ci.yml` | CI에서 미리 생성한 이미지를 사용하는 Docker Compose 추가 구성 |
 | `infra/k6/` | 강연방 입장·WebSocket·채팅·투표·보고서 부하 테스트 |
 | `backend/src/main/resources/application.yml` | 공통 설정 및 서비스 운영 제한 |
 | `infra/monitoring/local/` | 로컬 Prometheus·Grafana·MySQL exporter 구성 |
@@ -165,6 +168,26 @@ Frontend, REST API, WebSocket은 동일한 도메인을 사용한다. 별도의 
 - `workflow_dispatch` UI의 사용 가능 여부는 기본 브랜치에 있는 워크플로 정의를 따른다.
 
 `develop`에 PR을 Merge하더라도 EC2 자동배포가 바로 실행되지는 않는다. 운영 자동배포 트리거는 `main` Push이다.
+
+### 빌드 결과물 및 Docker 이미지 재사용
+
+CI에서 생성한 Backend·Frontend 빌드 결과물을 재사용하여 Docker 이미지 생성 과정에서 중복 빌드를 수행하지 않는다.
+
+1. Backend Build & Test에서 Gradle 빌드·테스트를 수행하고 실행용 JAR를 `backend-jar` Artifact로 저장한다.
+2. Frontend Build에서 npm 테스트·빌드를 수행하고 정적 파일을 `frontend-dist` Artifact로 저장한다.
+3. Docker Compose Smoke Test에서 각 Artifact를 다운로드하고 배포용 Dockerfile을 사용하여 이미지를 생성한다.
+4. `docker-compose.ci.yml`과 `--no-build` 옵션을 사용하여 생성된 이미지로 서비스 실행 및 상태 확인을 수행한다.
+5. 실제 배포가 필요한 경우 Smoke Test를 통과한 이미지를 `verified-images` Artifact로 저장한다.
+6. CD에서 검증된 이미지를 불러와 Git 커밋 SHA를 태그로 지정하고 GHCR에 게시한다.
+7. AWS SSM을 이용하여 EC2에 배포한다.
+
+- Backend·Frontend 의존성 설치 및 애플리케이션 빌드는 각 CI Job에서 수행한다.
+- Docker 이미지 생성 과정에서는 Gradle 및 npm 빌드를 다시 실행하지 않는다.
+- PR 및 검증 전용 수동 실행(`deploy=false`)에서는 배포용 이미지 Artifact를 저장하지 않는다.
+- 기존 Gradle·npm 캐시를 유지하여 외부 의존성의 중복 다운로드를 줄인다.
+- Artifact 보관 기간은 7일이다.
+- 최초 의존성 다운로드 시 외부 저장소 장애 및 요청 제한이 발생할 수 있다.
+- 기존 로컬 개발용 Dockerfile과 EC2 운영 Compose 및 배포 스크립트는 유지한다.
 
 ## 4. 사전 준비 및 비밀값 관리
 
