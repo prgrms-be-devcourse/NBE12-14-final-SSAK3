@@ -22,9 +22,9 @@ public class ReportGenerationRepository {
     public record Candidate(long reportId, long roomId, String email, boolean invalidTime, boolean ready) {}
 
     private static final String CANDIDATES = """
-            SELECT report.id AS report_id, r.id AS room_id, host.email,
+            SELECT report.id AS reportId, r.id AS roomId, host.email,
                    (r.started_at IS NULL OR r.ended_at IS NULL OR r.ended_at < r.started_at
-                    OR COALESCE(f.status = 'FAILED', FALSE)) AS invalid_time,
+                    OR COALESCE(f.status = 'FAILED', FALSE)) AS invalidTime,
                    (COALESCE(f.status = 'COMPLETED', FALSE) AND NOT EXISTS (
                        SELECT 1 FROM polls p WHERE p.lecture_room_id = r.id
                        AND (p.status <> 'CLOSED' OR p.closed_at IS NULL OR p.closed_total_participants IS NULL)
@@ -38,23 +38,23 @@ public class ReportGenerationRepository {
 
     public Optional<Candidate> pending(long roomId) {
         return jdbc.sql("""
-                SELECT * FROM (%s) candidates WHERE room_id = ?
+                SELECT * FROM (%s) candidates WHERE roomId = ?
                 """.formatted(CANDIDATES)).param(roomId).query(Candidate.class).optional();
     }
 
     public Optional<Candidate> nextReadyWithFreeSlot(long afterReportId) {
         return jdbc.sql("""
                 SELECT * FROM (%s) candidates
-                WHERE ready AND NOT invalid_time AND report_id > ?
+                WHERE ready AND NOT invalidTime AND reportId > ?
                   AND EXISTS (SELECT 1 FROM report_generation_slots WHERE attempt_key IS NULL)
-                ORDER BY report_id LIMIT 1
+                ORDER BY reportId LIMIT 1
                 """.formatted(CANDIDATES)).param(afterReportId).query(Candidate.class).optional();
     }
 
     public List<Long> readyRoomIds(int limit) {
         return jdbc.sql("""
-                SELECT room_id FROM (%s) candidates
-                WHERE invalid_time OR ready ORDER BY report_id LIMIT ?
+                SELECT roomId FROM (%s) candidates
+                WHERE invalidTime OR ready ORDER BY reportId LIMIT ?
                 """.formatted(CANDIDATES)).param(limit).query(Long.class).list();
     }
 

@@ -41,9 +41,9 @@ public class ReportQueryRepository {
 
     public Optional<Detail> findDetail(long roomId) {
         return jdbc.sql("""
-                SELECT id AS report_id, status, created_at,
-                       %s AS error_message,
-                       CASE WHEN status = 'COMPLETED' THEN generated_at END AS generated_at,
+                SELECT id AS reportId, status, created_at AS createdAt,
+                       %s AS errorMessage,
+                       CASE WHEN status = 'COMPLETED' THEN generated_at END AS generatedAt,
                        CASE WHEN status = 'COMPLETED' THEN content END AS content
                 FROM lecture_reports p
                 WHERE lecture_room_id = ?
