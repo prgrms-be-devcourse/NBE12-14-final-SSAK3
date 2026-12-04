@@ -8,6 +8,7 @@ import com.react.room.dto.ParticipantMeResponse;
 import com.react.room.entity.LectureRoom;
 import com.react.room.repository.LectureRoomRepository;
 import com.react.room.service.LectureParticipantService;
+import com.react.room.service.ParticipantSessionPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -41,7 +42,9 @@ class StompActorResolverTest {
     private final UserRepository users = mock(UserRepository.class);
     private final LectureRoomRepository rooms = mock(LectureRoomRepository.class);
     private final LectureParticipantService participants = mock(LectureParticipantService.class);
-    private final StompActorResolver resolver = new StompActorResolver(users, rooms, participants);
+    private final ParticipantSessionPolicy sessionPolicy = mock(ParticipantSessionPolicy.class);
+    private final StompActorResolver resolver =
+            new StompActorResolver(users, rooms, new StompParticipantVerifier(participants, sessionPolicy));
 
     @Test
     void 방_주인인_강연자는_HOST_로_판별한다() {
