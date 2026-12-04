@@ -63,7 +63,8 @@ public class SttSessionService {
     }
 
     private static final String SESSIONS = """
-            SELECT id, lecture_room_id AS room_id, status, started_at, ended_at, start_key, recording_notice_version
+            SELECT id, lecture_room_id AS roomId, status, started_at AS startedAt, ended_at AS endedAt,
+                   start_key AS startKey, recording_notice_version AS recordingNoticeVersion
             FROM stt_sessions WHERE lecture_room_id = ?
             """;
 
@@ -72,7 +73,9 @@ public class SttSessionService {
     }
 
     private static final String GAPS = """
-            SELECT id, stt_session_id, event_key, reason, started_at, ended_at FROM stt_gaps WHERE stt_session_id = ?
+            SELECT id, stt_session_id AS sttSessionId, event_key AS eventKey, reason,
+                   started_at AS startedAt, ended_at AS endedAt
+            FROM stt_gaps WHERE stt_session_id = ?
             """;
 
     @Transactional(readOnly = true)
@@ -340,7 +343,7 @@ public class SttSessionService {
 
     private Room ownedRoom(long roomId, String email, boolean lock) {
         String sql = """
-                SELECT r.status, u.email, r.ended_at FROM lecture_rooms r JOIN users u ON u.id = r.host_user_id
+                SELECT r.status, u.email, r.ended_at AS endedAt FROM lecture_rooms r JOIN users u ON u.id = r.host_user_id
                 WHERE r.id = ?
                 """;
         if (lock) {
