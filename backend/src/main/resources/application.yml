@@ -1,4 +1,11 @@
 # 공통 설정. 환경별 값은 application-local.yml / application-prod.yml 에 둔다.
+react:
+  diagnostics:
+    enabled: ${REACT_DIAGNOSTICS_ENABLED:false}
+    slow-ms: ${REACT_DIAGNOSTICS_SLOW_MS:50}
+    max-per-second: ${REACT_DIAGNOSTICS_MAX_PER_SECOND:200}
+    sched-every: ${REACT_DIAGNOSTICS_SCHED_EVERY:16}
+
 spring:
   application:
     name: re-act

@@ -3,7 +3,15 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 
 const smoke = process.argv.includes('--smoke');
-const roomIds = smoke ? [83] : [83, 84, 85, 86, 87, 88];
+const defaultRooms = smoke ? '83' : '83,84,85,86,87,88';
+const roomIds = (process.env.ROOM_IDS ?? defaultRooms).split(',').map(token => {
+    const id = token.trim();
+    return /^[1-9][0-9]*$/.test(id) ? Number(id) : NaN;
+});
+if (roomIds.length !== (smoke ? 1 : 6) || roomIds.some(id => !Number.isSafeInteger(id)) ||
+    new Set(roomIds).size !== roomIds.length) {
+    throw new Error('ROOM_IDS에는 중복 없는 양의 정수 방 ID를 입력하세요. 본 측정은 6개, smoke는 1개입니다.');
+}
 const audience = smoke ? 2 : 50;
 
 if (!process.env.BASE_URL ||
@@ -12,9 +20,17 @@ if (!process.env.BASE_URL ||
     throw new Error('운영 주소와 강연자 로그인 환경변수가 필요합니다.');
 }
 
-const runId = 'load-' + Date.now();
+const runId = process.env.DIAGNOSTICS_RUN_ID ?? ('load-' + Date.now());
+if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(runId)) {
+    throw new Error('DIAGNOSTICS_RUN_ID에는 영문, 숫자, 밑줄, 하이픈만 사용할 수 있습니다.');
+}
 const out = 'load-results/' + runId;
 fs.mkdirSync(out, { recursive: true });
+if (fs.readdirSync(out).some(name => name !== 'diagnostics')) {
+    throw new Error('이미 결과가 있는 RUN_ID입니다: ' + runId);
+}
+// A collector on the same host may already have created out/diagnostics.
+fs.closeSync(fs.openSync(out + '/.runner', 'wx'));
 
 const rooms = Object.fromEntries(roomIds.map(id => [
     id, {
@@ -274,6 +290,7 @@ fs.writeFileSync(
     out + '/result.json',
     JSON.stringify({
         runId,
+        startEpochMs: startAt || null,
         startKst: startAt ? kst(startAt) : null,
         endKst: startAt ? kst(startAt + 60000) : null,
         k6AndApiPass: pass,
