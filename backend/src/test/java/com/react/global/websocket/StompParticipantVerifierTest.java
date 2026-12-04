@@ -3,6 +3,7 @@ package com.react.global.websocket;
 import com.react.global.exception.BusinessException;
 import com.react.global.exception.ErrorCode;
 import com.react.room.dto.ParticipantMeResponse;
+import com.react.room.event.RoomDeletedEvent;
 import com.react.room.service.LectureParticipantService;
 import com.react.room.service.ParticipantSessionPolicy;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +48,7 @@ class StompParticipantVerifierTest {
     }
 
     @Test
-    void 같은_연결에서_방금_확인한_청중은_DB를_다시_보지_않는다() {
+    void 같은_연결에서_확인한_청중은_DB를_다시_보지_않는다() {
         when(participants.me(ROOM, "token")).thenReturn(me(7L, START));
 
         // 세션 검사, 전송 권한 검사, 채팅 컨트롤러가 차례로 확인하는 상황
@@ -60,55 +61,75 @@ class StompParticipantVerifierTest {
     }
 
     @Test
-    void 재사용_시간이_지나면_DB로_다시_확인한다() {
+    void 시간이_지나도_만료_전이면_DB를_다시_보지_않는다() {
         when(participants.me(ROOM, "token")).thenReturn(me(7L, START));
 
         verifier.me(attributes, ROOM, "token");
-        now.set(START.plus(StompParticipantVerifier.REVERIFY_AFTER));
+        now.set(START.plus(TTL).minusSeconds(1));
         verifier.me(attributes, ROOM, "token");
 
-        verify(participants, times(2)).me(ROOM, "token");
+        verify(participants, times(1)).me(ROOM, "token");
     }
 
     @Test
-    void 다시_확인했을_때_무효화된_청중은_거절하고_결과를_지운다() {
+    void 참여_쿠키가_만료되면_DB로_다시_확인하고_거절한다() {
         when(participants.me(ROOM, "token"))
                 .thenReturn(me(7L, START))
                 .thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
 
         verifier.me(attributes, ROOM, "token");
-        now.set(START.plus(StompParticipantVerifier.REVERIFY_AFTER));
+        now.set(START.plus(TTL));
 
-        assertThatThrownBy(() -> verifier.me(attributes, ROOM, "token"))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> verifier.me(attributes, ROOM, "token"))
-                .isInstanceOf(BusinessException.class);
-        verify(participants, times(3)).me(ROOM, "token");
-    }
-
-    @Test
-    void 재사용_시간_안이라도_참여_쿠키가_만료되면_DB로_다시_확인한다() {
-        Instant joinedAt = START.minus(TTL).plusSeconds(1);
-        when(participants.me(ROOM, "token"))
-                .thenReturn(me(7L, joinedAt))
-                .thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
-
-        verifier.me(attributes, ROOM, "token");
-        now.set(START.plusSeconds(1));
-
-        assertThatThrownBy(() -> verifier.me(attributes, ROOM, "token"))
-                .isInstanceOf(BusinessException.class);
+        assertCode(ErrorCode.UNAUTHENTICATED, () -> verifier.me(attributes, ROOM, "token"));
         verify(participants, times(2)).me(ROOM, "token");
     }
 
     @Test
-    void 실패한_확인은_저장하지_않는다() {
+    void 강연방이_삭제되면_저장한_결과를_쓰지_않고_DB로_다시_확인한다() {
+        when(participants.me(ROOM, "token"))
+                .thenReturn(me(7L, START))
+                .thenThrow(new BusinessException(ErrorCode.UNAUTHENTICATED));
+
+        verifier.me(attributes, ROOM, "token");
+        verifier.onRoomDeleted(new RoomDeletedEvent(ROOM));
+
+        assertCode(ErrorCode.UNAUTHENTICATED, () -> verifier.me(attributes, ROOM, "token"));
+        assertCode(ErrorCode.UNAUTHENTICATED, () -> verifier.me(attributes, ROOM, "token"));
+        verify(participants, times(3)).me(ROOM, "token");
+    }
+
+    @Test
+    void 다른_강연방이_삭제되어도_저장한_결과를_쓴다() {
+        when(participants.me(ROOM, "token")).thenReturn(me(7L, START));
+
+        verifier.me(attributes, ROOM, "token");
+        verifier.onRoomDeleted(new RoomDeletedEvent(ROOM + 1));
+        verifier.me(attributes, ROOM, "token");
+
+        verify(participants, times(1)).me(ROOM, "token");
+    }
+
+    @Test
+    void 삭제_표시는_세션_TTL이_지나면_지운다() {
+        when(participants.me(ROOM, "token")).thenReturn(me(7L, START.plus(TTL)));
+        verifier.onRoomDeleted(new RoomDeletedEvent(ROOM));
+
+        now.set(START.plus(TTL));
+        verifier.onRoomDeleted(new RoomDeletedEvent(ROOM + 1));
+        verifier.me(attributes, ROOM, "token");
+        verifier.me(attributes, ROOM, "token");
+
+        verify(participants, times(1)).me(ROOM, "token");
+    }
+
+    @Test
+    void 실패한_확인은_같은_연결에서_다시_DB로_보지_않고_같은_오류로_거절한다() {
         when(participants.me(ROOM, "forged")).thenThrow(new BusinessException(ErrorCode.FORBIDDEN));
 
-        assertThatThrownBy(() -> verifier.me(attributes, ROOM, "forged")).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> verifier.me(attributes, ROOM, "forged")).isInstanceOf(BusinessException.class);
+        assertCode(ErrorCode.FORBIDDEN, () -> verifier.me(attributes, ROOM, "forged"));
+        assertCode(ErrorCode.FORBIDDEN, () -> verifier.me(attributes, ROOM, "forged"));
 
-        verify(participants, times(2)).me(ROOM, "forged");
+        verify(participants, times(1)).me(ROOM, "forged");
     }
 
     @Test
@@ -133,6 +154,12 @@ class StompParticipantVerifierTest {
         verifier.me(null, ROOM, "token");
 
         verify(participants, times(3)).me(ROOM, "token");
+    }
+
+    private static void assertCode(ErrorCode expected, Runnable call) {
+        assertThatThrownBy(call::run)
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
     }
 
     private static ParticipantMeResponse me(long participantId, Instant joinedAt) {

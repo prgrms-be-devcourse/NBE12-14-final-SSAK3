@@ -24,6 +24,7 @@ import com.react.poll.entity.UnderstandingStatus;
 import com.react.poll.repository.PollQueryRepository;
 import com.react.poll.repository.PollRepository;
 import com.react.poll.repository.PollResponseRepository;
+import com.react.room.service.LectureParticipantService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -61,6 +62,7 @@ public class PollService {
     private final PollQueryRepository rooms;
     private final RoomSubscriptions subscriptions;
     private final ApplicationEventPublisher events;
+    private final LectureParticipantService participants;
 
     @Transactional
     public PollView create(long roomId, String hostEmail, CreatePollRequest request) {
@@ -116,6 +118,22 @@ public class PollService {
         poll.closeByHost(now, activeParticipants(poll));
         publishClosed(poll);
         return new PollCloseView(poll.getId(), poll.getStatus(), poll.getClosedAt(), poll.getCloseReason());
+    }
+
+    /**
+     * 청중 참여 쿠키로 참여자를 확인하고, 같은 트랜잭션에서 {@link #respond} 로 응답을 저장한다.
+     * 확인과 저장을 따로 하면 요청 한 건이 DB 커넥션을 두 번 빌린다. 투표가 열리면 응답이 한꺼번에 몰리므로
+     * 커넥션을 한 번만 빌리도록 묶었다. 참여자 확인은 잠금 없는 조회라 아래 잠금 순서는 그대로다.
+     * 오류 순서도 그대로다. 쿠키가 없거나 만료·위조면 401, 다른 방 토큰이면 403, 그다음 선택지가 없으면 400 이다.
+     * {@link #respond} 는 같은 객체 안에서 부르므로 그 메서드의 트랜잭션 설정은 적용되지 않는다. 격리 수준을 같게 둔다.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public PollResponseView respondWithToken(long roomId, long pollId, String participantToken, Long optionId) {
+        long participantId = participants.me(roomId, participantToken).participantId();
+        if (optionId == null) {
+            throw new BusinessException(ErrorCode.INVALID_POLL_OPTION);
+        }
+        return respond(roomId, pollId, participantId, optionId);
     }
 
     /**
