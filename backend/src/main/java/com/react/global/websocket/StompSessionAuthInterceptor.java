@@ -2,7 +2,6 @@
 package com.react.global.websocket;
 
 import com.react.global.exception.BusinessException;
-import com.react.room.service.LectureParticipantService;
 import com.react.room.service.ParticipantSessionPolicy;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -43,16 +42,16 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
     private static final String PARTICIPANT = "PARTICIPANT";
     private static final String AUTO = "AUTO";
 
-    private final LectureParticipantService participantService;
+    private final StompParticipantVerifier participantVerifier;
     private final ParticipantSessionPolicy sessionPolicy;
     private final TaskScheduler expiryScheduler;
 
     public StompSessionAuthInterceptor(
-            LectureParticipantService participantService,
+            StompParticipantVerifier participantVerifier,
             ParticipantSessionPolicy sessionPolicy,
             @Qualifier("stompExpiryScheduler") TaskScheduler expiryScheduler
     ) {
-        this.participantService = participantService;
+        this.participantVerifier = participantVerifier;
         this.sessionPolicy = sessionPolicy;
         this.expiryScheduler = expiryScheduler;
     }
@@ -124,6 +123,9 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
         // 기존 채팅 클라이언트는 CONNECT에 역할을 보내지 않는다.
         // 따라서 역할을 지정하지 않으면 기존의 요청별 역할 선택을 유지한다.
         String connectedRole = requestedRole == null ? AUTO : requestedRole;
+
+        // 이 연결에서 확인한 청중 결과를 SUBSCRIBE·SEND 처리 중에 잠깐 재사용한다.
+        StompParticipantVerifier.prepare(attributes);
 
         Instant participantExpiry = PARTICIPANT.equals(connectedRole)
                 || AUTO.equals(connectedRole)
@@ -353,7 +355,8 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
      * 유효한 참여 쿠키가 없다면 null을 반환한다.
      *
      * 실제 DB 조회는 LectureParticipantService.me()의
-     * readOnly 트랜잭션에서 수행한다.
+     * readOnly 트랜잭션에서 수행한다. 같은 연결에서 방금 확인한 결과는
+     * StompParticipantVerifier 가 재사용한다.
      */
     private Instant earliestParticipantExpiry(
             Map<String, Object> attributes
@@ -376,8 +379,8 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
             }
 
             try {
-                Instant expiresAt = participantService
-                        .me(roomId, token)
+                Instant expiresAt = participantVerifier
+                        .me(attributes, roomId, token)
                         .joinedAt()
                         .plus(sessionPolicy.ttl());
 
