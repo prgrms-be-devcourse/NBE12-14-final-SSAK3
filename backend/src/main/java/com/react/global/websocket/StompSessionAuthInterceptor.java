@@ -124,7 +124,7 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
         // 따라서 역할을 지정하지 않으면 기존의 요청별 역할 선택을 유지한다.
         String connectedRole = requestedRole == null ? AUTO : requestedRole;
 
-        // 이 연결에서 확인한 청중 결과를 SUBSCRIBE·SEND 처리 중에 잠깐 재사용한다.
+        // 이 연결에서 확인한 청중 결과를 연결이 끝날 때까지 SUBSCRIBE·SEND 에서 재사용한다.
         StompParticipantVerifier.prepare(attributes);
 
         Instant participantExpiry = PARTICIPANT.equals(connectedRole)
@@ -355,8 +355,8 @@ public class StompSessionAuthInterceptor implements ChannelInterceptor {
      * 유효한 참여 쿠키가 없다면 null을 반환한다.
      *
      * 실제 DB 조회는 LectureParticipantService.me()의
-     * readOnly 트랜잭션에서 수행한다. 같은 연결에서 방금 확인한 결과는
-     * StompParticipantVerifier 가 재사용한다.
+     * readOnly 트랜잭션에서 수행한다. CONNECT 에서 확인한 결과는
+     * StompParticipantVerifier 가 연결 동안 재사용하므로 SUBSCRIBE·SEND 에서는 DB 를 보지 않는다.
      */
     private Instant earliestParticipantExpiry(
             Map<String, Object> attributes
