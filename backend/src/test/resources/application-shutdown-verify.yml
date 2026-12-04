@@ -31,6 +31,7 @@ app:
     audience:
       scheduler:
         fixed-delay: 100ms
+        finalization-fixed-delay: 100ms
         recovery-fixed-delay: 10s
         max-windows-per-run: 1
         max-finalization-rooms-per-run: 5

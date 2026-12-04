@@ -62,5 +62,6 @@ class AiAnalysisSchedulerPropertiesTest {
     @Test
     void 기본_window_유예는_2초다() {
         assertThat(new AiAnalysisSchedulerProperties(3).windowSettleDelay()).isEqualTo(Duration.ofSeconds(2));
+        assertThat(new AiAnalysisSchedulerProperties(3).liveRoomParallelism()).isEqualTo(3);
     }
 }

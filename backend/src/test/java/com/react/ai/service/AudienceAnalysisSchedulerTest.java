@@ -19,10 +19,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -354,6 +357,203 @@ class AudienceAnalysisSchedulerTest {
     }
 
     @Test
+    void LIVE_방_10개가_포화되면_첫_거절_방부터_다음_회차에_제출한다() {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        AsyncTaskExecutor executor = mock(AsyncTaskExecutor.class);
+        AtomicInteger submissions = new AtomicInteger();
+        List<Long> processedRoomIds = new ArrayList<>();
+        Set<Long> completedRoomIds = new HashSet<>();
+        when(executor.submit(any(Callable.class))).thenAnswer(invocation -> {
+            int submission = submissions.getAndIncrement();
+            if (submission >= 8 && submission < 10) {
+                throw new TaskRejectedException("executor is saturated");
+            }
+            Callable<?> task = invocation.getArgument(0);
+            FutureTask<Object> future = new FutureTask<>(task::call);
+            future.run();
+            return future;
+        });
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+        List<AiAnalysisTargetRoomRepository.LiveRoom> tenRooms = rooms(1, 10);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(tenRooms);
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenAnswer(invocation ->
+                completedRoomIds.contains(invocation.getArgument(0, Long.class)) ? Set.of(startedAt) : Set.of());
+        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow), any())).thenAnswer(invocation -> {
+            long roomId = invocation.getArgument(0);
+            processedRoomIds.add(roomId);
+            completedRoomIds.add(roomId);
+            return new AiAnalysisProcessResult(roomId, AiAnalysisStatus.COMPLETED, true, 0);
+        });
+
+        scheduler.processCompletedRegularWindows();
+
+        assertThat(processedRoomIds).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+        assertThat(completedRoomIds).containsExactlyInAnyOrder(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+
+        scheduler.processCompletedRegularWindows();
+
+        assertThat(processedRoomIds).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        assertThat(completedRoomIds).containsExactlyInAnyOrder(
+                1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        for (long roomId = 1; roomId <= 10; roomId++) {
+            verify(service, times(1)).process(eq(roomId), eq(startedAt), eq(oneWindowNow), any());
+        }
+    }
+
+    @Test
+    void 실제_2_worker_6_queue_executor_포화_후_거절된_방은_다음_회차에_재시도한다() throws Exception {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(rooms(1, 10));
+        Set<Long> completedRoomIds = ConcurrentHashMap.newKeySet();
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenAnswer(invocation ->
+                completedRoomIds.contains(invocation.getArgument(0, Long.class)) ? Set.of(startedAt) : Set.of());
+        CountDownLatch firstTwoRoomsStarted = new CountDownLatch(2);
+        CountDownLatch releaseFirstTwoRooms = new CountDownLatch(1);
+        AtomicBoolean firstRun = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            long roomId = invocation.getArgument(0);
+            if (firstRun.get() && roomId <= 2) {
+                firstTwoRoomsStarted.countDown();
+                assertThat(releaseFirstTwoRooms.await(1, TimeUnit.SECONDS)).isTrue();
+            }
+            completedRoomIds.add(roomId);
+            return new AiAnalysisProcessResult(roomId, AiAnalysisStatus.COMPLETED, true, 0);
+        }).when(service).process(anyLong(), eq(startedAt), eq(oneWindowNow), any());
+
+        Thread schedulerThread = new Thread(scheduler::processCompletedRegularWindows);
+        schedulerThread.start();
+        try {
+            assertThat(firstTwoRoomsStarted.await(1, TimeUnit.SECONDS)).isTrue();
+            assertThat(liveRoomExecutor.getThreadPoolExecutor().getQueue().size()).isEqualTo(6);
+            verify(service, never()).process(eq(9L), eq(startedAt), eq(oneWindowNow), any());
+            verify(service, never()).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        } finally {
+            releaseFirstTwoRooms.countDown();
+        }
+        schedulerThread.join(2_000);
+        assertThat(schedulerThread.isAlive()).isFalse();
+
+        firstRun.set(false);
+        scheduler.processCompletedRegularWindows();
+
+        verify(service).process(eq(9L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        for (long roomId = 1; roomId <= 10; roomId++) {
+            verify(service, times(1)).process(eq(roomId), eq(startedAt), eq(oneWindowNow), any());
+        }
+    }
+
+    @Test
+    void LIVE_방_16개가_반복_포화돼도_두_회차마다_모든_방에_실행_기회를_준다() {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        AsyncTaskExecutor executor = mock(AsyncTaskExecutor.class);
+        AtomicInteger submissions = new AtomicInteger();
+        List<Long> processedRoomIds = new ArrayList<>();
+        when(executor.submit(any(Callable.class))).thenAnswer(invocation -> {
+            if (submissions.getAndIncrement() % 16 >= 8) {
+                throw new TaskRejectedException("executor is saturated");
+            }
+            Callable<?> task = invocation.getArgument(0);
+            FutureTask<Object> future = new FutureTask<>(task::call);
+            future.run();
+            return future;
+        });
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(rooms(1, 16));
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
+        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow), any())).thenAnswer(invocation -> {
+            processedRoomIds.add(invocation.getArgument(0));
+            return new AiAnalysisProcessResult(invocation.getArgument(0), AiAnalysisStatus.COMPLETED, true, 0);
+        });
+
+        scheduler.processCompletedRegularWindows();
+        scheduler.processCompletedRegularWindows();
+        scheduler.processCompletedRegularWindows();
+
+        assertThat(processedRoomIds.subList(0, 8)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+        assertThat(processedRoomIds.subList(8, 16)).containsExactly(9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L);
+        assertThat(processedRoomIds.subList(16, 24)).containsExactly(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L);
+    }
+
+    @Test
+    void 커서_대상_방이_종료되고_새_LIVE_방이_추가돼도_다음_ID부터_순환한다() {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        AsyncTaskExecutor executor = mock(AsyncTaskExecutor.class);
+        AtomicInteger submissions = new AtomicInteger();
+        List<Long> processedRoomIds = new ArrayList<>();
+        when(executor.submit(any(Callable.class))).thenAnswer(invocation -> {
+            int submission = submissions.getAndIncrement();
+            if (submission >= 8 && submission < 10) {
+                throw new TaskRejectedException("executor is saturated");
+            }
+            Callable<?> task = invocation.getArgument(0);
+            FutureTask<Object> future = new FutureTask<>(task::call);
+            future.run();
+            return future;
+        });
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(rooms(1, 10), List.of(
+                room(1L, startedAt), room(2L, startedAt), room(3L, startedAt), room(4L, startedAt),
+                room(5L, startedAt), room(6L, startedAt), room(7L, startedAt), room(8L, startedAt),
+                room(10L, startedAt), room(11L, startedAt)));
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
+        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow), any())).thenAnswer(invocation -> {
+            processedRoomIds.add(invocation.getArgument(0));
+            return new AiAnalysisProcessResult(invocation.getArgument(0), AiAnalysisStatus.COMPLETED, true, 0);
+        });
+
+        scheduler.processCompletedRegularWindows();
+        scheduler.processCompletedRegularWindows();
+
+        assertThat(processedRoomIds.subList(8, 10)).containsExactly(10L, 11L);
+    }
+
+    @Test
+    void 앞선_빈_분석_방이_executor_자리를_차지해도_거절된_높은_ID_방은_다음_회차에_실행된다() {
+        LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        AsyncTaskExecutor executor = mock(AsyncTaskExecutor.class);
+        AtomicInteger submissions = new AtomicInteger();
+        List<Long> processedRoomIds = new ArrayList<>();
+        when(executor.submit(any(Callable.class))).thenAnswer(invocation -> {
+            int submission = submissions.getAndIncrement();
+            if (submission >= 8 && submission < 10) {
+                throw new TaskRejectedException("executor is saturated");
+            }
+            Callable<?> task = invocation.getArgument(0);
+            FutureTask<Object> future = new FutureTask<>(task::call);
+            future.run();
+            return future;
+        });
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(3),
+                new AiAnalysisSchedulerMetrics(meterRegistry), executor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(rooms(1, 10));
+        when(analyses.findRecordedWindowStarts(anyLong(), eq(startedAt), eq(oneWindowNow))).thenReturn(Set.of());
+        when(analyses.isCompletedEmpty(anyLong())).thenAnswer(invocation -> invocation.getArgument(0, Long.class) <= 8);
+        when(service.process(anyLong(), eq(startedAt), eq(oneWindowNow), any())).thenAnswer(invocation -> {
+            long roomId = invocation.getArgument(0);
+            processedRoomIds.add(roomId);
+            return new AiAnalysisProcessResult(roomId, AiAnalysisStatus.COMPLETED, true, 0);
+        });
+
+        scheduler.processCompletedRegularWindows();
+        scheduler.processCompletedRegularWindows();
+
+        assertThat(processedRoomIds.subList(8, 10)).containsExactly(9L, 10L);
+        verify(service, times(1)).process(eq(9L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service, times(1)).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+    }
+
+    @Test
     void Future_대기_중_인터럽트돼도_이미_제출된_작업을_취소하지_않고_완료까지_대기한_뒤_인터럽트를_복원한다()
             throws InterruptedException {
         LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
@@ -396,6 +596,14 @@ class AudienceAnalysisSchedulerTest {
 
     private AiAnalysisTargetRoomRepository.LiveRoom room(long roomId, LocalDateTime roomStartedAt) {
         return new AiAnalysisTargetRoomRepository.LiveRoom(roomId, roomStartedAt);
+    }
+
+    private List<AiAnalysisTargetRoomRepository.LiveRoom> rooms(long firstRoomId, long lastRoomId) {
+        List<AiAnalysisTargetRoomRepository.LiveRoom> rooms = new ArrayList<>();
+        for (long roomId = firstRoomId; roomId <= lastRoomId; roomId++) {
+            rooms.add(room(roomId, startedAt));
+        }
+        return rooms;
     }
 
     private AiAnalysisSchedulerProperties properties(int maxWindowsPerRun) {

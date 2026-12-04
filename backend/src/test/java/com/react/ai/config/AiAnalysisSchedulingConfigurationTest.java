@@ -87,15 +87,15 @@ class AiAnalysisSchedulingConfigurationTest {
     }
 
     @Test
-    void LIVE_강연방_분석_전용_executor는_기본_병렬도_2와_제한된_대기열을_사용한다() throws InterruptedException {
+    void LIVE_강연방_분석_전용_executor는_기본_병렬도_3과_제한된_대기열을_사용한다() throws InterruptedException {
         AiAnalysisSchedulingConfiguration configuration = new AiAnalysisSchedulingConfiguration();
         ThreadPoolTaskExecutor executor = configuration.aiLiveRoomAnalysisExecutor(
                 new AiAnalysisSchedulerProperties(3));
         executor.initialize();
         CountDownLatch executed = new CountDownLatch(1);
         try {
-            assertThat(executor.getCorePoolSize()).isEqualTo(2);
-            assertThat(executor.getMaxPoolSize()).isEqualTo(2);
+            assertThat(executor.getCorePoolSize()).isEqualTo(3);
+            assertThat(executor.getMaxPoolSize()).isEqualTo(3);
             assertThat(executor.getThreadPoolExecutor().getQueue().remainingCapacity()).isEqualTo(6);
             executor.execute(() -> {
                 assertThat(Thread.currentThread().getName()).startsWith("ai-live-room-");
@@ -115,6 +115,98 @@ class AiAnalysisSchedulingConfigurationTest {
                             ThreadPoolTaskExecutor.class);
                     assertThat(executor.getCorePoolSize()).isEqualTo(3);
                     assertThat(executor.getMaxPoolSize()).isEqualTo(3);
+                    assertThat(executor.getThreadPoolExecutor().getQueue().remainingCapacity()).isEqualTo(6);
+                });
+    }
+
+    @Test
+    void application_yml의_환경변수로_LIVE_강연방_병렬도_3을_바인딩한다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_ROOM_PARALLELISM=3")
+                .run(context -> {
+                    ThreadPoolTaskExecutor executor = context.getBean("aiLiveRoomAnalysisExecutor",
+                            ThreadPoolTaskExecutor.class);
+                    assertThat(executor.getCorePoolSize()).isEqualTo(3);
+                    assertThat(executor.getMaxPoolSize()).isEqualTo(3);
+                });
+    }
+
+    @Test
+    void application_yml의_기본_Worker와_분리된_실행_간격을_바인딩한다() throws NoSuchMethodException {
+        applicationYamlRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            ThreadPoolTaskExecutor executor = context.getBean("aiLiveRoomAnalysisExecutor",
+                    ThreadPoolTaskExecutor.class);
+            assertThat(executor.getCorePoolSize()).isEqualTo(3);
+            assertThat(executor.getMaxPoolSize()).isEqualTo(3);
+            assertThat(context.getEnvironment().getProperty("app.ai.audience.scheduler.fixed-delay", Long.class))
+                    .isEqualTo(1000L);
+            assertThat(context.getEnvironment().getProperty(
+                    "app.ai.audience.scheduler.finalization-fixed-delay", Long.class)).isEqualTo(1000L);
+        });
+        Scheduled live = AudienceAnalysisScheduler.class.getMethod("processCompletedRegularWindows")
+                .getAnnotation(Scheduled.class);
+        Scheduled finalization = AiAnalysisFinalizationScheduler.class.getMethod("processPendingFinalizations")
+                .getAnnotation(Scheduled.class);
+        assertThat(live.fixedDelayString()).isEqualTo("${app.ai.audience.scheduler.fixed-delay:1000}");
+        assertThat(finalization.fixedDelayString())
+                .isEqualTo("${app.ai.audience.scheduler.finalization-fixed-delay:1000}");
+    }
+
+    @Test
+    void LIVE_간격만_변경해도_Finalization_간격은_유지된다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_SCHEDULER_DELAY=5000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.fixed-delay", Long.class)).isEqualTo(5000L);
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.finalization-fixed-delay", Long.class)).isEqualTo(1000L);
+                });
+    }
+
+    @Test
+    void Finalization_간격만_변경해도_LIVE_간격은_유지된다() {
+        applicationYamlRunner.withPropertyValues("AI_ANALYSIS_FINALIZATION_DELAY=3000")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.fixed-delay", Long.class)).isEqualTo(1000L);
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.finalization-fixed-delay", Long.class)).isEqualTo(3000L);
+                });
+    }
+
+    @Test
+    void 세_환경변수의_명시값은_기본값보다_우선한다() {
+        applicationYamlRunner.withPropertyValues(
+                        "AI_ANALYSIS_ROOM_PARALLELISM=2",
+                        "AI_ANALYSIS_SCHEDULER_DELAY=5000",
+                        "AI_ANALYSIS_FINALIZATION_DELAY=2500")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    ThreadPoolTaskExecutor executor = context.getBean("aiLiveRoomAnalysisExecutor",
+                            ThreadPoolTaskExecutor.class);
+                    assertThat(executor.getCorePoolSize()).isEqualTo(2);
+                    assertThat(executor.getMaxPoolSize()).isEqualTo(2);
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.fixed-delay", Long.class)).isEqualTo(5000L);
+                    assertThat(context.getEnvironment().getProperty(
+                            "app.ai.audience.scheduler.finalization-fixed-delay", Long.class)).isEqualTo(2500L);
+                });
+    }
+
+    @Test
+    void E2E_프로파일에서도_환경변수로_LIVE_Worker_3개를_설정한다() {
+        applicationYamlRunner.withPropertyValues(
+                        "spring.config.location=classpath:/application.yml,classpath:/application-ai-e2e-latency.yml",
+                        "spring.profiles.active=ai-e2e-latency",
+                        "AI_ANALYSIS_ROOM_PARALLELISM=3")
+                .run(context -> {
+                    ThreadPoolTaskExecutor executor = context.getBean("aiLiveRoomAnalysisExecutor",
+                            ThreadPoolTaskExecutor.class);
+                    assertThat(executor.getCorePoolSize()).isEqualTo(3);
+                    assertThat(executor.getMaxPoolSize()).isEqualTo(3);
+                    assertThat(executor.getThreadPoolExecutor().getQueue().remainingCapacity()).isEqualTo(6);
                 });
     }
 
