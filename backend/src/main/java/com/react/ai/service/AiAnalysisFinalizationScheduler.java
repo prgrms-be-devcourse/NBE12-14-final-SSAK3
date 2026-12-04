@@ -18,7 +18,7 @@ public class AiAnalysisFinalizationScheduler {
     private final AiAnalysisSchedulerProperties properties;
     private final AiAnalysisSchedulerMetrics metrics;
 
-    @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.fixed-delay:5000}",
+    @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.finalization-fixed-delay:1000}",
             scheduler = "aiFinalizationTaskScheduler")
     public void processPendingFinalizations() {
         long startedAtNanos = System.nanoTime();

@@ -85,7 +85,7 @@ public class AudienceAnalysisScheduler {
         this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
     }
 
-    @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.fixed-delay:5000}",
+    @Scheduled(fixedDelayString = "${app.ai.audience.scheduler.fixed-delay:1000}",
             scheduler = "aiLiveAnalysisTaskScheduler")
     public void processCompletedRegularWindows() {
         long startedAtNanos = System.nanoTime();

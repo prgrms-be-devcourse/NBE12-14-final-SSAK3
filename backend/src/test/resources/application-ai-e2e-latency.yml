@@ -34,10 +34,10 @@ app:
       background-enabled: false
     audience:
       scheduler:
-        fixed-delay: 5000
+        fixed-delay: ${AI_ANALYSIS_SCHEDULER_DELAY:1000}
         window-settle-delay: 2s
         max-windows-per-run: 1
-        live-room-parallelism: 2
+        live-room-parallelism: ${AI_ANALYSIS_ROOM_PARALLELISM:3}
       gemini:
         # 키·모델은 실행자가 환경변수로만 제공한다.
         call-limit:
