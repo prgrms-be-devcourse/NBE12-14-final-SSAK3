@@ -1,0 +1,8 @@
+services:
+  backend:
+    image: react-backend:ci
+    pull_policy: never
+
+  web:
+    image: react-frontend:ci
+    pull_policy: never

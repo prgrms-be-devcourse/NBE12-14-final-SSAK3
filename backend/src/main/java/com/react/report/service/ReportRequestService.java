@@ -46,12 +46,21 @@ public class ReportRequestService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ReportReceipt requestEndedRoom(long roomId) {
-        return receive(lockRoom(roomId), true);
+        var room = lockRoom(roomId);
+        if (room.getHost().isWarmupAccount()) {
+            room.markReportReceived();
+            return null;
+        }
+        return receive(room, true);
     }
 
     @Transactional
     public void recoverReceipt(long roomId) {
         var room = lockRoom(roomId);
+        if (room.getHost().isWarmupAccount()) {
+            room.markReportReceived();
+            return;
+        }
         if (room.isReportReceiptDue()) {
             // 이번 복구 주기에서 생성 준비가 끝난 보고서만 따로 제출한다.
             receive(room, false);
@@ -63,6 +72,9 @@ public class ReportRequestService {
     }
 
     private void requireEnded(LectureRoom room) {
+        if (room.getHost().isWarmupAccount()) {
+            throw new BusinessException(ErrorCode.REPORT_NOT_FOUND);
+        }
         if (room.getStatus() != LectureRoomStatus.ENDED) {
             throw new BusinessException(ErrorCode.ROOM_NOT_ENDED);
         }
