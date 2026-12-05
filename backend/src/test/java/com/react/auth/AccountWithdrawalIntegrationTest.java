@@ -134,12 +134,21 @@ class AccountWithdrawalIntegrationTest {
         attempts.attach(known.attemptKey(), knownId).orElseThrow();
         var delayed = attempts.reserve(secondReport, "{}").orElseThrow();
         addLectureRecords(ended);
+        jdbc.sql("""
+                INSERT INTO ai_lecture_room_llm_call_budgets
+                (lecture_room_id, reserved_call_count, created_at, updated_at)
+                VALUES (?, 1, NOW(), NOW()), (?, 1, NOW(), NOW())
+                """).params(ended, keptRoom).update();
 
         JsonNode plan = preview();
         assertThat(plan.path("endedCount").asInt()).isEqualTo(2);
         assertThat(plan.path("readyCount").asInt()).isOne();
         assertThat(plan.path("reportCount").asInt()).isEqualTo(2);
         confirm(plan.required("confirmationToken").asText(), PASSWORD).andExpect(status().isAccepted());
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_lecture_room_llm_call_budgets WHERE lecture_room_id=?")
+                .param(ended).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_lecture_room_llm_call_budgets WHERE lecture_room_id=?")
+                .param(keptRoom).query(Integer.class).single()).isOne();
         assertThat(users.existsById(host.getId())).isFalse();
         assertThat(jdbc.sql("SELECT id FROM lecture_rooms WHERE host_user_id=?").param(host.getId()).query(Long.class).list()).isEmpty();
         assertThat(jdbc.sql("SELECT id FROM lecture_rooms WHERE id=?").param(keptRoom).query(Long.class).single()).isEqualTo(keptRoom);
