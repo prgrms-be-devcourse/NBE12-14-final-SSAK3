@@ -32,6 +32,9 @@ public class User {
     @Column(name = "email_password_setup_required", nullable = false)
     private boolean emailPasswordSetupRequired;
 
+    @Column(name = "warmup_account", nullable = false)
+    private boolean warmupAccount;
+
     @Column(nullable = false, length = 100)
     private String name;
 

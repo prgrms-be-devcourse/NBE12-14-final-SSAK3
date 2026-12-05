@@ -2,11 +2,13 @@ import http from 'k6/http';
 import ws from 'k6/ws';
 import { check, sleep } from 'k6';
 
-// 로컬 예열 검증 전용. 운영 서버에서는 실행하지 않는다.
-const BASE_URL = 'http://localhost:8080';
+// 기본 실행 환경은 로컬이며 운영 실행은 명시적인 설정을 요구한다.
+const PRODUCTION = __ENV.WARMUP_PRODUCTION === 'true';
+const BASE_URL = __ENV.WARMUP_BASE_URL || 'http://localhost:8080';
 const API = BASE_URL + '/api/v1';
 const WS_URL = BASE_URL.replace(/^http/, 'ws') + '/ws';
-const ORIGIN = 'http://localhost:5173';
+const ORIGIN = PRODUCTION ? BASE_URL : 'http://localhost:5173';
+const EXPECTED_USER_ID = Number(__ENV.WARMUP_EXPECTED_USER_ID || 0);
 
 const EMAIL = __ENV.WARMUP_EMAIL || '';
 const PASSWORD = __ENV.WARMUP_PASSWORD || '';
@@ -96,7 +98,8 @@ function login() {
 
     requireCheck(
         user.authenticated === true &&
-        user.email.toLowerCase() === EMAIL.toLowerCase(),
+        user.email.toLowerCase() === EMAIL.toLowerCase() &&
+        (!PRODUCTION || user.userId === EXPECTED_USER_ID),
         '예열 전용 계정 로그인'
     );
 
@@ -444,6 +447,7 @@ function withdraw(host, room) {
             console.warn(
                 `탈퇴 대상 변경: ${attempt}/${WITHDRAWAL_ATTEMPTS}, 삭제 범위 재확인`
             );
+
             sleep(1);
             continue;
         }
@@ -501,6 +505,15 @@ export default function () {
             '일회용 예열 계정 환경변수 확인'
         );
 
+        requireCheck(
+            PRODUCTION
+                ? BASE_URL === 'https://www.re-act.site' &&
+                Number.isSafeInteger(EXPECTED_USER_ID) &&
+                EXPECTED_USER_ID > 0
+                : BASE_URL === 'http://localhost:8080',
+            '예열 실행 환경 확인'
+        );
+
         host = login();
 
         const preview = withdrawalPreview(host);
@@ -516,7 +529,7 @@ export default function () {
             host, 'POST', '/rooms',
             {
                 title: TITLE,
-                description: '로컬 JVM 예열 검증 전용',
+                description: 'JVM 예열 검증 전용',
             },
             201
         );

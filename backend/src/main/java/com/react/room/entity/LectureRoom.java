@@ -95,7 +95,7 @@ public class LectureRoom {
         }
 
         status = LectureRoomStatus.ENDED;
-        reportReceiptDue = true;
+        reportReceiptDue = !host.isWarmupAccount();
         endedAt = LocalDateTime.now(SEOUL)
                 .truncatedTo(ChronoUnit.SECONDS);
     }

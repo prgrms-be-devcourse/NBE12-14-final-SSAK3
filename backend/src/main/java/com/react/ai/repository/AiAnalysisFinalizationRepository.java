@@ -19,8 +19,10 @@ public class AiAnalysisFinalizationRepository {
         return jdbc.sql("""
                 SELECT r.id AS room_id, r.started_at, r.ended_at
                 FROM lecture_rooms r
+                JOIN users u ON u.id = r.host_user_id
                 LEFT JOIN ai_analysis_finalizations f ON f.lecture_room_id = r.id
                 WHERE r.status = 'ENDED'
+                  AND u.warmup_account = FALSE
                   AND r.started_at IS NOT NULL
                   AND r.ended_at IS NOT NULL
                   AND (f.lecture_room_id IS NULL
@@ -58,7 +60,8 @@ public class AiAnalysisFinalizationRepository {
     public boolean renewLease(long roomId, UUID claimToken, Duration leaseDuration) {
         return jdbc.sql("""
                 UPDATE ai_analysis_finalizations
-                SET lease_until = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? SECOND), updated_at = CURRENT_TIMESTAMP
+                SET lease_until = DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? SECOND),
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE lecture_room_id = ?
                   AND status = 'PROCESSING'
                   AND claim_token = ?

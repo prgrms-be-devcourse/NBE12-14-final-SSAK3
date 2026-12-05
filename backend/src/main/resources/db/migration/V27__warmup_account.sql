@@ -1,0 +1,2 @@
+ALTER TABLE users
+    ADD COLUMN warmup_account BOOLEAN NOT NULL DEFAULT FALSE;

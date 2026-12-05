@@ -102,7 +102,7 @@ jobs:
     permissions:
       contents: read
 
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     env:
       AWS_REGION: ap-northeast-2
@@ -238,4 +238,85 @@ jobs:
           done
 
           echo "EC2 deployment status check timed out."
+          exit 1
+
+      # 운영 예열은 별도 활성화 설정이 있을 때만 실행한다.
+      # 예열 실패로 정상 배포된 서비스를 롤백하지 않는다.
+      - name: Warm up deployed application
+        id: warmup
+        if: ${{ success() && vars.ENABLE_DEPLOY_WARMUP == 'true' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          tar -czf warmup-bundle.tgz \
+            infra/deploy/warmup.sh \
+            infra/k6/warmup.js
+
+          BUNDLE="$(base64 -w 0 warmup-bundle.tgz)"
+          BUNDLE_SHA="$(sha256sum warmup-bundle.tgz | cut -d ' ' -f 1)"
+
+          jq -n \
+            --arg bundle "$BUNDLE" \
+            --arg bundle_sha "$BUNDLE_SHA" \
+            --arg image_tag "$GITHUB_SHA" '
+              def chunks: [range(0; length; 1500) as $i | .[$i:$i+1500]];
+              {
+                commands: (
+                  [
+                    "set -eu",
+                    "umask 077",
+                    "tmp=$(mktemp -d /opt/react/.warmup-run.XXXXXX)",
+                    "trap \"rm -rf \\\"$tmp\\\"\" 0",
+                    ": > \"$tmp/bundle.b64\""
+                  ]
+                  + ($bundle | chunks | map("printf %s " + (. | @sh) + " >> \"$tmp/bundle.b64\""))
+                  + [
+                    "base64 -d \"$tmp/bundle.b64\" > \"$tmp/bundle.tgz\"",
+                    ("echo " + $bundle_sha + " \" $tmp/bundle.tgz\" | sha256sum -c -"),
+                    "tar -xzf \"$tmp/bundle.tgz\" -C \"$tmp\"",
+                    "bash -n \"$tmp/infra/deploy/warmup.sh\"",
+                    ("bash \"$tmp/infra/deploy/warmup.sh\" " + ($image_tag | @sh) + " \"$tmp/infra/k6/warmup.js\"")
+                  ]
+                ),
+                executionTimeout: ["420"]
+              }' > warmup-params.json
+
+          COMMAND_ID=$(aws ssm send-command \
+            --instance-ids "$EC2_INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "REACT warmup ${GITHUB_SHA}" \
+            --parameters file://warmup-params.json \
+            --timeout-seconds 120 \
+            --query 'Command.CommandId' \
+            --output text)
+
+          echo "Warmup command submitted: $COMMAND_ID"
+
+          for attempt in $(seq 1 48); do
+            STATUS=$(aws ssm get-command-invocation \
+              --command-id "$COMMAND_ID" \
+              --instance-id "$EC2_INSTANCE_ID" \
+              --query 'Status' \
+              --output text 2>/dev/null || true)
+
+            echo "Warmup status: ${STATUS:-Pending}"
+
+            case "$STATUS" in
+              Success)
+                echo "운영 JVM 예열 및 데이터 정리 완료"
+                exit 0
+                ;;
+
+              Failed|Cancelled|TimedOut|Cancelling)
+                echo "::warning::운영 JVM 예열 실패. SSM 실행 결과를 확인하세요."
+                exit 1
+                ;;
+            esac
+
+            sleep 10
+          done
+
+          echo "::warning::운영 JVM 예열 결과 확인 시간 초과"
           exit 1
