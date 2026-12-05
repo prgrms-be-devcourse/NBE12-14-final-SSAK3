@@ -66,6 +66,7 @@ class GeminiAudienceAnalysisLlmClientTest {
                 .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.type").value("object"))
                 .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.properties.topic.type").value("string"))
                 .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.properties.sourceMessageIds.items.type").value("integer"))
+                .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.properties.sourceMessageIds.items.enum[0]").value(1001))
                 .andRespond(withSuccess(geminiResponse("{\"topics\":[]}"), MediaType.APPLICATION_JSON));
 
         var result = client(builder.build(), properties()).analyze(List.of(message(1001L, "질문 내용")));
@@ -73,6 +74,23 @@ class GeminiAudienceAnalysisLlmClientTest {
         assertThat(result.modelName()).isEqualTo(MODEL);
         assertThat(result.content()).isEqualTo("{\"topics\":[]}");
         assertThat(result.usage()).isEqualTo(new AudienceAnalysisLlmResponse.Usage(120L, 30L, 150L));
+        server.verify();
+    }
+
+    @Test
+    void sourceMessageIds는_이번_요청의_대표_ID로만_구조화_출력을_제한한다() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://gemini.test/v1beta/models/" + MODEL + ":generateContent"))
+                .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.properties.sourceMessageIds.items.enum")
+                        .value(org.hamcrest.Matchers.containsInAnyOrder(1001, 2002)))
+                .andRespond(withSuccess(geminiResponse("{\"topics\":[]}"), MediaType.APPLICATION_JSON));
+
+        client(builder.build(), properties()).analyze(List.of(
+                message(2002L, "두 번째 질문"),
+                message(1001L, "첫 번째 질문")
+        ));
+
         server.verify();
     }
 

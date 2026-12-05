@@ -11,6 +11,7 @@ import com.react.ai.dto.AudienceAnalysisLlmResponse;
 import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.exception.InvalidAiAnalysisResultException;
+import com.react.ai.exception.AiAnalysisValidationException;
 import com.react.ai.exception.InvalidStoredAiBatchDataException;
 import com.react.ai.exception.AiAnalysisCallLimitExceededException;
 import com.react.ai.repository.AiAnalysisBatchAttemptRepository;
@@ -24,6 +25,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.util.HashSet;
@@ -66,6 +69,7 @@ public class AudienceAnalysisBatchService {
                                         AudienceAnalysisLlmClient llm, AiAnalysisJsonParser parser,
                                         AiLlmCallUsageRepository usages, AudienceAnalysisRetryProperties retry,
                                         AudienceAnalysisCostProperties costs, AudienceAnalysisCallBudget callBudget) {
+
         this.analyses = analyses;
         this.batches = batches;
         this.attempts = attempts;
@@ -113,17 +117,26 @@ public class AudienceAnalysisBatchService {
                         token, input);
                 if (response == null || response.content() == null || response.modelName() == null
                         || response.modelName().isBlank() || response.modelName().length() > 100) {
-                    throw new InvalidAiAnalysisResultException("LLM 응답에 모델 정보 또는 결과가 없습니다.");
+                    throw new AiAnalysisValidationException(
+                            AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
+                            AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
+                            "LLM 응답에 모델 정보 또는 결과가 없습니다.");
                 }
                 var result = parser.parse(response.content());
                 Set<Long> representativeIds = new HashSet<>();
                 input.inputMessages().forEach(message -> representativeIds.add(message.messageId()));
                 sources.validate(representativeIds, result);
-                var expanded = new com.react.ai.dto.PreprocessedAudienceMessages(input.inputMessages(),
-                        input.originalMessageIdsByRepresentative()).expandSourceMessageIds(result);
+                com.react.ai.dto.AiAnalysisResult expanded;
+                try {
+                    expanded = new com.react.ai.dto.PreprocessedAudienceMessages(input.inputMessages(),
+                            input.originalMessageIdsByRepresentative()).expandSourceMessageIds(result);
+                } catch (IllegalArgumentException e) {
+                    throw new SourceIdExpansionFailure(e);
+                }
                 Set<Long> originalIds = new HashSet<>();
                 input.originalMessageIdsByRepresentative().values().forEach(originalIds::addAll);
-                sources.validate(originalIds, expanded);
+                sources.validate(originalIds, expanded,
+                        AiAnalysisValidationException.Stage.EXPANDED_SOURCE_VALIDATION);
                 if (!batches.saveValidatedResult(stored.id(), token, result, response.modelName())) {
                     return new RunResult(completed, BatchOutcome.CLAIM_LOST);
                 }
@@ -140,6 +153,15 @@ public class AudienceAnalysisBatchService {
                 }
                 if (!batches.markFailed(stored.id(), token, safeErrorCode(e))) {
                     return new RunResult(completed, BatchOutcome.CLAIM_LOST);
+                }
+                if (e instanceof AiAnalysisValidationException validation) {
+                    recordValidationAfterCommit(analysisId, stored.id(), stored.batchIndex(),
+                            validation.stage(), validation.code());
+                } else if (e instanceof SourceIdExpansionFailure) {
+                    // 기존 일반 처리 실패 코드를 유지하면서 실패 지점만 구분한다.
+                    recordValidationAfterCommit(analysisId, stored.id(), stored.batchIndex(),
+                            AiAnalysisValidationException.Stage.SOURCE_ID_EXPANSION,
+                            AiAnalysisValidationException.Code.SOURCE_ID_EXPANSION_FAILED);
                 }
                 return new RunResult(completed, BatchOutcome.FAILED);
             }
@@ -237,6 +259,27 @@ public class AudienceAnalysisBatchService {
         return "AI_ANALYSIS_PROCESSING_FAILED";
     }
 
+    private void recordValidationAfterCommit(long analysisId, long batchId, int batchIndex,
+                                             AiAnalysisValidationException.Stage stage,
+                                             AiAnalysisValidationException.Code code) {
+        Runnable record = () -> {
+            log.warn("AI 배치 응답 검증 실패: analysisId={}, batchId={}, batchIndex={}, stage={}, code={}",
+                    analysisId, batchId, batchIndex, stage, code);
+        };
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        record.run();
+                    }
+                });
+            }
+            return;
+        }
+        record.run();
+    }
+
     private boolean isTransientInfrastructureFailure(RuntimeException e) {
         return e instanceof TransientDataAccessException
                 || e instanceof RecoverableDataAccessException
@@ -246,4 +289,9 @@ public class AudienceAnalysisBatchService {
     public enum BatchOutcome { ALL_BATCHES_COMPLETED, IN_PROGRESS, FAILED, CLAIM_LOST, NOT_PROCESSING }
     public record RunResult(int completedInThisRun, BatchOutcome outcome) { }
     private static final class ClaimLostException extends RuntimeException { }
+    private static final class SourceIdExpansionFailure extends IllegalArgumentException {
+        private SourceIdExpansionFailure(IllegalArgumentException cause) {
+            super(cause);
+        }
+    }
 }

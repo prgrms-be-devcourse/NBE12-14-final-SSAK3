@@ -1,5 +1,8 @@
 package com.react.ai;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.react.ai.config.AudienceAnalysisCostProperties;
 import com.react.ai.config.AudienceAnalysisRetryProperties;
 import com.react.ai.domain.AiAnalysisBatchStatus;
@@ -23,6 +26,7 @@ import com.react.ai.service.AudienceMessagePreprocessor;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -167,12 +171,25 @@ class AudienceAnalysisBatchServiceIntegrationTest {
     @Test
     void Gemini가_배치에_없는_대표_ID를_반환하면_검증_실패_결과를_저장하지_않는다() {
         prepareBatches(1);
-        assertThat(service(inputs -> response(999_999L)).process(analysisId, LEASE).outcome())
-                .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
+        Logger logger = (Logger) LoggerFactory.getLogger(AudienceAnalysisBatchService.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThat(service(inputs -> response(999_999L)).process(analysisId, LEASE).outcome())
+                    .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
         var batch = batches.findByAnalysis(analysisId).getFirst();
         assertThat(batch.status()).isEqualTo(AiAnalysisBatchStatus.FAILED);
         assertThat(batch.errorCode()).isEqualTo("INVALID_LLM_RESPONSE");
         assertThat(batch.result()).isNull();
+        assertThat(appender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("analysisId=" + analysisId, "batchId=" + batch.id(), "batchIndex=0",
+                        "stage=SOURCE_ID_VALIDATION", "code=SOURCE_ID_NOT_IN_INPUT")
+                .doesNotContain("999999", "Gemini 응답"));
         assertNoFinalGroups();
     }
 
