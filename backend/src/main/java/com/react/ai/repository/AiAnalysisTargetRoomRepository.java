@@ -14,11 +14,13 @@ public class AiAnalysisTargetRoomRepository {
 
     public List<LiveRoom> findLiveRoomsWithStartedAt() {
         return jdbc.sql("""
-                SELECT id AS room_id, started_at
-                FROM lecture_rooms
-                WHERE status = 'LIVE'
-                  AND started_at IS NOT NULL
-                ORDER BY id
+                SELECT r.id AS room_id, r.started_at
+                FROM lecture_rooms r
+                JOIN users u ON u.id = r.host_user_id
+                WHERE r.status = 'LIVE'
+                  AND r.started_at IS NOT NULL
+                  AND u.warmup_account = FALSE
+                ORDER BY r.id
                 """).query(LiveRoom.class).list();
     }
 

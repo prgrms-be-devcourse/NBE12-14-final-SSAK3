@@ -37,13 +37,13 @@ export function SignupTerms({ accepted, onChange, showError = false, disabled = 
         <div className="signup-term-row">
           <label>
             <input type="checkbox" name={key} required checked={!!accepted[key]}
-              onChange={event => onChange({ ...accepted, [key]: event.target.checked })} />
+                   onChange={event => onChange({ ...accepted, [key]: event.target.checked })} />
             <span><span className="signup-required">[필수]</span> {title}</span>
           </label>
           <button type="button" className="signup-terms-toggle"
-            aria-label={`${title} 내용 ${expanded[key] ? '닫기' : '보기'}`}
-            aria-expanded={!!expanded[key]} aria-controls={`signup-term-${key}`}
-            onClick={() => setExpanded(current => ({ ...current, [key]: !current[key] }))}>
+                  aria-label={`${title} 내용 ${expanded[key] ? '닫기' : '보기'}`}
+                  aria-expanded={!!expanded[key]} aria-controls={`signup-term-${key}`}
+                  onClick={() => setExpanded(current => ({ ...current, [key]: !current[key] }))}>
             {expanded[key] ? '닫기' : '보기'}
           </button>
         </div>
@@ -73,6 +73,7 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
   const [submitted, setSubmitted] = useState(false)
   const [visible, setVisible] = useState({})
   const [busy, setBusy] = useState('')
+  const [pendingFocus, setPendingFocus] = useState(null)
   const [duplicate, setDuplicate] = useState(false)
   const [socialRegistered, setSocialRegistered] = useState(false)
   const [uncertain, setUncertain] = useState(false)
@@ -83,6 +84,13 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
+  useEffect(() => {
+    if (busy || !pendingFocus) return
+    form.current?.elements.namedItem(pendingFocus)?.focus()
+    setPendingFocus(null)
+  }, [busy, pendingFocus])
+
   const email = values.email.trim().toLowerCase()
   const errors = validateAuth(values, true)
 
@@ -112,7 +120,7 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
   }
 
   function focus(name) {
-    requestAnimationFrame(() => form.current?.elements.namedItem(name)?.focus())
+    setPendingFocus(name)
   }
 
   async function sendCode() {
@@ -161,8 +169,8 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
     } catch (e) {
       if (!mounted.current) return
       const fallback = [400, 410].includes(e.status)
-        ? '인증번호가 일치하지 않거나 만료되었습니다. 최신 번호를 확인하거나 재발송해 주세요.'
-        : '인증 결과를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+          ? '인증번호가 일치하지 않거나 만료되었습니다. 최신 번호를 확인하거나 재발송해 주세요.'
+          : '인증 결과를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.'
       setCodeError(emailRequestError(e, fallback))
       focus('code')
     } finally { finish() }
@@ -244,14 +252,14 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
       <div className="auth-input">
         <Icon name={isPassword ? 'lock' : 'users'} size={18} />
         <input id={`signup-${name}`} name={name} type={visible[name] ? 'text' : type}
-          value={values[name]} autoComplete={autoComplete} placeholder={placeholder} required
-          maxLength={name === 'name' ? 100 : undefined} aria-invalid={!!error}
-          aria-describedby={error ? `signup-${name}-error` : undefined}
-          onBlur={() => setTouched(current => ({ ...current, [name]: true }))}
-          disabled={!!busy} onChange={event => change(name, event.target.value)} />
+               value={values[name]} autoComplete={autoComplete} placeholder={placeholder} required
+               maxLength={name === 'name' ? 100 : undefined} aria-invalid={!!error}
+               aria-describedby={error ? `signup-${name}-error` : undefined}
+               onBlur={() => setTouched(current => ({ ...current, [name]: true }))}
+               disabled={!!busy} onChange={event => change(name, event.target.value)} />
         {isPassword && <button type="button" disabled={!!busy} className="auth-reveal"
-          aria-label={name === 'confirm' ? '재입력한 암호 표시' : '입력한 암호 표시'}
-          aria-pressed={!!visible[name]} onClick={() => setVisible(current => ({ ...current, [name]: !current[name] }))}>
+                               aria-label={name === 'confirm' ? '재입력한 암호 표시' : '입력한 암호 표시'}
+                               aria-pressed={!!visible[name]} onClick={() => setVisible(current => ({ ...current, [name]: !current[name] }))}>
           <Icon name={visible[name] ? 'eye-off' : 'eye'} size={18} />
         </button>}
       </div>
@@ -261,8 +269,8 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
 
   const emailError = (!useProviderEmail && touched.email && errors.email) || sendError
   const emailHint = useProviderEmail
-    ? `${social.provider === 'naver' ? '네이버' : 'Google'} 계정에서 받은 이메일로 가입합니다.`
-    : social && (useOtherEmail ? '새 계정에 사용할 이메일을 인증해 주세요.'
+      ? `${social.provider === 'naver' ? '네이버' : 'Google'} 계정에서 받은 이메일로 가입합니다.`
+      : social && (useOtherEmail ? '새 계정에 사용할 이메일을 인증해 주세요.'
       : '소셜 계정에서 사용할 수 있는 이메일을 받지 못했습니다. 가입에 사용할 이메일을 인증해 주세요.')
   if (socialRegistered) return <>
     <div className="auth-heading"><h1>이미 가입한 계정입니다</h1>
@@ -279,15 +287,15 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
         <div className={useProviderEmail ? undefined : 'signup-line'}>
           <div className="auth-input"><Icon name="mail" size={18} />
             <input id="signup-email" name="email" type="email" autoComplete="email" maxLength={255}
-              value={values.email} placeholder="name@example.com" required readOnly={useProviderEmail} aria-invalid={!!emailError}
-              aria-describedby={[emailHint && 'signup-email-hint', emailError && 'signup-email-error'].filter(Boolean).join(' ') || undefined}
-              onBlur={() => setTouched(current => ({ ...current, email: true }))}
-              disabled={!!busy} onChange={event => change('email', event.target.value)} />
+                   value={values.email} placeholder="name@example.com" required readOnly={useProviderEmail} aria-invalid={!!emailError}
+                   aria-describedby={[emailHint && 'signup-email-hint', emailError && 'signup-email-error'].filter(Boolean).join(' ') || undefined}
+                   onBlur={() => setTouched(current => ({ ...current, email: true }))}
+                   disabled={!!busy} onChange={event => change('email', event.target.value)} />
           </div>
           {!useProviderEmail && (token ? <span className="signup-email-verified" role="status"><Icon name="check" size={14} />인증 완료</span>
-            : <button type="button" disabled={!!busy} name="sendCode" className="signup-action" onClick={sendCode}>
-              {busy === 'send' ? '발송 중…' : sent ? '재발송' : '인증번호 받기'}
-            </button>)}
+              : <button type="button" disabled={!!busy} name="sendCode" className="signup-action" onClick={sendCode}>
+                {busy === 'send' ? '발송 중…' : sent ? '재발송' : '인증번호 받기'}
+              </button>)}
         </div>
         {emailHint && <p id="signup-email-hint" className="signup-code-hint">{emailHint}</p>}
         {emailError && <p className="auth-field-error" id="signup-email-error" role="alert">{emailError}</p>}
@@ -304,10 +312,10 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
         <label htmlFor="signup-code">인증번호</label>
         <div className="signup-line">
           <div className="auth-input"><input id="signup-code" name="code" type="text" inputMode="numeric"
-            maxLength={6} disabled={!!busy} autoComplete="one-time-code" placeholder="숫자 6자리" value={code}
-            aria-invalid={!!codeError} aria-describedby={codeError ? 'signup-code-hint signup-code-error' : 'signup-code-hint'}
-            onChange={event => { setCode(event.target.value.replace(/\D/g, '')); setCodeError('') }}
-            onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); verifyCode() } }} /></div>
+                                             maxLength={6} disabled={!!busy} autoComplete="one-time-code" placeholder="숫자 6자리" value={code}
+                                             aria-invalid={!!codeError} aria-describedby={codeError ? 'signup-code-hint signup-code-error' : 'signup-code-hint'}
+                                             onChange={event => { setCode(event.target.value.replace(/\D/g, '')); setCodeError('') }}
+                                             onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); verifyCode() } }} /></div>
           <button type="button" disabled={!!busy} className="signup-action" onClick={verifyCode}>{busy === 'verify' ? '확인 중…' : '인증 확인'}</button>
         </div>
         <p className="signup-code-hint" id="signup-code-hint">이메일로 받은 최신 인증번호를 10분 안에 입력해 주세요. 1분 후 재발송할 수 있습니다.</p>
@@ -319,9 +327,9 @@ export function SignupForm({ onLogin, initialEmail = '', social, onSocialSuccess
       {submitError && <p className="auth-field-error" role="alert">{submitError}</p>}
       {uncertain && <div className="room-warning" role="alert"><strong>가입 여부를 확인하지 못했습니다.</strong>
         <p>계정이 만들어졌을 수 있습니다. 로그인으로 확인하거나 가입을 다시 시도해 주세요.</p>
-        <button className="room-secondary" type="button" disabled={!!busy} onClick={() => onLogin(email, false)}>로그인으로 확인</button></div>}
+        <button type="button" className="room-secondary" disabled={!!busy} onClick={() => onLogin(email, false)}>로그인으로 확인</button></div>}
       <button className="auth-submit" type="submit" disabled={!!busy}>{busy === 'signup' ? '처리 중…' : '회원가입'}<Icon name="arrow-right" size={18} /></button>
-      <p className="auth-switch">이미 계정이 있나요? <button type="button" className="auth-text-button" disabled={!!busy} onClick={() => onLogin(email, false)}>로그인</button></p>
+      <p className="auth-switch">이미 계정이 있나요? <button type="button" className="auth-text-button" disabled={!!busy} onClick={() => onLogin(email, false)}>로그인으로 이동</button></p>
     </form>
   </>
 }

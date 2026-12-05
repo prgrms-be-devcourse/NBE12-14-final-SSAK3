@@ -54,6 +54,7 @@ public class WithdrawalRepository {
         deleteForOwnedRooms("DELETE u FROM ai_llm_call_usages u JOIN ai_analyses a ON a.id = u.analysis_id WHERE a.lecture_room_id IN ", hostId);
         deleteForOwnedRooms("DELETE FROM ai_analyses WHERE lecture_room_id IN ", hostId);
         deleteForOwnedRooms("DELETE FROM ai_analysis_finalizations WHERE lecture_room_id IN ", hostId);
+        deleteForOwnedRooms("DELETE FROM ai_lecture_room_llm_call_budgets WHERE lecture_room_id IN ", hostId);
         deleteForOwnedRooms("DELETE s FROM stt_segments s JOIN stt_sessions t ON t.id = s.stt_session_id WHERE t.lecture_room_id IN ", hostId);
         deleteForOwnedRooms("DELETE g FROM stt_gaps g JOIN stt_sessions t ON t.id = g.stt_session_id WHERE t.lecture_room_id IN ", hostId);
         deleteForOwnedRooms("DELETE FROM stt_sessions WHERE lecture_room_id IN ", hostId);
