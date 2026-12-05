@@ -4,13 +4,20 @@ umask 077
 
 DEPLOY_DIR="/opt/react"
 RECOVERY_FILE="$DEPLOY_DIR/.warmup-recovery.env"
+CONTROL_DIR="/app/.warmup-control"
 export DOCKER_CONFIG="/root/.docker"
 
 K6_IMAGE="grafana/k6:1.0.0"
-PASSWORD_IMAGE="httpd:2.4-alpine"
 
-if [[ $# -ne 2 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
-    echo "사용법: $0 <배포 SHA> <warmup.js 경로>" >&2
+if [[ $# -lt 2 || $# -gt 3 || ! "$1" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "사용법: $0 <배포 SHA> <warmup.js 경로> [--recover-only]" >&2
+    exit 1
+fi
+
+MODE="${3:-}"
+
+if [[ -n "$MODE" && "$MODE" != "--recover-only" ]]; then
+    echo "지원하지 않는 실행 옵션입니다." >&2
     exit 1
 fi
 
@@ -43,11 +50,6 @@ if [[ "$(cat "$DEPLOY_DIR/current-image-tag")" != "$IMAGE_TAG" ]]; then
     exit 1
 fi
 
-if [[ -e "$RECOVERY_FILE" ]]; then
-    echo "이전 예열의 복구 파일이 남아 있습니다. 수동 확인이 필요합니다." >&2
-    exit 1
-fi
-
 compose() {
     docker compose \
         --env-file "$DEPLOY_DIR/.env" \
@@ -57,6 +59,157 @@ compose() {
 mysql_query() {
     compose exec -T mysql sh -c \
         'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" --batch --skip-column-names'
+}
+
+wait_for_idle() {
+    for attempt in $(seq 1 45); do
+        if compose exec -T backend sh -c \
+            'test ! -e "$1/request"' sh "$CONTROL_DIR" \
+            >/dev/null 2>&1; then
+            return 0
+        fi
+
+        sleep 1
+    done
+
+    echo "이전 예열 계정 관리 요청이 완료되지 않았습니다." >&2
+    return 1
+}
+
+# 백엔드 컨테이너 내부에서만 계정 관리 명령을 전달한다.
+run_control() {
+    local operation="$1"
+    local email="$2"
+    local password="$3"
+    local request_id response result_id status value extra
+
+    request_id="$(openssl rand -hex 12)" || return 1
+
+    wait_for_idle || return 1
+
+    if ! printf '%s\n%s\n%s\n%s\n' \
+        "$request_id" "$operation" "$email" "$password" |
+        compose exec -T backend sh -c '
+            set -eu
+            umask 077
+
+            dir="$1"
+
+            mkdir -p "$dir"
+            chmod 700 "$dir"
+
+            test ! -e "$dir/request"
+
+            rm -f "$dir/response"
+
+            cat > "$dir/request.tmp"
+            chmod 600 "$dir/request.tmp"
+
+            mv "$dir/request.tmp" "$dir/request"
+        ' sh "$CONTROL_DIR"; then
+
+        echo "예열 계정 관리 요청 전달 실패" >&2
+        return 1
+    fi
+
+    for attempt in $(seq 1 45); do
+        if response="$(compose exec -T backend sh -c '
+            test ! -e "$1/request" &&
+            cat "$1/response"
+        ' sh "$CONTROL_DIR" 2>/dev/null)"; then
+
+            read -r result_id status value extra <<< "$response"
+
+            if [[ "$result_id" == "$request_id" ]]; then
+                if [[ "$status" == "OK" \
+                    && "$value" =~ ^[0-9]+$ \
+                    && -z "$extra" ]]; then
+
+                    printf '%s\n' "$value"
+                    return 0
+                fi
+
+                echo "백엔드 예열 계정 관리 실패: $operation" >&2
+                return 1
+            fi
+        fi
+
+        sleep 1
+    done
+
+    echo "백엔드 예열 계정 관리 응답 시간 초과: $operation" >&2
+    return 1
+}
+
+# 이전 실행의 계정이나 이번 실행에서 남은 계정을 정리한다.
+cleanup_account() {
+    local email password container_name report_count remaining
+
+    if [[ ! -f "$RECOVERY_FILE" ]]; then
+        return 0
+    fi
+
+    email="$(sed -n 's/^WARMUP_EMAIL=//p' "$RECOVERY_FILE")"
+    password="$(sed -n 's/^WARMUP_PASSWORD=//p' "$RECOVERY_FILE")"
+
+    if [[ ! "$email" =~ ^warmup-[a-f0-9]{24}@example\.test$ \
+        || ! "$password" =~ ^[a-f0-9]{48}$ ]]; then
+
+        echo "예열 복구 파일의 형식이 올바르지 않습니다." >&2
+        return 1
+    fi
+
+    container_name="react-${email%@*}"
+
+    # 예열 컨테이너가 살아 있으면 먼저 종료한다.
+    if docker container inspect "$container_name" >/dev/null 2>&1; then
+        docker rm -f "$container_name" >/dev/null || return 1
+    fi
+
+    if ! report_count="$(run_control cleanup "$email" "$password")"; then
+        echo "예열 계정 정리 실패. 복구 파일을 유지합니다." >&2
+        return 1
+    fi
+
+    # 일반 회원과 다른 예열 계정은 직접 삭제하지 않는다.
+    if ! remaining="$(mysql_query <<SQL
+SELECT COUNT(*)
+FROM users
+WHERE warmup_account = TRUE
+   OR email = '$email';
+SQL
+    )"; then
+        echo "예열 계정 삭제 검증 실패" >&2
+        return 1
+    fi
+
+    if [[ "$remaining" != "0" ]]; then
+        echo "정리되지 않은 예열 계정이 존재합니다." >&2
+        return 1
+    fi
+
+    rm -f "$RECOVERY_FILE" || return 1
+
+    echo "운영 예열 데이터 정리 검증 완료"
+
+    if [[ "$report_count" != "0" ]]; then
+        echo "예열 강연방에서 보고서가 생성되었습니다. 데이터는 정리했습니다." >&2
+        return 1
+    fi
+}
+
+finish() {
+    local result="$1"
+
+    trap - EXIT INT TERM
+
+    if ! cleanup_account; then
+        result=1
+    fi
+
+    unset WARMUP_PASSWORD
+
+    exit "$result"
 }
 
 # 백엔드의 정상 동작 여부를 확인한다.
@@ -72,79 +225,57 @@ if [[ "$WARMUP_BASE_URL" != "https://www.re-act.site" ]]; then
     exit 1
 fi
 
-# 기존 예열 계정이 남아 있다면 새로운 계정을 생성하지 않는다.
+# 이전 실행이 비정상 종료됐다면 새 계정 생성 전에 정리한다.
+if [[ -e "$RECOVERY_FILE" ]]; then
+    echo "이전 예열 데이터 복구 시작"
+    cleanup_account || exit 1
+fi
+
 remaining="$(mysql_query <<'SQL'
 SELECT COUNT(*) FROM users WHERE warmup_account = TRUE;
 SQL
 )"
 
 if [[ "$remaining" != "0" ]]; then
-    echo "정리되지 않은 예열 계정이 존재합니다." >&2
+    echo "복구 정보가 없는 예열 계정이 존재합니다." >&2
     exit 1
+fi
+
+if [[ "$MODE" == "--recover-only" ]]; then
+    echo "예열 데이터 복구 완료"
+    exit 0
 fi
 
 # 필요한 이미지는 계정을 만들기 전에 확보한다.
 docker image inspect "$K6_IMAGE" >/dev/null 2>&1 \
-    || docker pull "$K6_IMAGE"
-
-docker image inspect "$PASSWORD_IMAGE" >/dev/null 2>&1 \
-    || docker pull "$PASSWORD_IMAGE"
+    || timeout 90s docker pull "$K6_IMAGE"
 
 WARMUP_EMAIL="warmup-$(openssl rand -hex 12)@example.test"
 WARMUP_PASSWORD="$(openssl rand -hex 24)"
 
-# Spring Security의 BCryptPasswordEncoder와 호환되는 해시를 생성한다.
-PASSWORD_HASH="$(
-    printf '%s\n' "$WARMUP_PASSWORD" |
-        docker run --rm -i \
-            --entrypoint htpasswd \
-            "$PASSWORD_IMAGE" -n -i -B -C 10 warmup |
-        cut -d ':' -f 2
-)"
+# 계정 생성보다 먼저 복구 정보를 기록한다.
+RECOVERY_TEMP="$(mktemp "$DEPLOY_DIR/.warmup-recovery.XXXXXX")"
 
-if [[ ! "$PASSWORD_HASH" =~ ^\$2[aby]\$10\$[./A-Za-z0-9]{53}$ ]]; then
-    echo "예열 계정 비밀번호 해시 생성에 실패했습니다." >&2
-    exit 1
-fi
-
-# 예열 도중 비정상 종료된 경우에만 복구에 사용한다.
-# 평문 비밀번호는 운영 서버의 root 전용 파일에만 임시 보관한다.
 printf 'WARMUP_EMAIL=%s\nWARMUP_PASSWORD=%s\n' \
-    "$WARMUP_EMAIL" "$WARMUP_PASSWORD" > "$RECOVERY_FILE"
+    "$WARMUP_EMAIL" "$WARMUP_PASSWORD" > "$RECOVERY_TEMP"
 
-chmod 600 "$RECOVERY_FILE"
+chmod 600 "$RECOVERY_TEMP"
+mv "$RECOVERY_TEMP" "$RECOVERY_FILE"
 
-# 공개 회원가입 인증을 우회하는 API는 만들지 않는다.
-# 운영 서버 내부에서 일회용 시스템 계정을 생성한다.
-WARMUP_EXPECTED_USER_ID="$(mysql_query <<SQL
-INSERT INTO users (
-    email,
-    password_hash,
-    name,
-    created_at,
-    email_password_setup_required,
-    warmup_account
-) VALUES (
-    '$WARMUP_EMAIL',
-    '$PASSWORD_HASH',
-    'WARMUP',
-    NOW(),
-    FALSE,
-    TRUE
-);
-SELECT LAST_INSERT_ID();
-SQL
+# 이후 어느 단계에서 실패해도 정리를 시도한다.
+trap 'finish "$?"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Spring의 PasswordEncoder와 UserRepository를 통해 계정을 생성한다.
+WARMUP_EXPECTED_USER_ID="$(
+    run_control create "$WARMUP_EMAIL" "$WARMUP_PASSWORD"
 )"
-
-unset PASSWORD_HASH
 
 if [[ ! "$WARMUP_EXPECTED_USER_ID" =~ ^[1-9][0-9]*$ ]]; then
     echo "예열 계정 ID 확인에 실패했습니다." >&2
     exit 1
 fi
-
-printf 'WARMUP_EXPECTED_USER_ID=%s\n' \
-    "$WARMUP_EXPECTED_USER_ID" >> "$RECOVERY_FILE"
 
 export WARMUP_PRODUCTION=true
 export WARMUP_BASE_URL
@@ -152,17 +283,9 @@ export WARMUP_EMAIL
 export WARMUP_PASSWORD
 export WARMUP_EXPECTED_USER_ID
 
-# 읽기 전용으로 스크립트를 마운트한다.
 chmod 644 "$SCRIPT"
 
-CONTAINER_NAME="react-warmup-$(openssl rand -hex 6)"
-
-cleanup_container() {
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
-    unset WARMUP_PASSWORD
-}
-
-trap cleanup_container EXIT
+CONTAINER_NAME="react-${WARMUP_EMAIL%@*}"
 
 echo "운영 JVM 예열 시작: userId=$WARMUP_EXPECTED_USER_ID"
 
@@ -179,33 +302,9 @@ timeout --kill-after=10s 240s docker run --rm \
     "$K6_IMAGE" run /scripts/warmup.js \
     || result=$?
 
-# 시간 초과 시 남아 있을 수 있는 컨테이너를 종료한 뒤 DB를 확인한다.
-cleanup_container
-
-# 계정 및 소유 강연방이 실제 DB에서 삭제되었는지 확인한다.
-remaining="$(mysql_query <<SQL
-SELECT
-    (SELECT COUNT(*) FROM users
-     WHERE id = $WARMUP_EXPECTED_USER_ID
-        OR email = '$WARMUP_EMAIL')
-    +
-    (SELECT COUNT(*) FROM lecture_rooms
-     WHERE host_user_id = $WARMUP_EXPECTED_USER_ID);
-SQL
-)"
-
-if [[ "$remaining" != "0" ]]; then
-    echo "예열 데이터가 남아 있습니다. 복구 파일을 확인하세요." >&2
-    exit 1
-fi
-
-rm -f "$RECOVERY_FILE"
-
-echo "운영 예열 데이터 정리 검증 완료"
-
 if [[ "$result" != "0" ]]; then
-    echo "예열은 실패했지만 데이터 정리는 완료됐습니다." >&2
+    echo "운영 JVM 예열 실패: 데이터 정리를 시도합니다." >&2
     exit "$result"
 fi
 
-echo "운영 JVM 예열 완료: $IMAGE_TAG"
+echo "운영 JVM 예열 요청 완료: $IMAGE_TAG"

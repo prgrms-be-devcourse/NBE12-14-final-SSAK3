@@ -407,11 +407,16 @@ function withdraw(host, room) {
             preview.socialProvider === null &&
             preview.liveCount === 0 &&
             roomCount(preview) === 1 &&
-            preview.reportCount >= 0 &&
-            preview.reportCount <= 1 &&
             !!preview.confirmationToken,
             '일회용 계정 삭제 범위 확인'
         );
+
+        // 운영 예열에서는 보고서가 생성되지 않아야 한다.
+        // 검증 실패를 기록하되 회원 탈퇴는 계속 진행한다.
+        check(preview.reportCount, {
+            '예열 보고서 생성 여부 확인': (count) =>
+                PRODUCTION ? count === 0 : count >= 0 && count <= 1,
+        });
 
         host.token = csrf(host.jar);
 

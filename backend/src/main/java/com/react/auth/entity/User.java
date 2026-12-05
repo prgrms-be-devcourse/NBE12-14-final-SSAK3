@@ -74,4 +74,10 @@ public class User {
         this.name = name;
         this.createdAt = LocalDateTime.now(ZoneId.of("Asia/Seoul"));
     }
+
+    public static User createWarmupAccount(String email, String passwordHash) {
+        User user = new User(email, passwordHash, "WARMUP");
+        user.warmupAccount = true;
+        return user;
+    }
 }
