@@ -30,7 +30,8 @@ public class AiAnalysisValidationException extends InvalidAiAnalysisResultExcept
         JSON_PARSING,
         SOURCE_ID_VALIDATION,
         SOURCE_ID_EXPANSION,
-        EXPANDED_SOURCE_VALIDATION
+        EXPANDED_SOURCE_VALIDATION,
+        BATCH_MERGE_VALIDATION
     }
 
     public enum Code {
@@ -49,6 +50,9 @@ public class AiAnalysisValidationException extends InvalidAiAnalysisResultExcept
         SOURCE_ID_DUPLICATE_WITHIN_TOPIC,
         SOURCE_ID_NOT_IN_INPUT,
         SOURCE_ID_DUPLICATED_ACROSS_TOPICS,
-        SOURCE_ID_EXPANSION_FAILED
+        SOURCE_ID_EXPANSION_FAILED,
+        BATCH_INDEX_MISMATCH,
+        BATCH_MODEL_MISSING,
+        BATCH_MODEL_MISMATCH
     }
 }

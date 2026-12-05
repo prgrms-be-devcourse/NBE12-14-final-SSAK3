@@ -245,7 +245,7 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
         generationConfig.put("temperature", 0);
         generationConfig.put("maxOutputTokens", properties.maxOutputTokens());
         generationConfig.put("responseMimeType", "application/json");
-        generationConfig.set("responseJsonSchema", responseSchema());
+        generationConfig.set("responseJsonSchema", responseSchema(messages));
         return request.toString();
     }
 
@@ -261,7 +261,7 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
         return payload.toString();
     }
 
-    private ObjectNode responseSchema() {
+    private ObjectNode responseSchema(List<AudienceAnalysisInputMessage> messages) {
         ObjectNode root = objectMapper.createObjectNode();
         root.put("type", "object");
         ObjectNode properties = root.putObject("properties");
@@ -273,8 +273,16 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
         topic.withObject("properties").putObject("summary").put("type", "string");
         topic.withObject("properties").putObject("category").put("type", "string")
                 .putArray("enum").add("QUESTION").add("OPINION").add("REQUEST").add("CONFUSION").add("MIXED");
-        topic.withObject("properties").putObject("sourceMessageIds").put("type", "array")
-                .putObject("items").put("type", "integer");
+        ObjectNode sourceMessageIds = topic.withObject("properties").putObject("sourceMessageIds");
+        sourceMessageIds.put("type", "array");
+        ObjectNode sourceMessageId = sourceMessageIds.putObject("items");
+        sourceMessageId.put("type", "integer");
+        ArrayNode allowedSourceMessageIds = sourceMessageId.putArray("enum");
+        messages.stream()
+                .map(AudienceAnalysisInputMessage::messageId)
+                .distinct()
+                .sorted()
+                .forEach(allowedSourceMessageIds::add);
         topic.putArray("required").add("topic").add("summary").add("category").add("sourceMessageIds");
         topic.put("additionalProperties", false);
         root.putArray("required").add("topics");
