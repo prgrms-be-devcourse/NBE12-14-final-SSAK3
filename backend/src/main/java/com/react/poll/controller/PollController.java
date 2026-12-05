@@ -87,11 +87,9 @@ public class PollController {
     @PutMapping("/{pollId}/responses/me")
     public ApiResponse<PollResponseView> respond(@PathVariable long roomId, @PathVariable long pollId,
                                                  @RequestBody RespondPollRequest request, HttpServletRequest servletRequest) {
-        long participantId = participantSessions.requireParticipantId(servletRequest, roomId);
-        if (request.optionId() == null) {
-            throw new BusinessException(ErrorCode.INVALID_POLL_OPTION);
-        }
-        return ApiResponse.of(polls.respond(roomId, pollId, participantId, request.optionId()));
+        // 참여자 확인과 응답 저장을 한 트랜잭션에서 해 DB 커넥션을 한 번만 빌린다.
+        String token = ParticipantSessionResolver.token(servletRequest, roomId);
+        return ApiResponse.of(polls.respondWithToken(roomId, pollId, token, request.optionId()));
     }
 
     @GetMapping("/{pollId}/responses/me")
