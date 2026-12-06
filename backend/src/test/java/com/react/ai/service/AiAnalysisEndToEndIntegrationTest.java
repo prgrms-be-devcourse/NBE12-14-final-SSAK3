@@ -8,6 +8,8 @@ import com.react.ai.domain.AiAnalysisFinalizationStatus;
 import com.react.ai.domain.AiAnalysisStatus;
 import com.react.ai.dto.AudienceAnalysisLlmResponse;
 import com.react.ai.dto.AudienceAnalysisInputMessage;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
+import com.react.ai.event.AiAnalysisCompletedDomainEvent;
 import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.repository.AiAnalysisFinalizationRepository;
@@ -35,10 +37,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -127,6 +131,86 @@ class AiAnalysisEndToEndIntegrationTest {
                 SELECT call_status FROM ai_llm_call_usages
                 WHERE analysis_id = ? ORDER BY attempt_number
                 """).param(analysisId).query(String.class).list()).containsExactly("FAILED", "SUCCESS");
+    }
+
+    @Test
+    void 단일_분석의_중복_ID_복구는_원문_확장과_DB_trace_완료_상태를_일치시킨다() {
+        TestRoom room = insertRoom("LIVE", LIVE_START, null);
+        long firstId = insertAudienceMessage(room, "같은 질문", LIVE_START.plusSeconds(5));
+        long secondId = insertAudienceMessage(room, "같은 질문", LIVE_START.plusSeconds(6));
+        var trace = new CapturingProbe();
+        AtomicInteger calls = new AtomicInteger();
+        AudienceAnalysisLlmClient llm = new AudienceAnalysisLlmClient() {
+            @Override
+            public AudienceAnalysisLlmResponse analyze(java.util.List<AudienceAnalysisInputMessage> input) {
+                calls.incrementAndGet();
+                return duplicateResponse(input.getFirst().messageId());
+            }
+
+            @Override
+            public AudienceAnalysisLlmResponse analyze(java.util.List<AudienceAnalysisInputMessage> input,
+                                                       boolean correction) {
+                assertThat(correction).isTrue();
+                calls.incrementAndGet();
+                return new AudienceAnalysisLlmResponse("""
+                        {"topics":[{"topic":"질문","summary":"같은 질문","category":"QUESTION",
+                        "sourceMessageIds":[%d]}]}
+                        """.formatted(input.getFirst().messageId()), "fake-gemini");
+            }
+        };
+        var completion = new AiAnalysisCompletionService(analyses, event ->
+                trace.completedCommitted(room.roomId(), ((AiAnalysisCompletedDomainEvent) event).analysisId()));
+        var checked = new AudienceAnalysisService(analyses, messages, llm,
+                new AiAnalysisJsonParser(new ObjectMapper()),
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)), usages,
+                new AudienceAnalysisCostProperties(null, null), completion,
+                new AudienceMessagePreprocessor(), null, AudienceAnalysisCallBudget.unlimited(), trace);
+
+        var result = checked.process(room.roomId(), LIVE_START, LIVE_START.plusSeconds(30));
+
+        assertThat(result.status()).isEqualTo(AiAnalysisStatus.COMPLETED);
+        assertThat(calls).hasValue(2);
+        assertAnalysisStatus(result.analysisId(), "COMPLETED");
+        assertThat(topicGroupMessageIds(result.analysisId())).containsExactlyInAnyOrder(firstId, secondId);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?")
+                .param(result.analysisId()).query(Long.class).single()).isEqualTo(1L);
+        assertThat(trace.finalStatus.get()).isEqualTo("COMPLETED");
+        assertThat(trace.validations).containsExactly(false, true);
+    }
+
+    @Test
+    void 단일_분석이_두번_중복되면_DB와_trace가_FAILED로_일치한다() {
+        TestRoom room = insertRoom("LIVE", LIVE_START, null);
+        insertAudienceMessage(room, "실패할 질문", LIVE_START.plusSeconds(5));
+        var trace = new CapturingProbe();
+        AtomicInteger calls = new AtomicInteger();
+        AudienceAnalysisLlmClient llm = input -> {
+            calls.incrementAndGet();
+            return duplicateResponse(input.getFirst().messageId());
+        };
+        var checked = new AudienceAnalysisService(analyses, messages, llm,
+                new AiAnalysisJsonParser(new ObjectMapper()),
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)), usages,
+                new AudienceAnalysisCostProperties(null, null),
+                new AiAnalysisCompletionService(analyses, events), new AudienceMessagePreprocessor(),
+                null, AudienceAnalysisCallBudget.unlimited(), trace);
+
+        var result = checked.process(room.roomId(), LIVE_START, LIVE_START.plusSeconds(30));
+
+        assertThat(result.status()).isEqualTo(AiAnalysisStatus.FAILED);
+        assertThat(calls).hasValue(2);
+        assertAnalysisStatus(result.analysisId(), "FAILED");
+        assertThat(trace.finalStatus.get()).isEqualTo("FAILED");
+        assertThat(trace.validations).containsExactly(false, false);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?")
+                .param(result.analysisId()).query(Long.class).single()).isZero();
+    }
+
+    private AudienceAnalysisLlmResponse duplicateResponse(long id) {
+        return new AudienceAnalysisLlmResponse("""
+                {"topics":[{"topic":"첫째","summary":"첫째","category":"QUESTION","sourceMessageIds":[%d]},
+                {"topic":"둘째","summary":"둘째","category":"QUESTION","sourceMessageIds":[%d]}]}
+                """.formatted(id, id), "fake-gemini");
     }
 
     @Test
@@ -381,6 +465,26 @@ class AiAnalysisEndToEndIntegrationTest {
             } finally {
                 connection.close();
             }
+        }
+    }
+
+    private static final class CapturingProbe implements AiAnalysisLatencyProbe {
+        private final List<Boolean> validations = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final AtomicReference<String> finalStatus = new AtomicReference<>();
+
+        @Override
+        public void geminiResultValidated(long analysisId, int attemptNumber, boolean successful, String errorCode) {
+            validations.add(successful);
+        }
+
+        @Override
+        public void completedCommitted(long roomId, long analysisId) {
+            finalStatus.set("COMPLETED");
+        }
+
+        @Override
+        public void analysisFailed(long analysisId, String errorCode) {
+            finalStatus.set("FAILED");
         }
     }
 

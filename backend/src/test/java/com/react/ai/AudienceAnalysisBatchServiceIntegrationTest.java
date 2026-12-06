@@ -5,11 +5,14 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.react.ai.config.AudienceAnalysisCostProperties;
 import com.react.ai.config.AudienceAnalysisRetryProperties;
+import com.react.ai.config.AiAnalysisSchedulerProperties;
+import com.react.ai.config.GeminiAudienceAnalysisProperties;
 import com.react.ai.domain.AiAnalysisBatchStatus;
 import com.react.ai.domain.TopicCategory;
 import com.react.ai.dto.AiAnalysisResult;
 import com.react.ai.dto.AiTopicResult;
 import com.react.ai.dto.AudienceAnalysisLlmResponse;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.repository.AiAnalysisBatchAttemptRepository;
@@ -20,6 +23,8 @@ import com.react.ai.repository.AudienceMessageRepository;
 import com.react.ai.service.AiAnalysisJsonParser;
 import com.react.ai.service.AudienceAnalysisBatchInputRestorer;
 import com.react.ai.service.AudienceAnalysisBatchService;
+import com.react.ai.service.AudienceAnalysisBatchCoordinator;
+import com.react.ai.service.AiAnalysisCompletionService;
 import com.react.ai.service.AudienceAnalysisBatchSplitter;
 import com.react.ai.service.AudienceAnalysisLlmClient;
 import com.react.ai.service.AudienceMessagePreprocessor;
@@ -41,6 +46,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -61,6 +68,7 @@ class AudienceAnalysisBatchServiceIntegrationTest {
     @Autowired AudienceAnalysisBatchInputRestorer restorer;
     @Autowired AiAnalysisJsonParser parser;
     @Autowired AiLlmCallUsageRepository usages;
+    @Autowired AiAnalysisCompletionService completions;
 
     private long roomId;
     private long participantId;
@@ -171,12 +179,16 @@ class AudienceAnalysisBatchServiceIntegrationTest {
     @Test
     void Gemini가_배치에_없는_대표_ID를_반환하면_검증_실패_결과를_저장하지_않는다() {
         prepareBatches(1);
+        AtomicInteger calls = new AtomicInteger();
         Logger logger = (Logger) LoggerFactory.getLogger(AudienceAnalysisBatchService.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
         try {
-            assertThat(service(inputs -> response(999_999L)).process(analysisId, LEASE).outcome())
+            assertThat(service(inputs -> {
+                calls.incrementAndGet();
+                return response(999_999L);
+            }).process(analysisId, LEASE).outcome())
                     .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
         } finally {
             logger.detachAppender(appender);
@@ -186,11 +198,204 @@ class AudienceAnalysisBatchServiceIntegrationTest {
         assertThat(batch.status()).isEqualTo(AiAnalysisBatchStatus.FAILED);
         assertThat(batch.errorCode()).isEqualTo("INVALID_LLM_RESPONSE");
         assertThat(batch.result()).isNull();
+        assertThat(calls).hasValue(1);
         assertThat(appender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
                 .contains("analysisId=" + analysisId, "batchId=" + batch.id(), "batchIndex=0",
                         "stage=SOURCE_ID_VALIDATION", "code=SOURCE_ID_NOT_IN_INPUT")
                 .doesNotContain("999999", "Gemini 응답"));
         assertNoFinalGroups();
+    }
+
+    @Test
+    void 중복_source_ID로_실패한_배치를_커밋_후_trace에_기록한다() {
+        prepareBatches(1);
+        var store = new CapturingProbe();
+        var llm = (AudienceAnalysisLlmClient) inputs -> {
+            long id = inputs.getFirst().messageId();
+            return new AudienceAnalysisLlmResponse("""
+                    {"topics":[
+                      {"topic":"첫째","summary":"첫째","category":"QUESTION","sourceMessageIds":[%d]},
+                      {"topic":"둘째","summary":"둘째","category":"QUESTION","sourceMessageIds":[%d]}]}
+                    """.formatted(id, id), "fake-model");
+        };
+        var worker = new AudienceAnalysisBatchService(analyses, batches, attempts, restorer, llm, parser, usages,
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)),
+                new AudienceAnalysisCostProperties(null, null), null, store);
+
+        assertThat(worker.process(analysisId, LEASE).outcome())
+                .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
+        var failed = batches.findByAnalysis(analysisId).getFirst();
+        assertThat(failed.status()).isEqualTo(AiAnalysisBatchStatus.FAILED);
+        assertThat(store.batchValidationFailures).singleElement().satisfies(event -> {
+            assertThat(event.batchId()).isEqualTo(failed.id());
+            assertThat(event.batchIndex()).isZero();
+            assertThat(event.code()).isEqualTo("SOURCE_ID_DUPLICATED_ACROSS_TOPICS");
+        });
+    }
+
+    @Test
+    void 둘째_배치의_중복_ID를_한번_교정해_부모와_trace를_COMPLETED로_확정한다() {
+        prepareBatches(101);
+        var store = new CapturingProbe();
+        AtomicInteger firstBatchCalls = new AtomicInteger();
+        AtomicInteger secondBatchCalls = new AtomicInteger();
+        var llm = new AudienceAnalysisLlmClient() {
+            @Override
+            public AudienceAnalysisLlmResponse analyze(List<com.react.ai.dto.AudienceAnalysisInputMessage> input) {
+                long id = input.getFirst().messageId();
+                if (input.size() == 1) {
+                    secondBatchCalls.incrementAndGet();
+                    return duplicateResponse(id);
+                }
+                firstBatchCalls.incrementAndGet();
+                return response(id);
+            }
+
+            @Override
+            public AudienceAnalysisLlmResponse analyze(List<com.react.ai.dto.AudienceAnalysisInputMessage> input,
+                                                       boolean correction) {
+                assertThat(correction).isTrue();
+                assertThat(input).hasSize(1);
+                secondBatchCalls.incrementAndGet();
+                return response(input.getFirst().messageId());
+            }
+        };
+        var worker = new AudienceAnalysisBatchService(analyses, batches, attempts, restorer, llm, parser, usages,
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)),
+                new AudienceAnalysisCostProperties(null, null), null, store);
+        var gemini = new GeminiAudienceAnalysisProperties("", "fake-model", "", null, null,
+                100, 32_000, 2_048, 128_000);
+        var scheduler = new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90),
+                Duration.ofMinutes(2), 3, Duration.ZERO);
+        var completionWithTrace = new AiAnalysisCompletionService(analyses, event ->
+                store.completedCommitted(roomId, analysisId));
+        var coordinator = new AudienceAnalysisBatchCoordinator(analyses, batches, splitter, worker, restorer,
+                parser, completionWithTrace, gemini, scheduler, store);
+
+        assertThat(coordinator.resume(roomId, analysisId, true, () -> true).status())
+                .isEqualTo(com.react.ai.domain.AiAnalysisStatus.COMPLETED);
+        assertThat(coordinator.resume(roomId, analysisId, false, () -> true).status())
+                .isEqualTo(com.react.ai.domain.AiAnalysisStatus.COMPLETED);
+
+        assertThat(firstBatchCalls).hasValue(1);
+        assertThat(secondBatchCalls).hasValue(2);
+        assertThat(batches.findByAnalysis(analysisId)).extracting(AiAnalysisBatchRepository.Batch::status)
+                .containsExactly(AiAnalysisBatchStatus.COMPLETED, AiAnalysisBatchStatus.COMPLETED);
+        assertThat(jdbc.sql("SELECT status FROM ai_analyses WHERE id = ?").param(analysisId)
+                .query(String.class).single()).isEqualTo("COMPLETED");
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?").param(analysisId)
+                .query(Integer.class).single()).isEqualTo(2);
+        assertThat(store.finalStatus.get()).isEqualTo("COMPLETED");
+        assertThat(store.geminiAttempts).containsExactly(true, false, true);
+    }
+
+    private AudienceAnalysisLlmResponse duplicateResponse(long id) {
+        return new AudienceAnalysisLlmResponse("""
+                {"topics":[{"topic":"첫째","summary":"첫째","category":"QUESTION","sourceMessageIds":[%d]},
+                {"topic":"둘째","summary":"둘째","category":"QUESTION","sourceMessageIds":[%d]}]}
+                """.formatted(id, id), "fake-model");
+    }
+
+    @Test
+    void 두번_중복된_배치는_부모와_trace도_FAILED로_확정한다() {
+        prepareBatches(1);
+        var store = new CapturingProbe();
+        AtomicInteger calls = new AtomicInteger();
+        var llm = new AudienceAnalysisLlmClient() {
+            @Override
+            public AudienceAnalysisLlmResponse analyze(List<com.react.ai.dto.AudienceAnalysisInputMessage> input) {
+                calls.incrementAndGet();
+                return duplicateResponse(input.getFirst().messageId());
+            }
+
+            @Override
+            public AudienceAnalysisLlmResponse analyze(List<com.react.ai.dto.AudienceAnalysisInputMessage> input,
+                                                       boolean correction) {
+                calls.incrementAndGet();
+                return duplicateResponse(input.getFirst().messageId());
+            }
+        };
+        var worker = new AudienceAnalysisBatchService(analyses, batches, attempts, restorer, llm, parser, usages,
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)),
+                new AudienceAnalysisCostProperties(null, null), null, store);
+        var gemini = new GeminiAudienceAnalysisProperties("", "fake-model", "", null, null,
+                100, 32_000, 2_048, 128_000);
+        var scheduler = new AiAnalysisSchedulerProperties(3, 5, Duration.ofSeconds(90),
+                Duration.ofMinutes(2), 3, Duration.ZERO);
+        var coordinator = new AudienceAnalysisBatchCoordinator(analyses, batches, splitter, worker, restorer,
+                parser, completions, gemini, scheduler, store);
+
+        assertThat(coordinator.resume(roomId, analysisId, true, () -> true).status())
+                .isEqualTo(com.react.ai.domain.AiAnalysisStatus.FAILED);
+        assertThat(calls).hasValue(2);
+        assertThat(batches.findByAnalysis(analysisId).getFirst().status()).isEqualTo(AiAnalysisBatchStatus.FAILED);
+        assertThat(jdbc.sql("SELECT status FROM ai_analyses WHERE id = ?").param(analysisId)
+                .query(String.class).single()).isEqualTo("FAILED");
+        assertThat(store.finalStatus.get()).isEqualTo("FAILED");
+        assertThat(store.geminiAttempts).containsExactly(false, false);
+        assertThat(jdbc.sql("SELECT COUNT(*) FROM ai_topic_groups WHERE analysis_id = ?").param(analysisId)
+                .query(Integer.class).single()).isZero();
+    }
+
+    @Test
+    void 배치_교정_전_호출_예산이_소진되면_두번째_호출을_하지_않는다() {
+        prepareBatches(1);
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger reservations = new AtomicInteger();
+        var llm = (AudienceAnalysisLlmClient) input -> {
+            calls.incrementAndGet();
+            return duplicateResponse(input.getFirst().messageId());
+        };
+        var worker = new AudienceAnalysisBatchService(analyses, batches, attempts, restorer, llm, parser, usages,
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)),
+                new AudienceAnalysisCostProperties(null, null), ignored -> reservations.incrementAndGet() == 1);
+
+        assertThat(worker.process(analysisId, LEASE).outcome())
+                .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
+        assertThat(calls).hasValue(1);
+        assertThat(reservations).hasValue(2);
+        assertThat(batches.findByAnalysis(analysisId).getFirst().errorCode())
+                .isEqualTo("ROOM_LLM_CALL_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void 종료_드레인이_배치_교정_전에_시작되면_추가_호출없이_PROCESSING을_복구대상으로_남긴다() {
+        prepareBatches(1);
+        AtomicInteger calls = new AtomicInteger();
+        var mayContinue = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var llm = (AudienceAnalysisLlmClient) input -> {
+            calls.incrementAndGet();
+            mayContinue.set(false);
+            return duplicateResponse(input.getFirst().messageId());
+        };
+
+        assertThat(service(llm).process(analysisId, LEASE, mayContinue::get).outcome())
+                .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.CLAIM_LOST);
+        assertThat(calls).hasValue(1);
+        assertThat(batches.findByAnalysis(analysisId).getFirst().status())
+                .isEqualTo(AiAnalysisBatchStatus.PROCESSING);
+        assertThat(analyses.findById(analysisId).orElseThrow().status())
+                .isEqualTo(com.react.ai.domain.AiAnalysisStatus.PROCESSING);
+    }
+
+    @Test
+    void 배치_전송_재시도_후_중복_ID에는_세번째_호출이_없다() {
+        prepareBatches(1);
+        AtomicInteger calls = new AtomicInteger();
+        var llm = (AudienceAnalysisLlmClient) input -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new GeminiAudienceAnalysisException(GeminiAudienceAnalysisErrorCode.TIMEOUT,
+                        true, Duration.ZERO, "fake timeout");
+            }
+            return duplicateResponse(input.getFirst().messageId());
+        };
+
+        assertThat(service(llm).process(analysisId, LEASE).outcome())
+                .isEqualTo(AudienceAnalysisBatchService.BatchOutcome.FAILED);
+
+        assertThat(calls).hasValue(2);
+        assertThat(batches.findByAnalysis(analysisId).getFirst().errorCode()).isEqualTo("INVALID_LLM_RESPONSE");
+        assertThat(usageAttemptNumbers()).containsExactly(1, 2);
     }
 
     @Test
@@ -332,5 +537,34 @@ class AudienceAnalysisBatchServiceIntegrationTest {
                 .param(analysisId).query(Integer.class).single()).isZero();
         assertThat(jdbc.sql("SELECT status FROM ai_analyses WHERE id = ?")
                 .param(analysisId).query(String.class).single()).isEqualTo("PROCESSING");
+    }
+
+    private record BatchValidation(long batchId, int batchIndex, String code) { }
+
+    private static final class CapturingProbe implements AiAnalysisLatencyProbe {
+        private final List<BatchValidation> batchValidationFailures = new CopyOnWriteArrayList<>();
+        private final List<Boolean> geminiAttempts = new CopyOnWriteArrayList<>();
+        private final AtomicReference<String> finalStatus = new AtomicReference<>();
+
+        @Override
+        public void batchValidationFailed(long analysisId, long batchId, int batchIndex, String stage, String code) {
+            batchValidationFailures.add(new BatchValidation(batchId, batchIndex, code));
+        }
+
+        @Override
+        public void batchGeminiResultValidated(long analysisId, long batchId, int attemptNumber,
+                                               boolean successful, String errorCode) {
+            geminiAttempts.add(successful);
+        }
+
+        @Override
+        public void completedCommitted(long roomId, long analysisId) {
+            finalStatus.set("COMPLETED");
+        }
+
+        @Override
+        public void analysisFailed(long analysisId, String errorCode) {
+            finalStatus.set("FAILED");
+        }
     }
 }

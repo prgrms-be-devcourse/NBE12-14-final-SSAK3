@@ -296,7 +296,7 @@ class AiShutdownRecoveryProcessIntegrationTest {
         return status;
     }
     private long analysisId(Room room) throws Exception { return single("SELECT id FROM ai_analyses WHERE lecture_room_id=? AND window_start_at=?", room.id, START); }
-    private long analysisCount(Room room) { return count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id=?", room.id); }
+    private long analysisCount(Room room) { return count("SELECT COUNT(*) FROM ai_analyses WHERE lecture_room_id=? AND window_start_at=?", room.id, START); }
     private long completedBatchCount(Room room) { return count("SELECT COUNT(*) FROM ai_analysis_batches b JOIN ai_analyses a ON a.id=b.analysis_id WHERE a.lecture_room_id=? AND b.status='COMPLETED'", room.id); }
     private List<String> batchStatuses(Room room) { return strings("SELECT b.status FROM ai_analysis_batches b JOIN ai_analyses a ON a.id=b.analysis_id WHERE a.lecture_room_id=? ORDER BY b.batch_index", room.id); }
     private long topicMessageLinks(Room room) { return count("SELECT COUNT(*) FROM ai_topic_group_messages m JOIN ai_topic_groups g ON g.id=m.topic_group_id JOIN ai_analyses a ON a.id=g.analysis_id WHERE a.lecture_room_id=?", room.id); }

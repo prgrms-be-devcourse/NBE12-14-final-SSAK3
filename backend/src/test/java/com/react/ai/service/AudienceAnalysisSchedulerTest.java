@@ -30,6 +30,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
+import static org.awaitility.Awaitility.await;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
@@ -67,9 +68,9 @@ class AudienceAnalysisSchedulerTest {
         scheduler.processCompletedRegularWindows();
 
         InOrder order = inOrder(service);
-        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
-        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
-        order.verify(service).process(eq(10L), eq(startedAt.plusSeconds(90)), eq(startedAt.plusSeconds(120)), any());
+        order.verify(service, timeout(1000)).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
+        order.verify(service, timeout(1000)).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
+        order.verify(service, timeout(1000)).process(eq(10L), eq(startedAt.plusSeconds(90)), eq(startedAt.plusSeconds(120)), any());
         verifyNoMoreInteractions(service);
     }
 
@@ -104,9 +105,72 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt), eq(windowEnd), any());
         verify(service, never()).process(eq(10L), eq(windowEnd), any(), any());
-        assertThat(meterRegistry.get("react.ai.scheduler.live.remaining.windows").summary().totalAmount()).isZero();
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(meterRegistry.get("react.ai.scheduler.live.remaining.windows").summary().totalAmount()).isZero());
+    }
+
+    @Test
+    void PROCESSING_배치_재개는_다음_window_시각까지_미루지_않는다() {
+        LocalDateTime windowEnd = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(windowEnd.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(1),
+                new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+        when(analyses.findRecordedWindowStarts(10L, startedAt, windowEnd)).thenReturn(Set.of(startedAt));
+        when(analyses.findResumableBatchWindowStarts(10L, startedAt, windowEnd)).thenReturn(Set.of(startedAt));
+        when(service.process(eq(10L), eq(startedAt), eq(windowEnd), any()))
+                .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.PROCESSING, false, 0));
+
+        scheduler.processCompletedRegularWindows();
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+        awaitLiveRunCount(1);
+        scheduler.processCompletedRegularWindows();
+        verify(service, timeout(1000).times(2)).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+    }
+
+    @Test
+    void 새로_생성된_PROCESSING_배치도_다음_window_전_회차에서_재개한다() {
+        LocalDateTime windowEnd = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(windowEnd.atZone(ZoneId.of("Asia/Seoul")).toInstant(),
+                ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(1),
+                new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+        when(analyses.findRecordedWindowStarts(10L, startedAt, windowEnd))
+                .thenReturn(Set.of(), Set.of(startedAt), Set.of(startedAt), Set.of(startedAt));
+        when(analyses.findResumableBatchWindowStarts(10L, startedAt, windowEnd))
+                .thenReturn(Set.of(), Set.of(startedAt));
+        when(service.process(eq(10L), eq(startedAt), eq(windowEnd), any()))
+                .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.PROCESSING, true, 0))
+                .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, false, 1));
+
+        scheduler.processCompletedRegularWindows();
+        awaitLiveRunCount(1);
+        scheduler.processCompletedRegularWindows();
+
+        verify(service, timeout(1000).times(2)).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+    }
+
+    @Test
+    void Worker의_예상밖_Error에도_in_flight를_해제하고_다음_회차에_재시도한다() {
+        LocalDateTime windowEnd = startedAt.plusSeconds(30);
+        Clock clock = Clock.fixed(windowEnd.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
+        scheduler = new AudienceAnalysisScheduler(rooms, analyses, service, calculator, clock, properties(1),
+                new AiAnalysisSchedulerMetrics(meterRegistry), liveRoomExecutor);
+        when(rooms.findLiveRoomsWithStartedAt()).thenReturn(List.of(room(10L, startedAt)));
+        when(analyses.findRecordedWindowStarts(10L, startedAt, windowEnd)).thenReturn(Set.of());
+        when(service.process(eq(10L), eq(startedAt), eq(windowEnd), any()))
+                .thenThrow(new AssertionError("fake worker failure"))
+                .thenReturn(new AiAnalysisProcessResult(101L, AiAnalysisStatus.COMPLETED, true, 1));
+
+        scheduler.processCompletedRegularWindows();
+        awaitLiveRunCount(1);
+        scheduler.processCompletedRegularWindows();
+        verify(service, timeout(1000).times(2)).process(eq(10L), eq(startedAt), eq(windowEnd), any());
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(meterRegistry.get("react.ai.scheduler.live.errors").counter().count()).isEqualTo(1));
     }
 
     @Test
@@ -116,6 +180,11 @@ class AudienceAnalysisSchedulerTest {
         scheduler.processCompletedRegularWindows();
 
         verify(analyses, never()).abortStaleInFlight(any());
+        for (String metric : List.of("processed", "completed", "failed", "empty", "remaining")) {
+            assertThat(meterRegistry.get("react.ai.scheduler.live." + metric + ".windows").summary().count())
+                    .isEqualTo(1);
+        }
+        assertThat(meterRegistry.get("react.ai.scheduler.live.duration").timer().count()).isEqualTo(1);
     }
 
     @Test
@@ -153,8 +222,8 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
-        verify(service).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        verify(service, timeout(1000)).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
     }
 
     @Test
@@ -166,9 +235,9 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
-        verify(service).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
-        verify(service).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt.plusSeconds(30)), eq(startedAt.plusSeconds(60)), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt.plusSeconds(60)), eq(startedAt.plusSeconds(90)), any());
     }
 
     @Test
@@ -182,7 +251,10 @@ class AudienceAnalysisSchedulerTest {
                 .when(analyses).findRecordedWindowStarts(10L, startedAt, now);
 
         scheduler.processCompletedRegularWindows();
+        verify(service, timeout(1000).times(3)).process(eq(10L), any(), any(), any());
+        awaitLiveRunCount(1);
         scheduler.processCompletedRegularWindows();
+        awaitLiveRunCount(2);
 
         InOrder order = inOrder(service);
         order.verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
@@ -199,8 +271,8 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service, times(3)).process(eq(10L), any(), any(), any());
-        verify(service, times(3)).process(eq(20L), any(), any(), any());
+        verify(service, timeout(1000).times(3)).process(eq(10L), any(), any(), any());
+        verify(service, timeout(1000).times(3)).process(eq(20L), any(), any(), any());
     }
 
     @Test
@@ -224,12 +296,17 @@ class AudienceAnalysisSchedulerTest {
 
         assertThat(meterRegistry.get("react.ai.scheduler.live.executions").counter().count()).isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.target.rooms").summary().totalAmount()).isEqualTo(2);
-        assertThat(meterRegistry.get("react.ai.scheduler.live.processed.windows").summary().totalAmount()).isEqualTo(2);
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(meterRegistry.get("react.ai.scheduler.live.processed.windows").summary().totalAmount()).isEqualTo(2));
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount()).isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.failed.windows").summary().totalAmount()).isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.empty.windows").summary().totalAmount()).isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.remaining.windows").summary().totalAmount()).isZero();
-        assertThat(meterRegistry.get("react.ai.scheduler.live.duration").timer().count()).isEqualTo(1);
+        for (String metric : List.of("processed", "completed", "failed", "empty", "remaining")) {
+            assertThat(meterRegistry.get("react.ai.scheduler.live." + metric + ".windows").summary().count())
+                    .as("%s is recorded once per scheduler round", metric).isEqualTo(1);
+        }
+        awaitLiveRunCount(1);
     }
 
     @Test
@@ -313,7 +390,7 @@ class AudienceAnalysisSchedulerTest {
 
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
+        verify(service, timeout(1000)).process(eq(10L), eq(startedAt), eq(startedAt.plusSeconds(30)), any());
         verify(service, never()).process(eq(10L), eq(startedAt.plusSeconds(30)), any(), any());
         verify(service, never()).process(eq(10L), eq(startedAt.plusSeconds(60)), any(), any());
     }
@@ -348,12 +425,15 @@ class AudienceAnalysisSchedulerTest {
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
                 .isEqualTo(1);
         assertThat(meterRegistry.get("react.ai.scheduler.live.errors").counter().count()).isEqualTo(1);
+        assertThat(meterRegistry.get("react.ai.scheduler.live.processed.windows").summary().count()).isEqualTo(1);
+        assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().count()).isEqualTo(1);
 
         scheduler.processCompletedRegularWindows();
 
         verify(service).process(eq(20L), eq(startedAt), eq(oneWindowNow), any());
         assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
                 .isEqualTo(3);
+        assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().count()).isEqualTo(2);
     }
 
     @Test
@@ -438,11 +518,13 @@ class AudienceAnalysisSchedulerTest {
         schedulerThread.join(2_000);
         assertThat(schedulerThread.isAlive()).isFalse();
 
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(completedRoomIds.size()).isGreaterThanOrEqualTo(8));
         firstRun.set(false);
         scheduler.processCompletedRegularWindows();
 
-        verify(service).process(eq(9L), eq(startedAt), eq(oneWindowNow), any());
-        verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(completedRoomIds).hasSize(10));
         for (long roomId = 1; roomId <= 10; roomId++) {
             verify(service, times(1)).process(eq(roomId), eq(startedAt), eq(oneWindowNow), any());
         }
@@ -554,7 +636,7 @@ class AudienceAnalysisSchedulerTest {
     }
 
     @Test
-    void Future_대기_중_인터럽트돼도_이미_제출된_작업을_취소하지_않고_완료까지_대기한_뒤_인터럽트를_복원한다()
+    void Worker가_진행중이어도_제출_회차는_완료되고_기존_작업은_취소되지_않는다()
             throws InterruptedException {
         LocalDateTime oneWindowNow = startedAt.plusSeconds(30);
         Clock clock = Clock.fixed(oneWindowNow.atZone(ZoneId.of("Asia/Seoul")).toInstant(), ZoneId.of("Asia/Seoul"));
@@ -581,21 +663,28 @@ class AudienceAnalysisSchedulerTest {
         schedulerThread.start();
         assertThat(roomStarted.await(1, TimeUnit.SECONDS)).isTrue();
 
-        schedulerThread.interrupt();
-
-        assertThat(schedulerReturned.await(100, TimeUnit.MILLISECONDS)).isFalse();
+        assertThat(schedulerReturned.await(100, TimeUnit.MILLISECONDS)).isTrue();
+        assertThat(meterRegistry.get("react.ai.scheduler.live.dispatch.duration").timer().count()).isEqualTo(1);
+        assertThat(meterRegistry.find("react.ai.scheduler.live.duration").timer()).isNull();
         allowCompletion.countDown();
-        assertThat(schedulerReturned.await(1, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(interruptedAtReturn).isTrue();
+        assertThat(interruptedAtReturn).isFalse();
         verify(service).process(eq(10L), eq(startedAt), eq(oneWindowNow), any());
-        assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
-                .isEqualTo(1);
-        assertThat(meterRegistry.get("react.ai.scheduler.live.errors").counter().count()).isEqualTo(1);
+        await().atMost(java.time.Duration.ofSeconds(2)).untilAsserted(() ->
+                assertThat(meterRegistry.get("react.ai.scheduler.live.completed.windows").summary().totalAmount())
+                        .isEqualTo(1));
+        awaitLiveRunCount(1);
     }
 
     private AiAnalysisTargetRoomRepository.LiveRoom room(long roomId, LocalDateTime roomStartedAt) {
         return new AiAnalysisTargetRoomRepository.LiveRoom(roomId, roomStartedAt);
+    }
+
+    private void awaitLiveRunCount(long expected) {
+        await().atMost(java.time.Duration.ofSeconds(2)).until(() -> {
+            var timer = meterRegistry.find("react.ai.scheduler.live.duration").timer();
+            return timer != null && timer.count() == expected;
+        });
     }
 
     private List<AiAnalysisTargetRoomRepository.LiveRoom> rooms(long firstRoomId, long lastRoomId) {

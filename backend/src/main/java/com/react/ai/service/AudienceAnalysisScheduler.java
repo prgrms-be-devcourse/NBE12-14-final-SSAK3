@@ -16,13 +16,15 @@ import org.springframework.core.task.TaskRejectedException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
-import java.util.concurrent.CancellationException;
+import java.util.HashSet;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 @Component
@@ -45,6 +47,8 @@ public class AudienceAnalysisScheduler {
      * 이 커서부터 한 번만 순환해 Executor 포화 시 특정 높은 ID 방이 계속 뒤로 밀리는 일을 막는다.
      */
     private final AtomicLong nextLiveRoomIdCursor = new AtomicLong(Long.MIN_VALUE);
+    private final ConcurrentHashMap<Long, Object> inFlightRooms = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, RoomEligibility> nextEligibleAt = new ConcurrentHashMap<>();
 
     public AudienceAnalysisScheduler(AiAnalysisTargetRoomRepository rooms, AiAnalysisRepository analyses,
                                      AudienceAnalysisService service, AiAnalysisWindowCalculator calculator,
@@ -89,17 +93,23 @@ public class AudienceAnalysisScheduler {
             scheduler = "aiLiveAnalysisTaskScheduler")
     public void processCompletedRegularWindows() {
         long startedAtNanos = System.nanoTime();
+        long traceRunId = latencyProbe.schedulerRunStarted();
         LiveRunAccumulator run = new LiveRunAccumulator();
+        LiveRunCompletion completion = new LiveRunCompletion(startedAtNanos, run);
         LocalDateTime now = LocalDateTime.now(clock);
         LocalDateTime eligibleUntil = now.minus(properties.windowSettleDelay());
-        List<Future<RoomRun>> submitted = new ArrayList<>();
         try {
             if (shutdownGate.isStopping()) {
                 log.info("AI 정규 분석 종료 드레인 중이므로 새 LIVE 강연방 작업을 제출하지 않습니다.");
                 return;
             }
+            latencyProbe.liveRoomsLookupStarted(traceRunId);
             var liveRooms = rooms.findLiveRoomsWithStartedAt();
+            latencyProbe.liveRoomsLookupFinished(traceRunId, liveRooms.size());
             run.targetRooms = liveRooms.size();
+            Set<Long> liveRoomIds = liveRooms.stream().map(AiAnalysisTargetRoomRepository.LiveRoom::roomId)
+                    .collect(java.util.stream.Collectors.toSet());
+            nextEligibleAt.keySet().removeIf(roomId -> !liveRoomIds.contains(roomId));
             var roomsInSubmissionOrder = roomsInRoundRobinOrder(liveRooms);
             Long firstRejectedRoomId = null;
             int lastSubmittedIndex = -1;
@@ -109,29 +119,100 @@ public class AudienceAnalysisScheduler {
                     log.info("AI 정규 분석 종료 드레인 중이므로 남은 LIVE 강연방 작업 제출을 중단합니다.");
                     break;
                 }
+                RoomEligibility cached = nextEligibleAt.get(room.roomId());
+                LocalDateTime eligibleAt = cached != null && cached.startedAt().equals(room.startedAt())
+                        ? cached.eligibleAt() : room.startedAt().plus(AiAnalysisWindowCalculator.WINDOW_SIZE)
+                                .plus(properties.windowSettleDelay());
+                if (now.isBefore(eligibleAt)) {
+                    continue;
+                }
+                Object reservation = new Object();
+                if (inFlightRooms.putIfAbsent(room.roomId(), reservation) != null) {
+                    continue;
+                }
+                completion.submitted();
+                boolean accepted = false;
                 try {
-                    latencyProbe.roomSubmitted(room.roomId());
-                    submitted.add(liveRoomExecutor.submit(() -> processRoom(room, eligibleUntil)));
+                    latencyProbe.roomTaskSubmitted(traceRunId, room.roomId());
+                    liveRoomExecutor.submit(() -> {
+                        RoomRun roomRun = null;
+                        long workerStartedAtNanos = System.nanoTime();
+                        try {
+                            latencyProbe.roomTaskStarted(traceRunId, room.roomId());
+                            roomRun = processRoom(room, eligibleUntil, traceRunId);
+                            return null;
+                        } catch (RuntimeException | Error failure) {
+                            log.error("AI 정규 분석 Worker가 예기치 않게 종료됐습니다. roomId={}, exceptionType={}",
+                                    room.roomId(), failure.getClass().getSimpleName(), failure);
+                            throw failure;
+                        } finally {
+                            try {
+                                if (roomRun == null) {
+                                    roomRun = new RoomRun();
+                                    roomRun.errors++;
+                                }
+                                updateNextEligibleAt(room, eligibleUntil, roomRun);
+                                run.add(roomRun);
+                                metrics.recordLiveWorkerDuration(Duration.ofNanos(System.nanoTime() - workerStartedAtNanos));
+                                latencyProbe.roomTaskFinished(traceRunId, room.roomId(), roomRun.noAnalysisTarget);
+                            } finally {
+                                inFlightRooms.remove(room.roomId(), reservation);
+                                completion.finished();
+                            }
+                        }
+                    });
+                    accepted = true;
+                    latencyProbe.roomTaskAccepted(traceRunId, room.roomId());
                     lastSubmittedIndex = index;
                 } catch (TaskRejectedException e) {
+                    if (!accepted) {
+                        inFlightRooms.remove(room.roomId(), reservation);
+                        completion.finished();
+                    }
+                    latencyProbe.roomTaskRejected(traceRunId, room.roomId());
                     // 부모 분석을 만들거나 상태를 바꾸지 않았으므로 다음 fixedDelay 실행에서 다시 선택된다.
-                    run.errors++;
+                    run.dispatchError();
                     if (firstRejectedRoomId == null) {
                         firstRejectedRoomId = room.roomId();
                     }
                     log.warn("AI 정규 분석 강연방 작업 제출이 거부되었습니다. roomId={}, exceptionType={}",
                             room.roomId(), e.getClass().getSimpleName());
+                } catch (RuntimeException e) {
+                    if (!accepted) {
+                        inFlightRooms.remove(room.roomId(), reservation);
+                        completion.finished();
+                    }
+                    throw e;
                 }
             }
             advanceLiveRoomCursor(roomsInSubmissionOrder, lastSubmittedIndex, firstRejectedRoomId);
         } catch (RuntimeException e) {
-            run.errors++;
-            run.remainingKnown = false;
+            run.dispatchError();
+            run.markRemainingUnknown();
             log.warn("AI 정규 분석 스케줄러 실행에 실패했습니다.", e);
         } finally {
-            awaitSubmittedRooms(submitted, run);
-            metrics.recordLiveRun(run.toMetric(java.time.Duration.ofNanos(System.nanoTime() - startedAtNanos)));
+            metrics.recordLiveDispatch(run.targetRooms, Duration.ofNanos(System.nanoTime() - startedAtNanos));
+            try {
+                latencyProbe.schedulerRunFinished(traceRunId);
+            } finally {
+                completion.dispatchFinished();
+            }
         }
+    }
+
+    private void updateNextEligibleAt(AiAnalysisTargetRoomRepository.LiveRoom room,
+                                      LocalDateTime eligibleUntil, RoomRun run) {
+        if (run.errors != 0 || run.hasProcessingWindow
+                || run.remainingWindows == null || run.remainingWindows > 0) {
+            nextEligibleAt.remove(room.roomId());
+            return;
+        }
+        var windows = calculator.completedWindows(room.startedAt(), eligibleUntil);
+        LocalDateTime nextWindowEnd = windows.isEmpty()
+                ? room.startedAt().plus(AiAnalysisWindowCalculator.WINDOW_SIZE)
+                : windows.getLast().endAt().plus(AiAnalysisWindowCalculator.WINDOW_SIZE);
+        nextEligibleAt.put(room.roomId(), new RoomEligibility(room.startedAt(),
+                nextWindowEnd.plus(properties.windowSettleDelay())));
     }
 
     private List<AiAnalysisTargetRoomRepository.LiveRoom> roomsInRoundRobinOrder(
@@ -170,44 +251,8 @@ public class AudienceAnalysisScheduler {
         }
     }
 
-    /** fixedDelay 다음 실행이 현재 방 작업과 겹치지 않도록 모든 제출 작업을 수렴시킨다. */
-    private void awaitSubmittedRooms(List<Future<RoomRun>> submitted, LiveRunAccumulator run) {
-        boolean interrupted = false;
-        for (Future<RoomRun> future : submitted) {
-            while (true) {
-                try {
-                    run.add(future.get());
-                    break;
-                } catch (InterruptedException e) {
-                    if (!interrupted) {
-                        log.warn("AI 정규 분석 스케줄러가 인터럽트되었지만 이미 제출된 강연방 작업의 정합성을 위해 "
-                                + "완료까지 대기합니다.");
-                    }
-                    interrupted = true;
-                    run.errors++;
-                    run.remainingKnown = false;
-                } catch (CancellationException e) {
-                    run.errors++;
-                    run.remainingKnown = false;
-                    log.warn("AI 정규 분석 강연방 작업이 취소되었습니다. exceptionType={}",
-                            e.getClass().getSimpleName());
-                    break;
-                } catch (ExecutionException e) {
-                    run.errors++;
-                    run.remainingKnown = false;
-                    Throwable cause = e.getCause();
-                    log.warn("AI 정규 분석 강연방 작업이 예외로 종료되었습니다. exceptionType={}",
-                            cause == null ? e.getClass().getSimpleName() : cause.getClass().getSimpleName());
-                    break;
-                }
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private RoomRun processRoom(AiAnalysisTargetRoomRepository.LiveRoom room, LocalDateTime eligibleUntil) {
+    private RoomRun processRoom(AiAnalysisTargetRoomRepository.LiveRoom room, LocalDateTime eligibleUntil,
+                                long traceRunId) {
         RoomRun run = new RoomRun();
         try {
             if (shutdownGate.isStopping()) {
@@ -216,11 +261,15 @@ public class AudienceAnalysisScheduler {
             var windows = calculator.completedWindows(room.startedAt(), eligibleUntil);
             if (windows.isEmpty()) {
                 run.remainingWindows = 0;
+                run.noAnalysisTarget = true;
                 return run;
             }
+            latencyProbe.roomPreparationLookup(traceRunId, room.roomId(), "findRecordedWindowStarts");
             Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(room.roomId(), room.startedAt(), eligibleUntil);
+            latencyProbe.roomPreparationLookup(traceRunId, room.roomId(), "findResumableBatchWindowStarts");
             Set<LocalDateTime> resumable = analyses.findResumableBatchWindowStarts(room.roomId(), room.startedAt(),
                     eligibleUntil);
+            Set<LocalDateTime> attemptedResumable = new HashSet<>();
             int processedCount = 0;
             for (AiAnalysisWindowCalculator.AnalysisWindow window : windows) {
                 if (shutdownGate.isStopping()) {
@@ -235,9 +284,14 @@ public class AudienceAnalysisScheduler {
                 }
                 AiAnalysisProcessResult result = processWindow(room.roomId(), window);
                 processedCount++;
+                if (resuming) attemptedResumable.add(window.startAt());
                 if (result == null) {
                     run.errors++;
                     continue;
+                }
+                if (result.status() == com.react.ai.domain.AiAnalysisStatus.PROCESSING
+                        || result.status() == com.react.ai.domain.AiAnalysisStatus.PENDING) {
+                    run.hasProcessingWindow = true;
                 }
                 if (!result.created() && (!resuming
                         || result.status() == com.react.ai.domain.AiAnalysisStatus.PROCESSING)) {
@@ -253,7 +307,10 @@ public class AudienceAnalysisScheduler {
                     run.failedWindows++;
                 }
             }
-            run.remainingWindows = remainingWindowCount(room.roomId(), room.startedAt(), eligibleUntil, windows);
+            run.remainingWindows = remainingWindowCount(room.roomId(), room.startedAt(), eligibleUntil, windows,
+                    traceRunId);
+            if (!attemptedResumable.containsAll(resumable)) run.hasProcessingWindow = true;
+            run.noAnalysisTarget = processedCount == 0 && run.errors == 0 && !shutdownGate.isStopping();
         } catch (RuntimeException e) {
             run.errors++;
             log.warn("AI 정규 분석 강연방 처리에 실패했습니다. roomId={}", room.roomId(), e);
@@ -281,8 +338,10 @@ public class AudienceAnalysisScheduler {
     }
 
     private Integer remainingWindowCount(long roomId, LocalDateTime startedAt, LocalDateTime eligibleUntil,
-                                         java.util.List<AiAnalysisWindowCalculator.AnalysisWindow> windows) {
+                                         java.util.List<AiAnalysisWindowCalculator.AnalysisWindow> windows,
+                                         long traceRunId) {
         try {
+            latencyProbe.roomPreparationLookup(traceRunId, roomId, "findRecordedWindowStarts");
             Set<LocalDateTime> recorded = analyses.findRecordedWindowStarts(roomId, startedAt, eligibleUntil);
             return (int) windows.stream().filter(window -> !recorded.contains(window.startAt())).count();
         } catch (RuntimeException e) {
@@ -291,13 +350,53 @@ public class AudienceAnalysisScheduler {
         }
     }
 
+    private record RoomEligibility(LocalDateTime startedAt, LocalDateTime eligibleAt) { }
+
+    private final class LiveRunCompletion {
+        private final long startedAtNanos;
+        private final LiveRunAccumulator run;
+        private final AtomicInteger pending = new AtomicInteger();
+        private final AtomicBoolean dispatched = new AtomicBoolean();
+        private final AtomicBoolean recorded = new AtomicBoolean();
+
+        private LiveRunCompletion(long startedAtNanos, LiveRunAccumulator run) {
+            this.startedAtNanos = startedAtNanos;
+            this.run = run;
+        }
+
+        private void submitted() { pending.incrementAndGet(); }
+
+        private void finished() {
+            pending.decrementAndGet();
+            recordIfComplete();
+        }
+
+        private void dispatchFinished() {
+            dispatched.set(true);
+            recordIfComplete();
+        }
+
+        private void recordIfComplete() {
+            if (dispatched.get() && pending.get() == 0 && recorded.compareAndSet(false, true)) {
+                metrics.recordLiveRun(run.toMetric(Duration.ofNanos(System.nanoTime() - startedAtNanos)));
+            }
+        }
+    }
+
     private static final class RoomRun {
+        private boolean noAnalysisTarget;
+        private boolean hasProcessingWindow;
         private int processedWindows;
         private int completedWindows;
         private int failedWindows;
         private int emptyWindows;
         private Integer remainingWindows;
         private int errors;
+
+        private AiAnalysisSchedulerMetrics.LiveRun toMetric(Duration duration) {
+            return new AiAnalysisSchedulerMetrics.LiveRun(0, processedWindows, completedWindows,
+                    failedWindows, emptyWindows, remainingWindows, errors, duration);
+        }
     }
 
     private static final class LiveRunAccumulator {
@@ -310,7 +409,11 @@ public class AudienceAnalysisScheduler {
         private boolean remainingKnown = true;
         private int errors;
 
-        private void add(RoomRun room) {
+        private synchronized void dispatchError() { errors++; }
+
+        private synchronized void markRemainingUnknown() { remainingKnown = false; }
+
+        private synchronized void add(RoomRun room) {
             processedWindows += room.processedWindows;
             completedWindows += room.completedWindows;
             failedWindows += room.failedWindows;
@@ -323,7 +426,7 @@ public class AudienceAnalysisScheduler {
             }
         }
 
-        private AiAnalysisSchedulerMetrics.LiveRun toMetric(java.time.Duration duration) {
+        private synchronized AiAnalysisSchedulerMetrics.LiveRun toMetric(java.time.Duration duration) {
             return new AiAnalysisSchedulerMetrics.LiveRun(targetRooms, processedWindows, completedWindows,
                     failedWindows, emptyWindows, remainingKnown ? remainingWindows : null, errors, duration);
         }

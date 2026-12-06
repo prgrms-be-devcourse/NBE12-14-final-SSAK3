@@ -13,6 +13,19 @@ public interface AiAnalysisLatencyProbe {
     AiAnalysisLatencyProbe NO_OP = new AiAnalysisLatencyProbe() {
     };
 
+    default long schedulerRunStarted() { return 0L; }
+    default void liveRoomsLookupStarted(long runId) { }
+    default void liveRoomsLookupFinished(long runId, int roomCount) { }
+    default void roomTaskSubmitted(long runId, long roomId) { roomSubmitted(roomId); }
+    default void roomTaskAccepted(long runId, long roomId) { }
+    default void roomTaskRejected(long runId, long roomId) { }
+    default void roomTaskStarted(long runId, long roomId) { }
+    default void roomPreparationLookup(long runId, long roomId, String method) { }
+    default void roomTaskFinished(long runId, long roomId, boolean noAnalysisTarget) { }
+    default void futureWaitStarted(long runId) { }
+    default void futureWaitFinished(long runId) { }
+    default void schedulerRunFinished(long runId) { }
+
     default void roomSubmitted(long roomId) {
     }
 
@@ -35,6 +48,15 @@ public interface AiAnalysisLatencyProbe {
 
     default void geminiResponseReceived(long analysisId, int attemptNumber, boolean successful) {
     }
+    default void geminiResultValidated(long analysisId, int attemptNumber, boolean successful, String errorCode) { }
+
+    default void batchGeminiRequestStarted(long analysisId, long batchId, int attemptNumber) { }
+    default void batchGeminiResponseReceived(long analysisId, long batchId, int attemptNumber, boolean successful) { }
+    default void batchGeminiResultValidated(long analysisId, long batchId, int attemptNumber,
+                                            boolean successful, String errorCode) { }
+    default void batchValidationFailed(long analysisId, long batchId, int batchIndex, String stage, String code) { }
+    default void sourceIdValidationRejected(long analysisId, List<Long> allowedRepresentativeIds,
+                                            List<Long> returnedSourceMessageIds) { }
 
     default void completedCommitted(long roomId, long analysisId) {
     }
