@@ -185,14 +185,14 @@ public class AudienceAnalysisService {
         if (batchCoordinator != null && batchCoordinator.needsBatch(preprocessed)) {
             return batchCoordinator.start(roomId, acquired.analysis().id(), preprocessed, mayContinue);
         }
-        return processSingleAnalysis(roomId, acquired.analysis().id(), candidates, preprocessed, true);
+        return processSingleAnalysis(roomId, acquired.analysis().id(), candidates, preprocessed, true, mayContinue);
     }
 
     /** 새 분석과 PENDING 복구 분석은 같은 조건부 상태 전이 뒤에만 Gemini를 호출한다. */
     private AiAnalysisProcessResult processSingleAnalysis(long roomId, long analysisId,
                                                           List<AudienceMessage> candidates,
                                                           PreprocessedAudienceMessages preprocessed,
-                                                          boolean created) {
+                                                          boolean created, BooleanSupplier mayContinue) {
         if (!analyses.markProcessing(analysisId)) {
             // 다른 작업자가 먼저 처리 권한을 얻었거나 stale recovery가 먼저 종결했다.
             // 조건부 UPDATE가 0건인 것은 DB 인프라 오류가 아니라 정상 경쟁 결과다.
@@ -205,25 +205,9 @@ public class AudienceAnalysisService {
                 }
                 return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created, 0);
             }
-            AudienceAnalysisLlmResponse response = analyzeWithRetry(roomId, analysisId, preprocessed.inputMessages());
-            if (response == null || response.content() == null || response.modelName() == null
-                    || response.modelName().isBlank() || response.modelName().length() > 100) {
-                throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
-                        AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
-                        "LLM 응답에 모델 정보 또는 결과가 없습니다.");
-            }
-            AiAnalysisResult result = jsonParser.parse(response.content());
-            validateSourceMessageIds(preprocessed.originalMessageIdsByRepresentative().keySet(), result);
-            AiAnalysisResult expandedResult;
-            try {
-                expandedResult = preprocessed.expandSourceMessageIds(result);
-            } catch (IllegalArgumentException e) {
-                throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.SOURCE_ID_EXPANSION,
-                        AiAnalysisValidationException.Code.SOURCE_ID_EXPANSION_FAILED,
-                        "대표 메시지 ID를 원본 메시지 ID로 확장할 수 없습니다.", e);
-            }
-            validateSourceMessages(candidates, expandedResult);
-            completions.completeWithTopics(roomId, analysisId, expandedResult, response.modelName());
+            ValidatedResponse validated = analyzeWithRetry(roomId, analysisId, preprocessed, candidates, mayContinue);
+            AiAnalysisResult expandedResult = validated.result();
+            completions.completeWithTopics(roomId, analysisId, expandedResult, validated.response().modelName());
             return new AiAnalysisProcessResult(analysisId, AiAnalysisStatus.COMPLETED, created,
                     expandedResult.topics().size());
         } catch (Exception e) {
@@ -282,7 +266,7 @@ public class AudienceAnalysisService {
         if (batchCoordinator.needsBatch(preprocessed)) {
             return batchCoordinator.recoverPending(roomId, analysisId, preprocessed, mayContinue);
         }
-        return processSingleAnalysis(roomId, analysisId, candidates, preprocessed, false);
+        return processSingleAnalysis(roomId, analysisId, candidates, preprocessed, false, mayContinue);
     }
 
     private AiAnalysisProcessResult currentAnalysis(long analysisId) {
@@ -296,10 +280,15 @@ public class AudienceAnalysisService {
         }
     }
 
-    private AudienceAnalysisLlmResponse analyzeWithRetry(long roomId, long analysisId,
-                                                          List<AudienceAnalysisInputMessage> candidates) {
+    private ValidatedResponse analyzeWithRetry(long roomId, long analysisId,
+                                               PreprocessedAudienceMessages preprocessed,
+                                               List<AudienceMessage> candidates, BooleanSupplier mayContinue) {
         int retryCount = 0;
+        boolean correctDuplicateSourceIds = false;
         while (true) {
+            if (retryCount > 0 && !mayContinue.getAsBoolean()) {
+                throw new IllegalStateException("종료 드레인 중 Gemini 재호출을 중단합니다.");
+            }
             if (retryCount > 0 && !analyses.isProcessing(analysisId)) {
                 throw new IllegalStateException("분석이 더 이상 PROCESSING 상태가 아니므로 Gemini 재시도를 중단합니다.");
             }
@@ -310,11 +299,12 @@ public class AudienceAnalysisService {
             }
             long startedAtNanos = System.nanoTime();
             latencyProbe.geminiRequestStarted(analysisId, attemptNumber);
+            AudienceAnalysisLlmResponse response;
             try {
-                AudienceAnalysisLlmResponse response = llmClient.analyze(candidates);
+                response = correctDuplicateSourceIds
+                        ? llmClient.analyze(preprocessed.inputMessages(), true)
+                        : llmClient.analyze(preprocessed.inputMessages());
                 latencyProbe.geminiResponseReceived(analysisId, attemptNumber, true);
-                recordSuccessfulCall(analysisId, attemptNumber, response, elapsedMillis(startedAtNanos));
-                return response;
             } catch (GeminiAudienceAnalysisException e) {
                 latencyProbe.geminiResponseReceived(analysisId, attemptNumber, false);
                 recordFailedCall(analysisId, attemptNumber, e.errorCode().name(), e.usage(),
@@ -324,14 +314,64 @@ public class AudienceAnalysisService {
                 }
                 retryCount++;
                 waitBeforeRetry(e);
+                continue;
             } catch (RuntimeException e) {
                 latencyProbe.geminiResponseReceived(analysisId, attemptNumber, false);
                 recordFailedCall(analysisId, attemptNumber, "AI_ANALYSIS_PROCESSING_FAILED", null,
                         elapsedMillis(startedAtNanos));
                 throw e;
             }
+            try {
+                ValidatedResponse validated = validateResponse(response, preprocessed, candidates);
+                latencyProbe.geminiResultValidated(analysisId, attemptNumber, true,
+                        null);
+                recordSuccessfulCall(analysisId, attemptNumber, response, elapsedMillis(startedAtNanos));
+                return validated;
+            } catch (AiAnalysisValidationException e) {
+                latencyProbe.geminiResultValidated(analysisId, attemptNumber, false, e.code().name());
+                recordFailedCall(analysisId, attemptNumber, "INVALID_LLM_RESPONSE",
+                        response == null ? null : response.usage(), elapsedMillis(startedAtNanos));
+                if (e.stage() != AiAnalysisValidationException.Stage.SOURCE_ID_VALIDATION
+                        || e.code() != AiAnalysisValidationException.Code.SOURCE_ID_DUPLICATED_ACROSS_TOPICS
+                        || retryCount >= retryProperties.maxRetries()) {
+                    throw e;
+                }
+                retryCount++;
+                correctDuplicateSourceIds = true;
+            } catch (RuntimeException e) {
+                latencyProbe.geminiResultValidated(analysisId, attemptNumber, false,
+                        "AI_ANALYSIS_PROCESSING_FAILED");
+                recordFailedCall(analysisId, attemptNumber, "AI_ANALYSIS_PROCESSING_FAILED",
+                        response == null ? null : response.usage(), elapsedMillis(startedAtNanos));
+                throw e;
+            }
         }
     }
+
+    private ValidatedResponse validateResponse(AudienceAnalysisLlmResponse response,
+                                               PreprocessedAudienceMessages preprocessed,
+                                               List<AudienceMessage> candidates) {
+        if (response == null || response.content() == null || response.modelName() == null
+                || response.modelName().isBlank() || response.modelName().length() > 100) {
+            throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
+                    AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
+                    "LLM 응답에 모델 정보 또는 결과가 없습니다.");
+        }
+        AiAnalysisResult result = jsonParser.parse(response.content());
+        validateSourceMessageIds(preprocessed.originalMessageIdsByRepresentative().keySet(), result);
+        AiAnalysisResult expanded;
+        try {
+            expanded = preprocessed.expandSourceMessageIds(result);
+        } catch (IllegalArgumentException e) {
+            throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.SOURCE_ID_EXPANSION,
+                    AiAnalysisValidationException.Code.SOURCE_ID_EXPANSION_FAILED,
+                    "대표 메시지 ID를 원본 메시지 ID로 확장할 수 없습니다.", e);
+        }
+        validateSourceMessages(candidates, expanded);
+        return new ValidatedResponse(response, expanded);
+    }
+
+    private record ValidatedResponse(AudienceAnalysisLlmResponse response, AiAnalysisResult result) { }
 
     private long elapsedMillis(long startedAtNanos) {
         return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos);

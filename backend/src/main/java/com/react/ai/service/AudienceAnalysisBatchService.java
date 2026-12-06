@@ -18,6 +18,7 @@ import com.react.ai.repository.AiAnalysisBatchAttemptRepository;
 import com.react.ai.repository.AiAnalysisBatchRepository;
 import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -49,6 +50,7 @@ public class AudienceAnalysisBatchService {
     private final AudienceAnalysisRetryProperties retry;
     private final AudienceAnalysisCostProperties costs;
     private final AudienceAnalysisCallBudget callBudget;
+    private final AiAnalysisLatencyProbe latencyProbe;
     private final AiAnalysisSourceValidator sources = new AiAnalysisSourceValidator();
     private final AiLlmCostCalculator costCalculator = new AiLlmCostCalculator();
 
@@ -62,13 +64,24 @@ public class AudienceAnalysisBatchService {
                 AudienceAnalysisCallBudget.unlimited());
     }
 
-    @Autowired
     public AudienceAnalysisBatchService(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
                                         AiAnalysisBatchAttemptRepository attempts,
                                         AudienceAnalysisBatchInputRestorer inputRestorer,
                                         AudienceAnalysisLlmClient llm, AiAnalysisJsonParser parser,
                                         AiLlmCallUsageRepository usages, AudienceAnalysisRetryProperties retry,
                                         AudienceAnalysisCostProperties costs, AudienceAnalysisCallBudget callBudget) {
+        this(analyses, batches, attempts, inputRestorer, llm, parser, usages, retry, costs, callBudget,
+                AiAnalysisLatencyProbe.NO_OP);
+    }
+
+    @Autowired
+    public AudienceAnalysisBatchService(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
+                                        AiAnalysisBatchAttemptRepository attempts,
+                                        AudienceAnalysisBatchInputRestorer inputRestorer,
+                                        AudienceAnalysisLlmClient llm, AiAnalysisJsonParser parser,
+                                        AiLlmCallUsageRepository usages, AudienceAnalysisRetryProperties retry,
+                                        AudienceAnalysisCostProperties costs, AudienceAnalysisCallBudget callBudget,
+                                        AiAnalysisLatencyProbe latencyProbe) {
 
         this.analyses = analyses;
         this.batches = batches;
@@ -80,6 +93,7 @@ public class AudienceAnalysisBatchService {
         this.retry = retry;
         this.costs = costs;
         this.callBudget = callBudget == null ? AudienceAnalysisCallBudget.unlimited() : callBudget;
+        this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
     }
 
     public RunResult process(long analysisId, Duration leaseDuration) {
@@ -113,31 +127,10 @@ public class AudienceAnalysisBatchService {
             }
             try {
                 AudienceAnalysisBatch input = inputRestorer.restore(analysis, stored);
-                AudienceAnalysisLlmResponse response = analyzeWithRetry(analysis.roomId(), analysisId, stored.id(),
-                        token, input);
-                if (response == null || response.content() == null || response.modelName() == null
-                        || response.modelName().isBlank() || response.modelName().length() > 100) {
-                    throw new AiAnalysisValidationException(
-                            AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
-                            AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
-                            "LLM 응답에 모델 정보 또는 결과가 없습니다.");
-                }
-                var result = parser.parse(response.content());
-                Set<Long> representativeIds = new HashSet<>();
-                input.inputMessages().forEach(message -> representativeIds.add(message.messageId()));
-                sources.validate(representativeIds, result);
-                com.react.ai.dto.AiAnalysisResult expanded;
-                try {
-                    expanded = new com.react.ai.dto.PreprocessedAudienceMessages(input.inputMessages(),
-                            input.originalMessageIdsByRepresentative()).expandSourceMessageIds(result);
-                } catch (IllegalArgumentException e) {
-                    throw new SourceIdExpansionFailure(e);
-                }
-                Set<Long> originalIds = new HashSet<>();
-                input.originalMessageIdsByRepresentative().values().forEach(originalIds::addAll);
-                sources.validate(originalIds, expanded,
-                        AiAnalysisValidationException.Stage.EXPANDED_SOURCE_VALIDATION);
-                if (!batches.saveValidatedResult(stored.id(), token, result, response.modelName())) {
+                ValidatedResponse validated = analyzeWithRetry(analysis.roomId(), analysisId, stored.id(),
+                        token, input, mayContinue);
+                if (!batches.saveValidatedResult(stored.id(), token, validated.result(),
+                        validated.response().modelName())) {
                     return new RunResult(completed, BatchOutcome.CLAIM_LOST);
                 }
                 completed++;
@@ -169,10 +162,14 @@ public class AudienceAnalysisBatchService {
         return new RunResult(completed, BatchOutcome.ALL_BATCHES_COMPLETED);
     }
 
-    private AudienceAnalysisLlmResponse analyzeWithRetry(long roomId, long analysisId, long batchId, UUID token,
-                                                         AudienceAnalysisBatch input) {
+    private ValidatedResponse analyzeWithRetry(long roomId, long analysisId, long batchId, UUID token,
+                                               AudienceAnalysisBatch input, BooleanSupplier mayContinue) {
         int retryCount = 0;
+        boolean correctDuplicateSourceIds = false;
         while (true) {
+            if (retryCount > 0 && !mayContinue.getAsBoolean()) {
+                throw new ClaimLostException();
+            }
             if (!batches.isClaimCurrent(batchId, token)) {
                 throw new ClaimLostException();
             }
@@ -184,12 +181,14 @@ public class AudienceAnalysisBatchService {
                 throw new AiAnalysisCallLimitExceededException();
             }
             long started = System.nanoTime();
+            latencyProbe.batchGeminiRequestStarted(analysisId, batchId, attemptNumber);
+            AudienceAnalysisLlmResponse response;
             try {
-                var response = llm.analyze(input.inputMessages());
-                recordUsage(analysisId, attemptNumber, response == null ? null : response.modelName(),
-                        AiLlmCallStatus.SUCCESS, null, response == null ? null : response.usage(), elapsed(started));
-                return response;
+                response = correctDuplicateSourceIds
+                        ? llm.analyze(input.inputMessages(), true) : llm.analyze(input.inputMessages());
+                latencyProbe.batchGeminiResponseReceived(analysisId, batchId, attemptNumber, true);
             } catch (GeminiAudienceAnalysisException e) {
+                latencyProbe.batchGeminiResponseReceived(analysisId, batchId, attemptNumber, false);
                 recordUsage(analysisId, attemptNumber, llm.modelName(), AiLlmCallStatus.FAILED,
                         e.errorCode().name(), e.usage(), elapsed(started));
                 if (!e.retryable() || retryCount >= retry.maxRetries()) {
@@ -197,13 +196,69 @@ public class AudienceAnalysisBatchService {
                 }
                 retryCount++;
                 waitBeforeRetry(e);
+                continue;
             } catch (RuntimeException e) {
+                latencyProbe.batchGeminiResponseReceived(analysisId, batchId, attemptNumber, false);
                 recordUsage(analysisId, attemptNumber, llm.modelName(), AiLlmCallStatus.FAILED,
                         "AI_ANALYSIS_PROCESSING_FAILED", null, elapsed(started));
                 throw e;
             }
+            try {
+                ValidatedResponse validated = validateResponse(response, input);
+                latencyProbe.batchGeminiResultValidated(analysisId, batchId, attemptNumber, true, null);
+                recordUsage(analysisId, attemptNumber, response.modelName(), AiLlmCallStatus.SUCCESS,
+                        null, response.usage(), elapsed(started));
+                return validated;
+            } catch (AiAnalysisValidationException e) {
+                latencyProbe.batchGeminiResultValidated(analysisId, batchId, attemptNumber, false,
+                        e.code().name());
+                recordUsage(analysisId, attemptNumber, response == null ? llm.modelName() : response.modelName(),
+                        AiLlmCallStatus.FAILED, "INVALID_LLM_RESPONSE",
+                        response == null ? null : response.usage(), elapsed(started));
+                if (e.stage() != AiAnalysisValidationException.Stage.SOURCE_ID_VALIDATION
+                        || e.code() != AiAnalysisValidationException.Code.SOURCE_ID_DUPLICATED_ACROSS_TOPICS
+                        || retryCount >= retry.maxRetries()) {
+                    throw e;
+                }
+                retryCount++;
+                correctDuplicateSourceIds = true;
+            } catch (RuntimeException e) {
+                latencyProbe.batchGeminiResultValidated(analysisId, batchId, attemptNumber, false,
+                        safeErrorCode(e));
+                recordUsage(analysisId, attemptNumber, response == null ? llm.modelName() : response.modelName(),
+                        AiLlmCallStatus.FAILED, safeErrorCode(e),
+                        response == null ? null : response.usage(), elapsed(started));
+                throw e;
+            }
         }
     }
+
+    private ValidatedResponse validateResponse(AudienceAnalysisLlmResponse response, AudienceAnalysisBatch input) {
+        if (response == null || response.content() == null || response.modelName() == null
+                || response.modelName().isBlank() || response.modelName().length() > 100) {
+            throw new AiAnalysisValidationException(AiAnalysisValidationException.Stage.GEMINI_RESPONSE_VALIDATION,
+                    AiAnalysisValidationException.Code.MISSING_RESPONSE_CONTENT_OR_MODEL,
+                    "LLM 응답에 모델 정보 또는 결과가 없습니다.");
+        }
+        var result = parser.parse(response.content());
+        Set<Long> representativeIds = new HashSet<>();
+        input.inputMessages().forEach(message -> representativeIds.add(message.messageId()));
+        sources.validate(representativeIds, result);
+        com.react.ai.dto.AiAnalysisResult expanded;
+        try {
+            expanded = new com.react.ai.dto.PreprocessedAudienceMessages(input.inputMessages(),
+                    input.originalMessageIdsByRepresentative()).expandSourceMessageIds(result);
+        } catch (IllegalArgumentException e) {
+            throw new SourceIdExpansionFailure(e);
+        }
+        Set<Long> originalIds = new HashSet<>();
+        input.originalMessageIdsByRepresentative().values().forEach(originalIds::addAll);
+        sources.validate(originalIds, expanded, AiAnalysisValidationException.Stage.EXPANDED_SOURCE_VALIDATION);
+        return new ValidatedResponse(response, result);
+    }
+
+    private record ValidatedResponse(AudienceAnalysisLlmResponse response,
+                                     com.react.ai.dto.AiAnalysisResult result) { }
 
     private void recordUsage(long analysisId, int number, String model, AiLlmCallStatus status,
                              String error, AudienceAnalysisLlmResponse.Usage usage, long durationMs) {
@@ -265,6 +320,11 @@ public class AudienceAnalysisBatchService {
         Runnable record = () -> {
             log.warn("AI 배치 응답 검증 실패: analysisId={}, batchId={}, batchIndex={}, stage={}, code={}",
                     analysisId, batchId, batchIndex, stage, code);
+            try {
+                latencyProbe.batchValidationFailed(analysisId, batchId, batchIndex, stage.name(), code.name());
+            } catch (RuntimeException e) {
+                log.debug("AI 배치 응답 검증 trace 기록에 실패했습니다. analysisId={}", analysisId);
+            }
         };
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             if (TransactionSynchronizationManager.isSynchronizationActive()) {

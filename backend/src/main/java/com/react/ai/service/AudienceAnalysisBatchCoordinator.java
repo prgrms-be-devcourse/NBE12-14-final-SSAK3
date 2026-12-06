@@ -14,6 +14,7 @@ import com.react.ai.exception.InvalidAiAnalysisResultException;
 import com.react.ai.exception.InvalidStoredAiBatchDataException;
 import com.react.ai.repository.AiAnalysisBatchRepository;
 import com.react.ai.repository.AiAnalysisRepository;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,7 @@ public class AudienceAnalysisBatchCoordinator {
     private final AiAnalysisCompletionService completions;
     private final GeminiAudienceAnalysisProperties gemini;
     private final AiAnalysisSchedulerProperties scheduler;
+    private final AiAnalysisLatencyProbe latencyProbe;
     private final AiAnalysisSourceValidator sources = new AiAnalysisSourceValidator();
 
     public AudienceAnalysisBatchCoordinator(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
@@ -48,6 +50,16 @@ public class AudienceAnalysisBatchCoordinator {
                                             AudienceAnalysisBatchInputRestorer restorer, AiAnalysisJsonParser parser,
                                             AiAnalysisCompletionService completions, GeminiAudienceAnalysisProperties gemini,
                                             AiAnalysisSchedulerProperties scheduler) {
+        this(analyses, batches, splitter, batchService, restorer, parser, completions, gemini, scheduler,
+                AiAnalysisLatencyProbe.NO_OP);
+    }
+
+    @Autowired
+    public AudienceAnalysisBatchCoordinator(AiAnalysisRepository analyses, AiAnalysisBatchRepository batches,
+                                            AudienceAnalysisBatchSplitter splitter, AudienceAnalysisBatchService batchService,
+                                            AudienceAnalysisBatchInputRestorer restorer, AiAnalysisJsonParser parser,
+                                            AiAnalysisCompletionService completions, GeminiAudienceAnalysisProperties gemini,
+                                            AiAnalysisSchedulerProperties scheduler, AiAnalysisLatencyProbe latencyProbe) {
 
         this.analyses = analyses;
         this.batches = batches;
@@ -58,6 +70,7 @@ public class AudienceAnalysisBatchCoordinator {
         this.completions = completions;
         this.gemini = gemini;
         this.scheduler = scheduler;
+        this.latencyProbe = latencyProbe == null ? AiAnalysisLatencyProbe.NO_OP : latencyProbe;
     }
 
     public boolean needsBatch(PreprocessedAudienceMessages input) {
@@ -190,6 +203,15 @@ public class AudienceAnalysisBatchCoordinator {
             if (validation != null) {
                 log.warn("AI 배치 병합 검증 실패: analysisId={}, stage={}, code={}",
                         analysisId, validation.stage(), validation.code());
+            }
+            try {
+                latencyProbe.analysisFailed(analysisId, errorCode);
+                if (validation != null) {
+                    latencyProbe.analysisValidationFailed(analysisId,
+                            validation.stage().name(), validation.code().name());
+                }
+            } catch (RuntimeException e) {
+                log.debug("AI 배치 실패 trace 기록에 실패했습니다. analysisId={}", analysisId);
             }
         };
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
