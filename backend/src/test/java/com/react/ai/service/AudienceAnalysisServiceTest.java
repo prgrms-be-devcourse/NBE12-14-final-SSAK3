@@ -10,6 +10,7 @@ import com.react.ai.exception.GeminiAudienceAnalysisErrorCode;
 import com.react.ai.exception.GeminiAudienceAnalysisException;
 import com.react.ai.dto.AudienceMessage;
 import com.react.ai.dto.AudienceAnalysisLlmResponse;
+import com.react.ai.dto.AiAnalysisResult;
 import com.react.ai.repository.AiAnalysisRepository;
 import com.react.ai.repository.AiLlmCallUsageRepository;
 import com.react.ai.repository.AudienceMessageRepository;
@@ -215,6 +216,113 @@ class AudienceAnalysisServiceTest {
         assertThat(result.status()).isEqualTo(AiAnalysisStatus.FAILED);
         verify(llm).analyze(any());
         verify(analyses).markFailed(1L, "INVALID_LLM_RESPONSE");
+    }
+
+    @Test
+    void 중복_ID만_한번_교정하고_같은_입력을_원문_ID로_확장해_한번만_완료한다() {
+        acquireCreated(1L);
+        when(messages.findAudienceMessages(10L, start, end)).thenReturn(List.of(
+                new AudienceMessage(100L, 10L, "같은 질문", start),
+                new AudienceMessage(101L, 10L, "같은 질문", start),
+                new AudienceMessage(102L, 10L, "다른 질문", start)));
+        when(llm.analyze(any())).thenReturn(response(duplicate(100L)));
+        when(llm.analyze(any(), eq(true))).thenReturn(response("""
+                {"topics":[{"topic":"첫째","summary":"같은 질문","category":"QUESTION","sourceMessageIds":[100]},
+                {"topic":"둘째","summary":"다른 질문","category":"QUESTION","sourceMessageIds":[102]}]}
+                """));
+
+        var result = serviceWithCompletion().process(10L, start, end);
+
+        assertThat(result.status()).isEqualTo(AiAnalysisStatus.COMPLETED);
+        var firstInput = org.mockito.ArgumentCaptor.forClass(List.class);
+        var secondInput = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(llm).analyze(firstInput.capture());
+        verify(llm).analyze(secondInput.capture(), eq(true));
+        assertThat(secondInput.getValue()).isEqualTo(firstInput.getValue());
+        var topics = org.mockito.ArgumentCaptor.forClass(AiAnalysisResult.class);
+        verify(completions).completeWithTopics(eq(10L), eq(1L), topics.capture(), eq("fake-model"));
+        assertThat(topics.getValue().topics().getFirst().sourceMessageIds()).containsExactly(100L, 101L);
+        assertThat(topics.getValue().topics().get(1).sourceMessageIds()).containsExactly(102L);
+        verify(analyses, never()).markFailed(anyLong(), any());
+        var usage = org.mockito.ArgumentCaptor.forClass(AiLlmCallUsage.class);
+        verify(usages, times(2)).save(usage.capture());
+        assertThat(usage.getAllValues()).extracting(AiLlmCallUsage::callStatus)
+                .containsExactly(AiLlmCallStatus.FAILED, AiLlmCallStatus.SUCCESS);
+    }
+
+    @Test
+    void 두_응답_모두_토픽간_ID_중복이면_FAILED이며_세번째_호출은_없다() {
+        acquireCreated(1L);
+        when(messages.findAudienceMessages(10L, start, end)).thenReturn(List.of(message()));
+        when(llm.analyze(any())).thenReturn(response(duplicate(100L)));
+        when(llm.analyze(any(), eq(true))).thenReturn(response(duplicate(100L)));
+
+        assertThat(serviceWithCompletion().process(10L, start, end).status()).isEqualTo(AiAnalysisStatus.FAILED);
+
+        verify(llm).analyze(any());
+        verify(llm).analyze(any(), eq(true));
+        verify(analyses).markFailed(1L, "INVALID_LLM_RESPONSE");
+        verifyNoInteractions(completions);
+    }
+
+    @Test
+    void 종료_드레인이_교정_재시도_전에_시작되면_추가_Gemini_호출을_하지_않는다() {
+        acquireCreated(1L);
+        when(messages.findAudienceMessages(10L, start, end)).thenReturn(List.of(message()));
+        var mayContinue = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(llm.analyze(any())).thenAnswer(invocation -> {
+            mayContinue.set(false);
+            return response(duplicate(100L));
+        });
+
+        assertThat(serviceWithCompletion().process(10L, start, end, mayContinue::get).status())
+                .isEqualTo(AiAnalysisStatus.FAILED);
+
+        verify(llm).analyze(any());
+        verify(llm, never()).analyze(any(), eq(true));
+        verify(analyses).markFailed(eq(1L), any());
+    }
+
+    @Test
+    void 전송_재시도_뒤_중복_ID가_나오면_공유_횟수를_소진해_교정_재호출하지_않는다() {
+        acquireCreated(1L);
+        when(messages.findAudienceMessages(10L, start, end)).thenReturn(List.of(message()));
+        when(llm.analyze(any())).thenThrow(retryable(GeminiAudienceAnalysisErrorCode.TIMEOUT))
+                .thenReturn(response(duplicate(100L)));
+
+        assertThat(serviceWithCompletion().process(10L, start, end).status()).isEqualTo(AiAnalysisStatus.FAILED);
+
+        verify(llm, times(2)).analyze(any());
+        verify(llm, never()).analyze(any(), eq(true));
+        verify(analyses).markFailed(1L, "INVALID_LLM_RESPONSE");
+    }
+
+    @Test
+    void 교정_재호출_전_예산이_소진되면_추가_LLM_호출이_없다() {
+        acquireCreated(1L);
+        when(messages.findAudienceMessages(10L, start, end)).thenReturn(List.of(message()));
+        when(llm.analyze(any())).thenReturn(response(duplicate(100L)));
+        var reservations = new java.util.concurrent.atomic.AtomicInteger();
+        AudienceAnalysisCallBudget budget = ignored -> reservations.incrementAndGet() == 1;
+        var checked = new AudienceAnalysisService(analyses, messages, llm,
+                new AiAnalysisJsonParser(new ObjectMapper()),
+                new AudienceAnalysisRetryProperties(1, Duration.ZERO, Duration.ofSeconds(5)), usages,
+                new AudienceAnalysisCostProperties(null, null), completions, new AudienceMessagePreprocessor(),
+                null, budget);
+
+        assertThat(checked.process(10L, start, end).status()).isEqualTo(AiAnalysisStatus.FAILED);
+
+        assertThat(reservations).hasValue(2);
+        verify(llm).analyze(any());
+        verify(llm, never()).analyze(any(), eq(true));
+        verify(analyses).markFailed(1L, "ROOM_LLM_CALL_LIMIT_EXCEEDED");
+    }
+
+    private String duplicate(long id) {
+        return """
+                {"topics":[{"topic":"첫째","summary":"첫째","category":"QUESTION","sourceMessageIds":[%d]},
+                {"topic":"둘째","summary":"둘째","category":"QUESTION","sourceMessageIds":[%d]}]}
+                """.formatted(id, id);
     }
 
     @Test

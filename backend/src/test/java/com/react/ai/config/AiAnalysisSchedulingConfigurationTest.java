@@ -108,6 +108,36 @@ class AiAnalysisSchedulingConfigurationTest {
     }
 
     @Test
+    void 정규_worker_3개와_finalization_1개는_별도_실행기에서_동시에_실행될_수_있다()
+            throws InterruptedException {
+        AiAnalysisSchedulingConfiguration configuration = new AiAnalysisSchedulingConfiguration();
+        ThreadPoolTaskExecutor live = configuration.aiLiveRoomAnalysisExecutor(new AiAnalysisSchedulerProperties(3));
+        ThreadPoolTaskScheduler finalization = configuration.aiFinalizationTaskScheduler();
+        live.initialize();
+        finalization.initialize();
+        CountDownLatch allStarted = new CountDownLatch(4);
+        CountDownLatch release = new CountDownLatch(1);
+        Runnable fakeGeminiCall = () -> {
+            allStarted.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        try {
+            for (int i = 0; i < 3; i++) live.execute(fakeGeminiCall);
+            finalization.execute(fakeGeminiCall);
+            assertThat(allStarted.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(live.getActiveCount()).isEqualTo(3);
+        } finally {
+            release.countDown();
+            live.shutdown();
+            finalization.shutdown();
+        }
+    }
+
+    @Test
     void 환경_설정으로_LIVE_강연방_병렬도를_변경할_수_있다() {
         contextRunner.withPropertyValues("app.ai.audience.scheduler.live-room-parallelism=3")
                 .run(context -> {
