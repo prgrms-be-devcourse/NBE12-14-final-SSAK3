@@ -19,20 +19,29 @@ public class AiAnalysisSchedulerMetrics {
 
     private final MeterRegistry registry;
 
-    public void recordLiveRun(LiveRun run) {
+    public void recordLiveDispatch(int targetRooms, Duration duration) {
         safely("live", () -> {
             increment("react.ai.scheduler.live.executions");
-            record("react.ai.scheduler.live.target.rooms", run.targetRooms());
+            record("react.ai.scheduler.live.target.rooms", targetRooms);
+            recordTime("react.ai.scheduler.live.dispatch.duration", duration);
+        });
+    }
+
+    /** remaining.windows는 이 회차에서 조회한 LIVE 방의 미기록 구간 합계이며 전체 시스템 backlog가 아니다. */
+    public void recordLiveRun(LiveRun run) {
+        safely("live-completion", () -> {
             record("react.ai.scheduler.live.processed.windows", run.processedWindows());
             record("react.ai.scheduler.live.completed.windows", run.completedWindows());
             record("react.ai.scheduler.live.failed.windows", run.failedWindows());
             record("react.ai.scheduler.live.empty.windows", run.emptyWindows());
-            if (run.remainingWindows() != null) {
-                record("react.ai.scheduler.live.remaining.windows", run.remainingWindows());
-            }
+            if (run.remainingWindows() != null) record("react.ai.scheduler.live.remaining.windows", run.remainingWindows());
             incrementBy("react.ai.scheduler.live.errors", run.errors());
             recordTime("react.ai.scheduler.live.duration", run.duration());
         });
+    }
+
+    public void recordLiveWorkerDuration(Duration duration) {
+        safely("live-worker", () -> recordTime("react.ai.scheduler.live.worker.duration", duration));
     }
 
     public void recordFinalizationRun(FinalizationRun run) {

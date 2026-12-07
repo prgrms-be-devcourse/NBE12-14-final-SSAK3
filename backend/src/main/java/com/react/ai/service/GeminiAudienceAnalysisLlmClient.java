@@ -39,8 +39,11 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
             같은 단일 유형 메시지가 여러 개 있다는 이유만으로 MIXED를 사용하지 않는다. OPINION과 CONFUSION만 함께 있는 경우에는 MIXED를 사용하지 말고 주된 의도에 따라 분류한다. 이해 부족을 해소하려는 표현이 중심이면 CONFUSION, 평가·주장·찬반이 중심이면 OPINION을 사용한다. 서로 다른 주제를 MIXED로 만들기 위해 하나의 그룹으로 억지로 묶지 않는다.
             topic과 summary는 한국어로 간결하게 작성한다. summary는 강연자가 논의 흐름을 파악할 수 있도록 중립적으로 작성하며, 찬성·우려·반대 입장이 함께 있으면 양쪽을 모두 명확히 표현한다. 질문·요청·이해 부족 표현이 있으면 의견으로 바꾸거나 누락하지 말고, 각 질문·의견·요청의 핵심 내용을 빠뜨리지 않고 함께 요약한다.
             실제 메시지에 없는 질문·의견·사실, 발표자의 견해, 기술적 결론을 만들지 않는다. 합의나 결론이 없으면 합의된 것처럼 요약하지 않으며, 반대 의견을 하나의 합의된 의견으로 왜곡하지 않는다.
-            한 메시지는 최대 한 주제에만 연결하고, sourceMessageIds에는 입력 messages에 포함된 대표 messageId 정수만 사용한다. occurrenceCount는 같은 원문이 실제로 발생한 횟수일 뿐, 고유 청중 수·찬성 수·동의 수가 아니므로 그렇게 해석하거나 요약하지 않는다.
+            한 메시지가 여러 논점을 포함하더라도 주된 논의 목적을 기준으로 하나의 주제에만 배정한다. 각 대표 messageId는 전체 topics의 sourceMessageIds에서 최대 한 번만 사용하고, 분석 대상이 아닌 메시지는 제외한다. sourceMessageIds에는 입력 messages에 포함된 대표 messageId 정수만 사용한다. occurrenceCount는 같은 원문이 실제로 발생한 횟수일 뿐, 고유 청중 수·찬성 수·동의 수가 아니므로 그렇게 해석하거나 요약하지 않는다.
             분석할 의견이 없으면 topics 빈 배열을 반환한다. JSON 외의 설명이나 Markdown은 반환하지 않는다.
+            """;
+    private static final String DUPLICATE_SOURCE_CORRECTION = """
+            이전 응답에서 동일한 대표 messageId가 서로 다른 topics에 반복되었습니다. 같은 messages 입력을 다시 분석하고, 여러 논점이 있는 메시지도 주된 논의 목적에 가장 적합한 토픽 하나에만 배정하세요. 전체 topics에서 각 대표 messageId는 최대 한 번만 사용하세요. 분석 대상이 아닌 메시지는 제외하고, 요약은 실제로 배정한 메시지의 내용과 일치시켜 주세요.
             """;
 
     private final RestClient restClient;
@@ -56,6 +59,12 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
 
     @Override
     public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> messages) {
+        return analyze(messages, false);
+    }
+
+    @Override
+    public AudienceAnalysisLlmResponse analyze(List<AudienceAnalysisInputMessage> messages,
+                                               boolean correctDuplicateSourceIds) {
         validateConfiguration();
         validateInput(messages);
 
@@ -64,7 +73,7 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
                     .uri(properties.baseUrl() + "/models/{model}:generateContent", properties.model())
                     .header("x-goog-api-key", properties.apiKey())
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(createRequest(messages))
+                    .body(createRequest(messages, correctDuplicateSourceIds))
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (request, clientResponse) -> {
                         throw httpFailure(clientResponse.getStatusCode(), clientResponse.getHeaders(),
@@ -233,9 +242,10 @@ public class GeminiAudienceAnalysisLlmClient implements AudienceAnalysisLlmClien
         }
     }
 
-    private String createRequest(List<AudienceAnalysisInputMessage> messages) {
+    private String createRequest(List<AudienceAnalysisInputMessage> messages, boolean correctDuplicateSourceIds) {
         ObjectNode request = objectMapper.createObjectNode();
-        request.putObject("systemInstruction").putArray("parts").addObject().put("text", SYSTEM_INSTRUCTION);
+        request.putObject("systemInstruction").putArray("parts").addObject().put("text",
+                correctDuplicateSourceIds ? SYSTEM_INSTRUCTION + "\n" + DUPLICATE_SOURCE_CORRECTION : SYSTEM_INSTRUCTION);
         ArrayNode contents = request.putArray("contents");
         ObjectNode userContent = contents.addObject();
         userContent.put("role", "user");

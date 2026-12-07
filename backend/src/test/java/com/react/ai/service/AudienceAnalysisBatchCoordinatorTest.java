@@ -14,6 +14,7 @@ import com.react.ai.dto.AudienceAnalysisBatch;
 import com.react.ai.dto.AudienceAnalysisBatchManifest;
 import com.react.ai.dto.AudienceAnalysisInputMessage;
 import com.react.ai.dto.PreprocessedAudienceMessages;
+import com.react.ai.observability.AiAnalysisLatencyProbe;
 import com.react.ai.exception.InvalidStoredAiBatchDataException;
 import com.react.ai.repository.AiAnalysisBatchRepository;
 import com.react.ai.repository.AiAnalysisRepository;
@@ -43,6 +44,25 @@ class AudienceAnalysisBatchCoordinatorTest {
     private final AudienceAnalysisBatchInputRestorer restorer = mock(AudienceAnalysisBatchInputRestorer.class);
     private final AiAnalysisJsonParser parser = mock(AiAnalysisJsonParser.class);
     private final AiAnalysisCompletionService completions = mock(AiAnalysisCompletionService.class);
+
+    @Test
+    void 실패한_배치를_부모_FAILED로_확정한_뒤_trace에도_기록한다() {
+        var store = mock(AiAnalysisLatencyProbe.class);
+        var coordinator = new AudienceAnalysisBatchCoordinator(analyses, batches, splitter, batchService,
+                restorer, parser, completions,
+                new GeminiAudienceAnalysisProperties("", "fake", "", null, null, 100, 32_000, 2_048, 128_000),
+                new AiAnalysisSchedulerProperties(3), store);
+        when(batchService.process(eq(10L), eq(Duration.ofSeconds(90)), any()))
+                .thenReturn(new AudienceAnalysisBatchService.RunResult(0,
+                        AudienceAnalysisBatchService.BatchOutcome.FAILED));
+        when(batches.findByAnalysis(10L)).thenReturn(List.of(new AiAnalysisBatchRepository.Batch(
+                28L, 10L, 1, AiAnalysisBatchStatus.FAILED, null, 0, 0, null, null,
+                null, null, "INVALID_LLM_RESPONSE", null, null, null)));
+        when(analyses.markFailed(10L, "INVALID_LLM_RESPONSE")).thenReturn(true);
+
+        assertThat(coordinator.resume(1L, 10L, false, () -> true).status()).isEqualTo(AiAnalysisStatus.FAILED);
+        verify(store).analysisFailed(10L, "INVALID_LLM_RESPONSE");
+    }
 
     @Test
     void 경쟁_작업자의_배치_조회_DB_오류는_정상_부모를_FAILED로_바꾸지_않는다() {

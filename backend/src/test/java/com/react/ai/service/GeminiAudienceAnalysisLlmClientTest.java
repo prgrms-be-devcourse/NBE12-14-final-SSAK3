@@ -95,6 +95,25 @@ class GeminiAudienceAnalysisLlmClientTest {
     }
 
     @Test
+    void 중복_ID_교정_호출은_같은_입력과_스키마에_추가_지시만_사용한다() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://gemini.test/v1beta/models/" + MODEL + ":generateContent"))
+                .andExpect(content().string(allOf(containsString("주된 논의 목적"),
+                        containsString("전체 topics에서 각 대표 messageId는 최대 한 번"))))
+                .andExpect(jsonPath("$.contents[0].parts[0].text")
+                        .value(allOf(containsString("\"messageId\":1001"),
+                                containsString("\"content\":\"질문 내용\""))))
+                .andExpect(jsonPath("$.generationConfig.responseJsonSchema.properties.topics.items.properties.sourceMessageIds.items.enum[0]")
+                        .value(1001))
+                .andRespond(withSuccess(geminiResponse("{\"topics\":[]}"), MediaType.APPLICATION_JSON));
+
+        client(builder.build(), properties()).analyze(List.of(message(1001L, "질문 내용")), true);
+
+        server.verify();
+    }
+
+    @Test
     void usageMetadata가_없으면_토큰_사용량을_0으로_간주하지_않는다() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
