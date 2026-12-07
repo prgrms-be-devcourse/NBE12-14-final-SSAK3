@@ -432,6 +432,14 @@ function CreateRoom({ user, onBusy }) {
         {draft.description.length.toLocaleString()} / 10,000
       </small>
 
+      <p className="room-note room-browser-note">
+        <Icon name="info" size={16} />
+        <span>
+          발언 기록(STT)은 음성 인식을 지원하는 브라우저에서 사용할 수 있으며, Chrome 을 권장합니다.
+          청중은 브라우저와 관계없이 참여할 수 있어요.
+        </span>
+      </p>
+
       {!busy && draft.uncertain &&
           <div className="room-warning" role="alert">
             <strong>생성 여부를 확인하지 못했습니다.</strong>
