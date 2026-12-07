@@ -27,6 +27,8 @@
 .room-form-actions { display:flex; justify-content:space-between; gap:12px; margin-top:32px; }
 .room-caption { color:#666c75; font-size:12px; margin:14px 0 0; }
 .room-note { padding:12px; border-radius:8px; background:var(--react-primary-soft); color:var(--react-primary-hover); }
+.room-browser-note { display:flex; align-items:flex-start; gap:8px; margin:20px 0 0; font-size:13px; line-height:1.6; word-break:keep-all; }
+.room-browser-note svg { flex-shrink:0; margin-top:3px; }
 .room-warning { background:#fff8e9; border:1px solid #e7cf9c; color:#76511b; padding:18px; border-radius:10px; margin:20px 0; }
 .room-warning p { margin:6px 0 0; }
 .room-warning button { margin:8px; }
